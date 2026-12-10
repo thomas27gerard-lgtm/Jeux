@@ -1,0 +1,5 @@
+# Seuls server/ et client/dist partent chez l'hébergeur
+*
+!server/package.json
+!server/index.mjs
+!client/dist

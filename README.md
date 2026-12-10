@@ -29,6 +29,12 @@ Objectif final : survivre à des vagues d'ennemis, à plusieurs, en pilotant des
 2. Une adresse qui finit par `.trycloudflare.com` s'affiche : envoie-la à ton ami, il l'ouvre dans son navigateur.
 3. Pour arrêter : ferme les deux fenêtres noires. L'adresse ne marche plus (elle change à chaque fois).
 
+### Le site en ligne (même quand le PC est éteint)
+
+Le jeu est hébergé sur Fly.io : https://chantier-foret.fly.dev. On clique sur « Créer une partie », un code de 4 lettres s'affiche en haut à droite, l'ami va sur la même adresse et tape ce code.
+
+Pour envoyer une nouvelle version : double-clique sur `scripts/mettre-en-ligne.bat`. Le jeu est construit sur le PC (avec les modèles 3D et les sons, qui ne vont jamais sur GitHub), puis envoyé directement à Fly.io. Le serveur tourne en `MODE=en-ligne` (plusieurs parties, chacune avec son code). Réglages : `fly.toml`, `Dockerfile`.
+
 Ce qui est partagé : les joueurs, les engins (un seul conducteur par engin), les blocs, les tourelles, les ennemis, les tirs et les vagues. Les lampes et les morceaux de rocher ne le sont pas encore.
 
 ## Commandes
