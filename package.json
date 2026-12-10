@@ -1,0 +1,13 @@
+{
+  "name": "jeux",
+  "private": true,
+  "description": "Jeu FPS multijoueur avec engins de chantier (Three.js)",
+  "workspaces": [
+    "client"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace client",
+    "build": "npm run build --workspace client",
+    "preview": "npm run preview --workspace client"
+  }
+}
