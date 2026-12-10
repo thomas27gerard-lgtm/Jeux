@@ -44,18 +44,31 @@ pause
 exit /b 0
 
 :ngrok
+set "PATH=%PATH%;%LOCALAPPDATA%\Microsoft\WinGet\Links"
 where ngrok >nul 2>nul
 if errorlevel 1 (
   echo === Installation de ngrok (une seule fois) ===
   winget install --id Ngrok.Ngrok -e --accept-source-agreements --accept-package-agreements
-  echo Ferme cette fenetre et relance Jouer-a-2.bat pour terminer.
-  pause
-  exit /b 0
 )
+where ngrok >nul 2>nul
+if errorlevel 1 (
+  echo ngrok n'a pas pu etre installe. Ferme cette fenetre et relance Jouer-a-2.bat.
+  pause
+  exit /b 1
+)
+rem La cle ngrok (une seule fois) : on la colle ici, elle reste sur ce PC
+if exist "%LOCALAPPDATA%\ngrok\ngrok.yml" goto ngrok_pret
+echo.
+echo Sur ngrok.com, ouvre "Your Authtoken", copie ta cle,
+echo puis colle-la ici avec un clic droit et appuie sur Entree :
+set /p CLE=Ta cle : 
+ngrok config add-authtoken %CLE%
+:ngrok_pret
 echo.
 echo ==================================================================
 echo  Ton ami va sur :  https://%ADRESSE%
 echo  et tape le CODE affiche en haut a droite de ton jeu.
+echo  (La premiere fois, il clique sur "Visit Site".)
 echo  Pour arreter : ferme les fenetres noires.
 echo ==================================================================
 echo.
