@@ -23,6 +23,14 @@ Objectif final : survivre à des vagues d'ennemis, à plusieurs, en pilotant des
 4. Le jeu s'ouvre dans le navigateur sur http://localhost:5173
    (pour arrêter : `Ctrl + C` dans le terminal)
 
+## Jouer à 2
+
+1. Double-clique sur `scripts/jouer-a-2.bat` (la première fois, il installe l'outil de partage « cloudflared »).
+2. Une adresse qui finit par `.trycloudflare.com` s'affiche : envoie-la à ton ami, il l'ouvre dans son navigateur.
+3. Pour arrêter : ferme les deux fenêtres noires. L'adresse ne marche plus (elle change à chaque fois).
+
+Ce qui est partagé : les joueurs, les engins (un seul conducteur par engin), les blocs, les tourelles, les ennemis, les tirs et les vagues. Les lampes et les morceaux de rocher ne le sont pas encore.
+
 ## Commandes
 
 | Touche | Action |

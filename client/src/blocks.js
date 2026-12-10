@@ -219,8 +219,12 @@ export class BlockSystem {
 
   // Crée une pièce posée sur la grille, au-dessus de ce qu'il y a déjà (type : "bloc" ou "pilier")
   // animate : elle descend et s'écrase avec un "boum" satisfaisant
-  spawn(x, z, rotY = 0, type = 'bloc', animate = false) {
+  spawn(x, z, rotY = 0, type = 'bloc', animate = false, id = null) {
     const m = new THREE.Mesh(this.geometries[type], this.material);
+    // numéro du bloc (le même sur tous les ordinateurs, pour la partie à 2)
+    this.nextId = this.nextId || 1;
+    m.userData.id = id ?? this.nextId++;
+    if (id != null) this.nextId = Math.max(this.nextId, id + 1);
     m.userData.type = type;
     m.castShadow = m.receiveShadow = true;
     m.userData.isBlock = true;
@@ -340,10 +344,12 @@ export class BlockSystem {
     this.playAt('block_land', obj.position, 0.8 + strength * 0.4, 0.85 + Math.random() * 0.1);
     this.playAt('beam_drop', obj.position, 0.35, 0.7);
     this.onLanded?.(obj, strength);
+    if (!this.applyingRemote) this.onSync?.(obj, false);
   }
 
   // Une pièce lâchée de trop haut éclate en morceaux
   shatter(obj) {
+    if (!this.applyingRemote) this.onSync?.(obj, true);
     const p = obj.position.clone();
     const t = typeOf(obj);
     this.remove(obj);
@@ -418,6 +424,31 @@ export class BlockSystem {
         this.chunks.splice(i, 1);
       }
     }
+  }
+
+  // État d'un bloc, pour l'envoyer à l'autre joueur
+  state(obj, gone = false) {
+    const p = obj.position;
+    return { id: obj.userData.id, type: obj.userData.type || 'bloc', x: p.x, y: obj.userData.anim ? obj.userData.anim.y : p.y, z: p.z, r: obj.rotation.y, gone };
+  }
+
+  // Un bloc a bougé chez l'autre joueur : on fait pareil ici (avec le même "boum")
+  applyRemote(st) {
+    this.applyingRemote = true;
+    let b = this.blocks.find((o) => o.userData.id === st.id);
+    if (st.gone) {
+      if (b) this.shatter(b);
+    } else {
+      if (!b) b = this.spawn(st.x, st.z, st.r, st.type, false, st.id);
+      b.userData.carried = false;
+      b.userData.anim = null;
+      b.position.set(st.x, st.y, st.z);
+      b.rotation.set(0, st.r, 0);
+      this.updateCollider(b);
+      this.settleAll(); // ce qui était posé dessus retombe, comme chez l'autre
+      if (!st.quiet) this.landFx(b, 0.5);
+    }
+    this.applyingRemote = false;
   }
 
   // Retire une pièce du chantier (démontage)

@@ -267,8 +267,14 @@ export class Industry {
   // Le camion vide sa benne : si c'est dans la zone, les pierres vont à la fabrique
   deliver(count, at) {
     if (at.distanceTo(this.dumpZone) > 5) return false;
-    this.factory.stones += count;
+    this.addStones(count);
     return true;
+  }
+
+  // Pierres livrées à la fabrique (partie à 2 : chez l'invité, on les envoie à l'hôte qui fabrique)
+  addStones(n) {
+    if (this.net?.isGuest) this.net.send({ t: 'stones', n });
+    else this.factory.stones += n;
   }
 
   update(dt, trucks) {
@@ -296,7 +302,7 @@ export class Industry {
       this.playAt('debris', s.obj.position, 0.8, 8);
       this.scene.remove(s.obj);
       this.stones.splice(i, 1);
-      this.factory.stones++;
+      this.addStones(1);
     }
     // Les camions ramassent les pierres en passant à côté (elles volent dans la benne)
     for (const s of this.stones) {

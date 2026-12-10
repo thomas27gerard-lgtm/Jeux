@@ -374,6 +374,9 @@ export class Combat {
     this.buildButton();
     this.buildTurrets();
     this.flow = new FlowField(colliders);
+    this.flow2 = new FlowField(colliders); // vers l'autre joueur (partie à 2)
+    this.net = null; // branché par multiplayer.js
+    this.remoteTargets = []; // positions des autres joueurs à pied (partie à 2)
     this.parts = makeEnemyParts();
     this.enemies = [];
     for (let i = 0; i < 40; i++) {
@@ -683,7 +686,15 @@ export class Combat {
     this.nails.instanceMatrix.needsUpdate = true;
   }
 
-  damageEnemy(e, dmg, dir, at) {
+  damageEnemy(e, dmg, dir, at, fromNet = false) {
+    if (this.net?.isGuest && !fromNet) {
+      // chez l'invité : on prévient l'hôte (c'est lui qui compte les points de vie)
+      this.net.send({ t: 'hit', i: this.enemies.indexOf(e), dmg, dir: [dir.x, dir.y, dir.z] });
+      e.flash = 0.08;
+      this.play(this.snd.hit, 0.5);
+      this.splash.emit(at, 10, PURPLE, 3, 0.4, { dir });
+      return;
+    }
     e.hp -= dmg;
     e.flash = 0.08;
     this.play(this.snd.hit, 0.5);
@@ -703,6 +714,7 @@ export class Combat {
 
   explode(e) {
     const p = e.group.position.clone().setY(e.group.position.y + e.R);
+    if (this.net?.isHost && this.net.online) this.net.send({ t: 'boom', i: this.enemies.indexOf(e), x: e.group.position.x, y: e.group.position.y, z: e.group.position.z });
     this.splash.emit(p, 260, PURPLE, 9, 1.4, { up: 3, drag: 1.2 });
     this.splash.emit(p, 90, 0xff6bff, 4, 0.9, { up: 5 });
     this.sparks.emit(p, 70, 0xffffff, 11, 0.6);
@@ -765,7 +777,7 @@ export class Combat {
     return null;
   }
 
-  updateEnemy(e, dt, target) {
+  updateEnemy(e, dt, target, field = this.flow, local = true) {
     const g = e.group;
     if (e.dying) {
       // vol plané avant l'explosion
@@ -781,7 +793,7 @@ export class Combat {
     }
     const p = g.position;
     // vers la porte, puis le "champ de chemins" de l'arène les guide autour des obstacles jusqu'au joueur
-    const goal = e.waypoints.length ? e.waypoints[0] : this.flow.next(p, target, _goal);
+    const goal = e.waypoints.length ? e.waypoints[0] : field.next(p, target, _goal);
     if (e.waypoints.length && Math.hypot(goal.x - p.x, goal.z - p.z) < 2.5) e.waypoints.shift();
     const dx = goal.x - p.x;
     const dz = goal.z - p.z;
@@ -877,7 +889,7 @@ export class Combat {
     } else g.scale.setScalar(1);
 
     // attaque au contact
-    if (dT < e.R + 0.7 && Math.abs(target.y - p.y) < 1.5 + e.R && !this.isDriving()) this.hurtPlayer(ENEMY.damage * (0.6 + e.R * 0.5) * dt);
+    if (local && dT < e.R + 0.7 && Math.abs(target.y - p.y) < 1.5 + e.R && !this.isDriving()) this.hurtPlayer(ENEMY.damage * (0.6 + e.R * 0.5) * dt);
   }
 
   hurtPlayer(amount) {
@@ -985,7 +997,7 @@ export class Combat {
       t.flash = 0.05;
       this.sparks.emit(muzzle, 5, 0xffc060, 3, 0.2, { dir });
       this.play(this.snd.shot, 0.35, muzzle, 1.6 + Math.random() * 0.2);
-      this.damageEnemy(best, 1, dir, target.clone().addScaledVector(dir, -best.R));
+      if (!this.net?.isGuest) this.damageEnemy(best, 1, dir, target.clone().addScaledVector(dir, -best.R));
     }
   }
 
@@ -1034,6 +1046,11 @@ export class Combat {
 
   startWave() {
     if (this.phase !== 'prep') return;
+    if (this.net?.isGuest) {
+      this.net.send({ t: 'start' });
+      this.buttonPress = 0.25;
+      return;
+    }
     this.wave++;
     this.phase = 'wave';
     this.toSpawn = 6 + (this.wave - 1) * 4;
@@ -1048,6 +1065,85 @@ export class Combat {
     this.buttonMat.color.setHex(0xff2a1a).multiplyScalar(ready ? 1.2 + Math.sin(t * 4) * 0.8 : 0.15);
     this.buttonPress = Math.max(0, (this.buttonPress || 0) - dt);
     this.buttonCap.position.y = 1.22 - (this.buttonPress > 0 ? 0.08 : 0);
+  }
+
+  // ------------------------------------------------------------------ Partie à 2 (chez l'invité)
+  // Un ennemi reçu de l'hôte : il glisse vers sa dernière position connue, roule et regarde où il va
+  updateProxy(e, dt, target) {
+    const g = e.group;
+    const p = g.position;
+    const n = e.netPos;
+    if (!n) return;
+    if (e.dying) {
+      p.lerp(n, Math.min(1, dt * 12));
+      g.rotation.x += dt * 9;
+      g.rotation.z += dt * 6;
+      return;
+    }
+    const dx = n.x - p.x;
+    const dz = n.z - p.z;
+    p.lerp(n, Math.min(1, dt * 10));
+    const mx = p.x - (e.lastX ?? p.x);
+    const mz = p.z - (e.lastZ ?? p.z);
+    e.lastX = p.x;
+    e.lastZ = p.z;
+    const dist = Math.hypot(mx, mz);
+    if (dist > 1e-4) {
+      _v.set(mz, 0, -mx).normalize();
+      _q.setFromAxisAngle(_v, dist / e.R);
+      e.ball.quaternion.premultiply(_q);
+      if (Math.hypot(dx, dz) > 0.05) {
+        let dh = Math.atan2(dx, dz) - e.heading;
+        dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+        e.heading += dh * Math.min(1, dt * 6);
+      }
+    }
+    e.face.rotation.y = e.heading;
+    for (const eye of e.eyes) {
+      eye.userData.blink -= dt;
+      eye.scale.y = eye.userData.blink < 0.12 ? 0.15 : 1;
+      if (eye.userData.blink < 0) eye.userData.blink = 2 + Math.random() * 5;
+    }
+    if (e.flash > 0) {
+      e.flash -= dt;
+      g.scale.setScalar(1.08);
+    } else g.scale.setScalar(1);
+    // c'est chez soi qu'on compte ses propres blessures
+    const dT = Math.hypot(target.x - p.x, target.z - p.z);
+    if (dT < e.R + 0.7 && Math.abs(target.y - p.y) < 1.5 + e.R && !this.isDriving()) this.hurtPlayer(ENEMY.damage * (0.6 + e.R * 0.5) * dt);
+  }
+
+  // Liste des ennemis envoyée par l'hôte
+  applyEnemies(list) {
+    const seen = new Set();
+    for (const [i, x, y, z, r100, dying] of list) {
+      const e = this.enemies[i];
+      if (!e) continue;
+      seen.add(e);
+      if (!e.alive) {
+        e.alive = true;
+        e.group.visible = true;
+        e.group.rotation.set(0, 0, 0);
+        e.group.position.set(x, y, z);
+        e.lastX = e.lastZ = undefined;
+        e.dying = 0;
+      }
+      if (Math.abs(e.R - r100 / 100) > 0.01) e.setSize(r100 / 100);
+      (e.netPos || (e.netPos = new THREE.Vector3())).set(x, y, z);
+      if (dying && !e.dying) e.dying = 1;
+    }
+    for (const e of this.enemies) {
+      if (e.alive && !seen.has(e)) {
+        e.alive = false;
+        e.group.visible = false;
+      }
+    }
+  }
+
+  guestBanner() {
+    const n = this.netRemaining || 0;
+    if (this.phase === 'prep') this.hud.banner(`PRÉPARATION — vague ${this.wave + 1}`, 'Construis tes murs, puis appuie sur le gros bouton rouge au centre pour lancer la vague');
+    else this.hud.banner(`VAGUE ${this.wave}`, `${n} ennemi${n > 1 ? 's' : ''} restant${n > 1 ? 's' : ''}`);
   }
 
   // ------------------------------------------------------------------ Vagues
@@ -1107,8 +1203,24 @@ export class Combat {
 
     // ennemis
     const target = this.player.position;
-    if (this.enemies.some((e) => e.alive)) this.flow.update(dt, target);
-    for (const e of this.enemies) if (e.alive) this.updateEnemy(e, dt, target);
+    const guest = this.net?.isGuest;
+    if (guest) {
+      // partie à 2, chez l'invité : les ennemis sont calculés chez l'hôte, on ne fait que les afficher
+      for (const e of this.enemies) if (e.alive) this.updateProxy(e, dt, target);
+    } else {
+      const other = this.remoteTargets[0];
+      if (this.enemies.some((e) => e.alive)) {
+        this.flow.update(dt, target);
+        if (other) this.flow2.update(dt, other);
+      }
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        // chaque ennemi poursuit le joueur le plus proche
+        const p = e.group.position;
+        const useOther = other && Math.hypot(other.x - p.x, other.z - p.z) < Math.hypot(target.x - p.x, target.z - p.z);
+        this.updateEnemy(e, dt, useOther ? other : target, useOther ? this.flow2 : this.flow, !useOther);
+      }
+    }
     // ils se poussent un peu entre eux pour ne pas se fondre en un seul
     const live = this.enemies.filter((e) => e.alive && !e.dying);
     for (let i = 0; i < live.length; i++) {
@@ -1127,7 +1239,8 @@ export class Combat {
         }
       }
     }
-    this.updateWaves(dt);
+    if (guest) this.guestBanner();
+    else this.updateWaves(dt);
     this.time = (this.time || 0) + dt;
     this.updateButton(dt, this.time);
 

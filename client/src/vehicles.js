@@ -1011,6 +1011,7 @@ export class TowerCrane extends Vehicle {
           if (this.onBlockPlaced) this.onBlockPlaced(o);
           continue;
         }
+        this.onObjectLanded?.(o); // (partie à 2 : on prévient l'autre joueur)
         // bruit d'impact là où l'objet tombe
         if (!o.userData.impact) {
           o.userData.impact = new THREE.PositionalAudio(this.sfx.listener);

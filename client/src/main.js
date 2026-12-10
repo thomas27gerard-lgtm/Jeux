@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { createWorld, getGroundHeight } from './world.js';
 import { Player } from './player.js';
 import { loadAssets } from './assets.js';
+import { Net } from './net.js';
+import { setupMultiplayer } from './multiplayer.js';
 import { Loader, RoadRoller, TowerCrane, ReachStacker, Breaker, DumpTruck } from './vehicles.js';
 import { Industry } from './industry.js';
 import { BlockSystem } from './blocks.js';
@@ -207,6 +209,14 @@ async function start() {
   }
   equip(1);
 
+  // --- Partie à 2 : si le serveur de partie tourne, on s'y connecte (sinon on joue seul) ---
+  const net = new Net();
+  const mp = setupMultiplayer({ net, scene, player, camera, vehicles, blocks, combat, crane, industry, world, toast, getDriving: () => driving });
+  net.connect().then((ok) => {
+    if (!ok) return;
+    toast(net.isHost ? 'Partie ouverte : un ami peut te rejoindre avec le même lien !' : 'Tu as rejoint la partie de ton ami !');
+  });
+
   // --- Menu / verrouillage de la souris ---
   startEl.textContent = 'Clique pour jouer';
   overlay.classList.add('ready');
@@ -228,7 +238,8 @@ async function start() {
     orbit.yaw = 0;
     orbit.pitch = v.camera.pitch;
     orbit.distance = v.camera.distance;
-    helpEl.innerHTML = HELP[v.constructor.name];
+    // (on reconnaît l'engin à sa classe : le nom des classes peut changer dans la version finale)
+    helpEl.innerHTML = HELP[Object.entries({ Loader, RoadRoller, TowerCrane, ReachStacker, Breaker, DumpTruck }).find(([, C]) => v instanceof C)?.[0]] ?? '';
     helpEl.classList.add('show');
     document.body.classList.add('driving');
   }
@@ -287,6 +298,7 @@ async function start() {
     let best = null;
     let bestD = 2.5;
     for (const v of vehicles) {
+      if (mp.isTaken(v)) continue; // l'autre joueur est dedans
       const d = v.distanceTo(player.position);
       if (d < bestD) {
         bestD = d;
@@ -318,6 +330,7 @@ async function start() {
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.05);
     for (const v of vehicles) v.update(dt, player.keys, colliders);
+    mp.update(dt);
     industry.update(dt, [truck]);
     tracks.update(dt, vehicles);
 
@@ -353,7 +366,7 @@ async function start() {
   });
 
   // Accès pratique depuis la console du navigateur (F12) pour déboguer
-  window.game = { build, assets, combat, industry, blocks, scene, camera, player, vehicles, renderer, enter, exit, world, composer, bloom };
+  window.game = { net, mp, build, assets, combat, industry, blocks, scene, camera, player, vehicles, renderer, enter, exit, world, composer, bloom };
 }
 
 const HELP = {
