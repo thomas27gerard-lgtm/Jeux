@@ -1,0 +1,75 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #070a14; }
+body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #f4e9d2; }
+#game { display: block; width: 100vw; height: 100vh; }
+.hidden { display: none !important; }
+
+.panel {
+  background: rgba(16, 20, 34, 0.82);
+  border: 2px solid #e8a85a;
+  border-radius: 14px;
+  padding: 24px 32px;
+  box-shadow: 0 0 40px rgba(232, 168, 90, 0.25);
+}
+.center {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  max-width: 560px; width: 92vw; text-align: center;
+}
+h1 { margin: 0 0 6px; letter-spacing: 8px; color: #ffb866; text-shadow: 0 0 18px #ff7b2e; }
+.sub { font-style: italic; color: #b9c7ff; margin-top: 0; }
+.hint { font-size: 13px; opacity: .8; }
+button {
+  font: inherit; font-weight: bold; letter-spacing: 1px;
+  background: #e8a85a; color: #1b1208; border: 0; border-radius: 8px;
+  padding: 10px 22px; cursor: pointer; margin: 6px;
+}
+button:hover { background: #ffc37f; }
+button:disabled { background: #555; color: #999; cursor: default; }
+button.fire { background: #e2522c; color: #fff; }
+button.fire:not(:disabled):hover { background: #ff6b3f; }
+
+#hud .tag {
+  position: fixed; background: rgba(10, 14, 26, .7); padding: 6px 12px;
+  border-radius: 8px; border: 1px solid rgba(232, 168, 90, .5);
+}
+#role { top: 12px; left: 12px; color: #ffb866; font-weight: bold; }
+#timer { top: 12px; left: 50%; transform: translateX(-50%); }
+#hp { top: 12px; right: 12px; }
+#help { bottom: 12px; left: 12px; font-size: 13px; opacity: .85; max-width: 60vw; }
+#msg {
+  position: fixed; top: 22%; left: 50%; transform: translateX(-50%);
+  font-size: 26px; font-weight: bold; color: #ffd9a0; text-shadow: 0 0 12px #000, 0 0 20px #ff7b2e;
+  pointer-events: none; text-align: center; transition: opacity .4s;
+}
+
+#quad-hud { position: fixed; right: 12px; bottom: 12px; display: flex; gap: 10px; }
+#quad-hud > div {
+  background: rgba(10, 14, 26, .75); border: 1px solid #6fd1ff; border-radius: 10px; padding: 8px 12px;
+}
+.lbl { font-size: 11px; letter-spacing: 2px; opacity: .7; }
+#gps-xy { font-family: 'Courier New', monospace; font-size: 22px; color: #8ff0ff; }
+.bar { width: 160px; height: 12px; background: #1c2233; border-radius: 6px; overflow: hidden; margin-top: 6px; }
+#sonar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #7a4dff, #ff3d7f); transition: width .1s; }
+
+#gun-hud { position: fixed; right: 12px; top: 60px; }
+.console {
+  background: rgba(30, 22, 12, .85); border: 2px solid #e8a85a; border-radius: 10px;
+  padding: 12px 14px; width: 250px;
+}
+.console .row { display: flex; gap: 6px; margin: 8px 0; align-items: center; }
+.console label { font-family: 'Courier New', monospace; font-weight: bold; }
+.console input {
+  width: 80px; font: 18px 'Courier New', monospace; background: #0b0f0a; color: #9dff8a;
+  border: 1px solid #555; border-radius: 4px; padding: 4px;
+}
+.console button { margin: 0; flex: 1; padding: 8px; }
+.status { font-family: 'Courier New', monospace; color: #9dff8a; font-size: 13px; min-height: 18px; margin-bottom: 8px; }
+#marks { list-style: none; padding: 0; margin: 6px 0 0; max-height: 160px; overflow: auto; font-family: 'Courier New', monospace; }
+#marks li { padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+#marks li:hover { background: rgba(232, 168, 90, .2); }
+#marks li.empty { opacity: .5; cursor: default; }
+
+#minimap {
+  position: fixed; left: 12px; top: 56px; width: 220px; height: 220px;
+  border: 2px solid rgba(232, 168, 90, .6); border-radius: 10px; background: rgba(8, 10, 18, .6);
+}
