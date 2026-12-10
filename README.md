@@ -56,10 +56,20 @@ C:\JEUX\Jeux   ← ce dépôt
 `npm run dev` lance d'abord `scripts/copy-assets.mjs`, qui copie seulement les fichiers utilisés dans
 `client/public/assets` (dossier ignoré par git). Autre emplacement : variable d'environnement `JEUX_ASSETS_DIR`.
 
-## Scène de test : chantier au coucher du soleil
+## Scène de test : chantier de nuit
 
-- **E** près d'un engin : monter / descendre (bulldozer, rouleau compresseur, grue).
+- **E** près d'un engin : monter / descendre.
 - Bulldozer : Z/S avancer/reculer, Q/D tourner (même sur place), R/F lame.
 - Rouleau : Z/S, Q/D (châssis articulé, rouleaux qui tournent).
-- Grue : Q/D flèche, Z/S chariot, R/F crochet, Espace accrocher/lâcher une palette.
+- Grue : Q/D flèche, Z/S chariot, R/F crochet, Espace accrocher/lâcher un bloc ou une palette. Les blocs s'alignent sur une grille et s'empilent.
+- Porte-conteneurs (bleu) : R/F flèche, T/G télescope, Espace prendre/poser un conteneur.
+- Brise-roche : R/F bras, Espace (maintenu) taper sur les rochers violets pour récolter des pierres.
+- Camion benne : passer près des pierres pour les charger, Espace pour vider dans le cercle orange de la fabrique (3 pierres = 1 bloc).
 - X : couper/démarrer le moteur. Souris : caméra, molette : zoom.
+
+### Vagues d'ennemis
+
+- Phase de préparation (2 min, puis 75 s) : on place les blocs pour protéger l'arène. Entrée pour lancer la vague tout de suite.
+- Les créatures sortent de la forêt et entrent par les 4 portes. Elles escaladent un bloc seul, mais un mur de 2 blocs les force à faire le tour.
+- Clouteuse : clic gauche, 40 clous, R pour recharger. Un clou dans la tête compte triple.
+- Chaque vague repoussée fait gagner un étage à la grue.

@@ -300,13 +300,13 @@ export function createWorld(scene, renderer, assets) {
     for (let i = 0; i < 16; i++) {
       const x = side.start[0] + side.dir[0] * (i * 4 + 2);
       const z = side.start[1] + side.dir[1] * (i * 4 + 2);
-      if (si === 2 && Math.abs(x) < 5) continue; // l'entrée
+      if (side.dir[0] !== 0 ? Math.abs(x) < 5 : Math.abs(z) < 5) continue; // les 4 portes (sud = entrée)
       place('fence_net_001', x, z, { rotY: side.rotY });
     }
     for (let i = 0; i <= 8; i++) {
       const x = side.start[0] + side.dir[0] * i * 8;
       const z = side.start[1] + side.dir[1] * i * 8;
-      if (si === 2 && Math.abs(x) < 5) continue;
+      if (side.dir[0] !== 0 ? Math.abs(x) < 5 : Math.abs(z) < 5) continue;
       const tube = new THREE.Mesh(neonTube, neonMat);
       tube.position.set(x, getGroundHeight(x, z) + 1.3, z);
       scene.add(tube);

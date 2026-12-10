@@ -5,6 +5,7 @@ import { loadAssets } from './assets.js';
 import { Bulldozer, RoadRoller, TowerCrane, ReachStacker, Breaker, DumpTruck } from './vehicles.js';
 import { Industry } from './industry.js';
 import { BlockSystem } from './blocks.js';
+import { Combat } from './combat.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -151,6 +152,26 @@ async function start() {
   player.position.set(0, getGroundHeight(0, 26), 26);
   scene.add(player.controls.object);
 
+  let driving = null; // l'engin qu'on conduit (ou null si on marche)
+  // --- Combat : clouteuse, vagues d'ennemis ---
+  const bannerEl = document.getElementById('banner');
+  const hpEl = document.querySelector('#vitals .fill');
+  const ammoEl = document.querySelector('#vitals .ammo');
+  const hurtEl = document.getElementById('hurt');
+  const hud = {
+    banner(title, sub) {
+      bannerEl.firstElementChild.textContent = title;
+      bannerEl.lastElementChild.textContent = sub;
+      bannerEl.classList.toggle('wave', title.startsWith('VAGUE'));
+    },
+    update(c) {
+      hpEl.style.width = `${Math.max(0, c.hp)}%`;
+      ammoEl.innerHTML = c.reloading > 0 ? 'recharge…' : `${c.ammo} <small>clous</small>`;
+      hurtEl.style.opacity = c.hurt;
+    },
+  };
+  const combat = new Combat({ scene, camera, player, colliders, listener, hud, toast, crane, isDriving: () => !!driving });
+
   // --- Menu / verrouillage de la souris ---
   startEl.textContent = 'Clique pour jouer';
   overlay.classList.add('ready');
@@ -166,7 +187,6 @@ async function start() {
   player.controls.addEventListener('unlock', () => overlay.classList.remove('hidden'));
 
   // --- Conduite ---
-  let driving = null; // l'engin qu'on conduit (ou null si on marche)
   const orbit = { yaw: 0, pitch: 0.3, distance: 10 };
 
   function enter(v) {
@@ -212,7 +232,6 @@ async function start() {
       const msg = truck.dump(industry);
       if (msg) toast(msg);
     }
-    if (e.code === 'KeyT' && driving === crane) toast(crane.raise()); // (test) plus tard : à chaque vague gagnée
     if (e.code === 'KeyX' && driving) {
       if (driving.engineOn) driving.stopEngine();
       else driving.enter();
@@ -268,6 +287,8 @@ async function start() {
 
     if (driving) updateDriveCamera(dt);
     else player.update(dt);
+    combat.update(dt);
+    combat.applyShake(dt);
 
     // Message "Appuie sur E"
     if (driving) {
@@ -286,7 +307,7 @@ async function start() {
   });
 
   // Accès pratique depuis la console du navigateur (F12) pour déboguer
-  window.game = { industry, blocks, scene, camera, player, vehicles, renderer, enter, exit, world, composer, bloom };
+  window.game = { combat, industry, blocks, scene, camera, player, vehicles, renderer, enter, exit, world, composer, bloom };
 }
 
 const HELP = {
@@ -295,7 +316,7 @@ const HELP = {
   ReachStacker: `<b>Porte-conteneurs</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : monter / baisser la flèche<br>T / G : allonger / rentrer la flèche<br>Espace : prendre / poser un conteneur<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
   Breaker: `<b>Brise-roche</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : lever / baisser le bras<br>Espace (maintenu) : taper avec le marteau<br>Tape sur les rochers violets pour détacher des pierres<br>X : couper / démarrer le moteur`,
   DumpTruck: `<b>Camion benne</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>Passe à côté des pierres : elles sautent dans la benne<br>Espace : vider la benne (dans le cercle orange de la fabrique)<br>X : couper / démarrer le moteur`,
-  TowerCrane: `<b>Grue</b><br>Q / D : tourner la flèche<br>Z / S : avancer / reculer le chariot<br>R / F : monter / descendre le crochet<br>Espace : accrocher / lâcher un bloc ou une palette<br>T : faire monter la grue d'un étage (test)<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
+  TowerCrane: `<b>Grue</b><br>Q / D : tourner la flèche<br>Z / S : avancer / reculer le chariot<br>R / F : monter / descendre le crochet<br>Espace : accrocher / lâcher un bloc ou une palette<br>La grue gagne un étage à chaque vague repoussée<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
 };
 
 start();
