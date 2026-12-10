@@ -102,15 +102,45 @@ export class Industry {
     rock.scale.setScalar(0.45);
     rock.traverse((m) => m.isMesh && (m.castShadow = m.receiveShadow = true));
     group.add(rock);
+    // éboulis autour du gisement (petites pierres du pack) et halo violet au sol
+    const pebbles = ['stone_013', 'stone_019', 'stone_020', 'stone_014', 'stone_017'];
+    for (let i = 0; i < 14; i++) {
+      const t = this.lib.getObjectByName(pebbles[i % pebbles.length]);
+      if (!t) continue;
+      const p = t.clone();
+      const a = Math.random() * Math.PI * 2;
+      const d = 2 + Math.random() * 1.8;
+      p.position.set(Math.cos(a) * d, -0.05, Math.sin(a) * d);
+      p.rotation.set(0, Math.random() * 6.28, 0);
+      p.scale.setScalar(1.2 + Math.random() * 2);
+      p.traverse((m) => m.isMesh && (m.castShadow = m.receiveShadow = true));
+      group.add(p);
+    }
+    if (!Industry.halo) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grd.addColorStop(0, 'rgba(255,255,255,0.7)');
+      grd.addColorStop(0.45, 'rgba(255,255,255,0.2)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 128, 128);
+      Industry.halo = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: new THREE.Color(0xb04dff).multiplyScalar(0.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    }
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), Industry.halo);
+    halo.position.y = 0.06;
+    group.add(halo);
     // cristaux
     const crystalMat = glowMaterial(0xb04dff, 2);
     const crystals = [];
     for (let i = 0; i < 7; i++) {
-      const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.25 + Math.random() * 0.2), crystalMat);
+      // prisme hexagonal pointu qui sort de la roche, penché vers l'extérieur
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0, 0.22, 1.1, 6).translate(0, 0.55, 0), crystalMat);
       const a = (i / 7) * Math.PI * 2 + Math.random();
-      c.position.set(Math.cos(a) * 1.3, 0.8 + Math.random() * 0.6, Math.sin(a) * 1.3);
-      c.scale.y = 2;
-      c.rotation.set(Math.random(), Math.random(), Math.random() * 0.6);
+      c.position.set(Math.cos(a) * 1.2, 0.6 + Math.random() * 0.5, Math.sin(a) * 1.2);
+      c.scale.setScalar(0.8 + Math.random() * 0.7);
+      c.rotation.set(Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6);
       group.add(c);
       crystals.push(c);
     }
@@ -230,7 +260,7 @@ export class Industry {
 
     // Où sortent les blocs : quelques cases devant la fabrique (vers le centre de l'arène)
     this.outputCells = [];
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) this.outputCells.push([Math.round((x - 3 + i * 2 * CELL) / CELL) * CELL, (Math.floor((z + 4.5 + j * 1.6) / CELL) + 0.5) * CELL]);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) this.outputCells.push([Math.round((x - 9 + i * 2 * CELL) / CELL) * CELL, (Math.floor((z + 6 + j * CELL) / CELL) + 0.5) * CELL]);
     this.factory = { group: g, stones: 0, timer: 0, made: 0, pos: new THREE.Vector3(x, y, z), light };
   }
 
@@ -296,7 +326,7 @@ export class Industry {
         f.stones -= STONES_PER_BLOCK;
         const [bx, bz] = this.outputCells[f.made % this.outputCells.length];
         f.made++;
-        this.blocks.spawn(bx, bz, 0);
+        this.blocks.spawn(bx, bz, 0, 'bloc', true);
         this.playAt('press', new THREE.Vector3(bx, 1, bz), 1, 10);
         this.debris.burst(new THREE.Vector3(bx, 1.5, bz), 6);
       }

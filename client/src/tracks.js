@@ -17,7 +17,9 @@ export class Tracks {
       map: this.texture,
       transparent: true,
       depthWrite: false,
-      roughness: 1,
+      roughness: 0.45, // la boue des traces est humide : elle brille un peu sous les phares
+      bumpMap: this.texture,
+      bumpScale: 3,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -38,11 +40,23 @@ export class Tracks {
     g.save();
     g.translate((x + HALF) * PX, (z + HALF) * PX);
     g.rotate(-heading);
-    g.fillStyle = `rgba(48,34,22,${alpha})`;
+    // bourrelets de terre repoussée sur les bords (plus clairs)
+    g.fillStyle = `rgba(130,104,76,${alpha * 0.7})`;
+    g.fillRect((-width / 2 - 0.12) * PX, (-length / 2) * PX, 0.12 * PX, length * PX);
+    g.fillRect((width / 2) * PX, (-length / 2) * PX, 0.12 * PX, length * PX);
+    // le creux boueux
+    g.fillStyle = `rgba(34,23,14,${alpha})`;
     g.fillRect((-width / 2) * PX, (-length / 2) * PX, width * PX, length * PX);
+    // quelques flaques plus sombres dans le creux
+    if (Math.random() < 0.25) {
+      g.fillStyle = `rgba(18,12,8,${alpha * 1.5})`;
+      g.beginPath();
+      g.ellipse((Math.random() - 0.5) * width * PX * 0.6, 0, width * PX * 0.3, length * PX * 0.9, 0, 0, Math.PI * 2);
+      g.fill();
+    }
     if (treads) {
       // les crampons des chenilles : de petites barres plus sombres
-      g.fillStyle = `rgba(30,20,12,${alpha * 1.4})`;
+      g.fillStyle = `rgba(20,13,8,${alpha * 1.8})`;
       for (let k = -length / 2; k < length / 2; k += 0.22) g.fillRect((-width / 2) * PX, k * PX, width * PX, 0.07 * PX);
     }
     g.restore();
@@ -68,7 +82,7 @@ export class Tracks {
       for (const az of axles) {
         for (const side of [-1, 1]) {
           const lx = side * halfWidth;
-          this.stamp(p.x + lx * c + az * s, p.z - lx * s + az * c, v.heading, width, 0.3, treads ? 0.16 : 0.12, treads);
+          this.stamp(p.x + lx * c + az * s, p.z - lx * s + az * c, v.heading, width, 0.3, treads ? 0.3 : 0.24, treads);
         }
       }
     }

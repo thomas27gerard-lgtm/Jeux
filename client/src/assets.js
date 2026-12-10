@@ -34,6 +34,16 @@ const SOUNDS = [
   'press',
   'rocks_dump',
   'success',
+  'music_work',
+  'music_wave',
+  'button',
+  'block_land',
+  'impact',
+  'steam',
+  'spring',
+  'light_switch',
+  'metal_drop',
+  'click_heavy',
 ];
 
 /**

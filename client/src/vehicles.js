@@ -185,7 +185,7 @@ class Vehicle {
 
     // plusieurs petites boîtes de collision le long de l'engin (une seule grosse boîte serait
     // beaucoup trop large quand l'engin est en biais)
-    this.colliders = [new THREE.Box3(), new THREE.Box3(), new THREE.Box3()];
+    this.bodyBoxes = [new THREE.Box3(), new THREE.Box3(), new THREE.Box3()];
     this.headlights = [];
     this.lightsOn = true;
     this.occupied = false;
@@ -252,8 +252,8 @@ class Vehicle {
   updateCollider() {
     const [x0, x1, z0, z1] = this.footprint();
     this.root.updateMatrixWorld();
-    const n = this.colliders.length;
-    this.colliders.forEach((box, i) => {
+    const n = this.bodyBoxes.length;
+    this.bodyBoxes.forEach((box, i) => {
       box.makeEmpty();
       const za = THREE.MathUtils.lerp(z0, z1, i / n);
       const zb = THREE.MathUtils.lerp(z0, z1, (i + 1) / n);
@@ -279,6 +279,7 @@ class Vehicle {
   // Phares : vraie lumière + cône visible dans la brume (positions en mètres, repère de l'engin)
   addHeadlight(pos, target, { shadow = false, intensity = 70, withLight = true } = {}) {
     const spot = makeSpot(this.root, { pos, target, color: 0xfff1d6, intensity, distance: 35, angle: 0.5, shadow, cone: 0.06, coneLength: 12, withLight });
+    spot.bulb.visible = false; // le modèle a déjà ses propres phares : on ne rajoute rien par-dessus
     this.headlights.push({ ...spot, base: withLight ? intensity : 0 });
     return spot;
   }
@@ -299,9 +300,7 @@ class Vehicle {
   addBeacon(pos) {
     const g = new THREE.Group();
     g.position.copy(pos);
-    const mat = glowMaterial(0xff7a00, 0.4);
-    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.18, 12), mat);
-    g.add(lamp);
+    const mat = glowMaterial(0xff7a00, 0.4); // (pas de forme ajoutée : seulement la lumière qui tourne)
     const light = new THREE.PointLight(0xff7a00, 0, 14, 1.6);
     light.position.set(0.3, 0, 0);
     const spin = new THREE.Group();
@@ -323,7 +322,14 @@ class Vehicle {
         h.light.intensity = lit ? h.base : 0;
         h.holder.visible = lit;
       }
-      if (this.tailMat) this.tailMat.color.setHex(0xff1a12).multiplyScalar(lit ? 2 : 0.25);
+      if (!this.emissiveMats) {
+        this.emissiveMats = [];
+        this.model.traverse((o) => {
+          if (!o.isMesh) return;
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.name === 'Emissive' && !this.emissiveMats.includes(m)) this.emissiveMats.push(m);
+        });
+      }
+      for (const m of this.emissiveMats) m.emissiveIntensity = lit ? 4 : 0.2;
     }
     for (const b of this.beacons) {
       if (this.engineOn) {
@@ -388,7 +394,7 @@ class Drivable extends Vehicle {
       }
     }
     for (const c of colliders) {
-      if (c.isEmpty() || this.colliders.includes(c)) continue;
+      if (c.isEmpty() || this.bodyBoxes.includes(c)) continue;
       if (c.max.y < gy + 0.6 || c.min.y > gy + this.height) continue; // trop bas ou trop haut
       for (const [px, pz] of pts) {
         if (px >= c.min.x && px <= c.max.x && pz >= c.min.z && pz <= c.max.z) return true;
@@ -479,10 +485,10 @@ export class Bulldozer extends Drivable {
     this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
 
     // Lumières : 2 phares, feux arrière, gyrophare. Fumée qui sort du pot d'échappement.
-    this.addHeadlight(new THREE.Vector3(0.55, 2.4, 0.7), new THREE.Vector3(0.8, 0, 14), { shadow: true });
-    this.addHeadlight(new THREE.Vector3(-0.55, 2.4, 0.7), new THREE.Vector3(-0.8, 0, 14), { withLight: false });
-    this.addTaillights([new THREE.Vector3(0.7, 1.3, -1.92), new THREE.Vector3(-0.7, 1.3, -1.92)]);
-    this.addBeacon(new THREE.Vector3(0, 2.68, -0.2));
+    // phares du toit (mesurés sur le modèle 3D)
+    this.addHeadlight(new THREE.Vector3(0.71, 2.4, 0.33), new THREE.Vector3(0.8, 0, 14), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-0.7, 2.4, 0.33), new THREE.Vector3(-0.8, 0, 14), { withLight: false });
+    this.addBeacon(new THREE.Vector3(0, 2.75, -0.2));
     this.smoke = new Smoke(this.root, new THREE.Vector3(0.45, 2.7, 0.3), this.scene);
     this.bladeVel = 0;
     this.pushedBlocks = new Set();
@@ -530,7 +536,7 @@ export class Bulldozer extends Drivable {
     for (const b of pushed) {
       const bc = b.userData.collider;
       for (const o of colliders) {
-        if (o.isEmpty() || blockBoxes.has(o) || this.colliders.includes(o)) continue;
+        if (o.isEmpty() || blockBoxes.has(o) || this.bodyBoxes.includes(o)) continue;
         if (o.max.y <= bc.min.y + 0.1 || o.min.y >= bc.max.y - 0.1) continue;
         if (bc.min.x + dx < o.max.x && bc.max.x + dx > o.min.x && bc.min.z + dz < o.max.z && bc.max.z + dz > o.min.z) return;
       }
@@ -600,10 +606,10 @@ export class RoadRoller extends Drivable {
     this.rumble = this.sfx.loop('tracks_loop', { volume: 0.45, ref: 5, rate: 0.45 });
     this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
 
-    this.addHeadlight(new THREE.Vector3(0.5, 3.0, 1.6), new THREE.Vector3(0.7, 0, 14), { shadow: true });
-    this.addHeadlight(new THREE.Vector3(-0.5, 3.0, 1.6), new THREE.Vector3(-0.7, 0, 14), { withLight: false });
-    this.addTaillights([new THREE.Vector3(0.6, 1.5, -2.5), new THREE.Vector3(-0.6, 1.5, -2.5)]);
-    this.addBeacon(new THREE.Vector3(0, 3.33, 0.8));
+    // phares et gyrophare du modèle (mesurés sur le modèle 3D)
+    this.addHeadlight(new THREE.Vector3(0.42, 3.12, 0.7), new THREE.Vector3(0.6, 0, 14), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-0.44, 3.12, 0.7), new THREE.Vector3(-0.6, 0, 14), { withLight: false });
+    this.addBeacon(new THREE.Vector3(-0.01, 3.3, 0.09));
     this.smoke = new Smoke(this.root, new THREE.Vector3(0.5, 2.1, -1.6), this.scene);
   }
 
@@ -710,10 +716,10 @@ export class TowerCrane extends Vehicle {
   updateCollider() {
     const p = this.root.position;
     const r = 2.3; // le fût de la grue (on peut la longer de près)
-    this.colliders[0].min.set(p.x - r, p.y - 0.5, p.z - r);
-    this.colliders[0].max.set(p.x + r, p.y + 3.2 * this.scale, p.z + r);
-    this.colliders[1].makeEmpty();
-    this.colliders[2].makeEmpty();
+    this.bodyBoxes[0].min.set(p.x - r, p.y - 0.5, p.z - r);
+    this.bodyBoxes[0].max.set(p.x + r, p.y + 3.2 * this.scale, p.z + r);
+    this.bodyBoxes[1].makeEmpty();
+    this.bodyBoxes[2].makeEmpty();
   }
 
   footprint() {
@@ -750,12 +756,20 @@ export class TowerCrane extends Vehicle {
   toggleGrab() {
     if (this.load) {
       // on lâche : l'objet tombe jusqu'au sol (ou sur ce qu'il y a dessous)
-      this.load.userData.vy = 0;
-      if (this.load.userData.isBlock) this.blocks.snap(this.load); // le bloc s'aligne sur la grille
-      this.falling.push(this.load);
+      const o = this.load;
+      o.userData.vy = 0;
+      let msg = 'Charge lâchée';
+      if (o.userData.isBlock) {
+        this.blocks.snap(o); // le bloc s'aligne sur la grille
+        // de combien il va tomber ? Trop haut : il se cassera en touchant le sol
+        const floor = this.blocks.landingHeight(o, o.userData.collider);
+        o.userData.dropFall = o.position.y - floor;
+        msg = o.userData.dropFall > this.blocks.maxDrop ? 'Attention, lâché de trop haut !' : 'Bloc posé';
+      }
+      this.falling.push(o);
       this.load = null;
       this.sfx.shot('chain', { volume: 0.8, ref: 8 });
-      return 'Charge lâchée';
+      return msg;
     }
     const tip = this.hookTip(_v);
     let best = null;
@@ -777,6 +791,7 @@ export class TowerCrane extends Vehicle {
     const box = best.userData.collider;
     best.userData.hang = best.userData.isBlock ? this.blocks.top(best) - best.position.y : box ? box.max.y - best.position.y : 1;
     if (box) box.makeEmpty(); // pendant qu'il est accroché, l'objet ne bloque plus le passage
+    if (best.userData.isBlock) this.blocks.settleAll(); // ce qui était posé dessus retombe
     this.sfx.shot('chain', { volume: 0.9, ref: 8 });
     return 'Charge accrochée !';
   }
@@ -789,14 +804,14 @@ export class TowerCrane extends Vehicle {
     const ease = (vel, target, rate) => vel + (target - vel) * Math.min(1, dt * rate);
 
     // Rotation de la flèche (tout le haut de la grue tourne), avec de l'inertie : c'est lourd !
-    this.slewVel = ease(this.slewVel, slewIn * 0.25, 1.8);
+    this.slewVel = ease(this.slewVel, slewIn * 0.25, 0.7);
     const slewDelta = this.slewVel * dt;
     this.slew += slewDelta;
     this.boom.rotate(AXIS_Y, this.slew);
     this.platform.rotate(AXIS_Y, this.slew);
 
     // Chariot le long de la flèche (unités du modèle : de -9 à +5 autour de sa place d'origine)
-    this.trolleyVel = ease(this.trolleyVel, trolleyIn * 2.2, 3);
+    this.trolleyVel = ease(this.trolleyVel, trolleyIn * 2.2, 1.1);
     const tNext = this.trolleyPos + this.trolleyVel * dt;
     this.trolleyPos = THREE.MathUtils.clamp(tNext, -9, 5);
     if (tNext !== this.trolleyPos) this.trolleyVel = 0;
@@ -812,7 +827,7 @@ export class TowerCrane extends Vehicle {
     }
 
     // Crochet : R = monter, F = descendre (il descend plus bas quand la tour est plus haute)
-    this.hookVel = ease(this.hookVel, hookIn * 1.2, 4);
+    this.hookVel = ease(this.hookVel, hookIn * 1.2, 2);
     const hNext = this.hookPos + this.hookVel * dt;
     this.hookPos = THREE.MathUtils.clamp(hNext, -3.05 - this.height, 1.0);
     if (hNext !== this.hookPos) this.hookVel = 0;
@@ -827,7 +842,7 @@ export class TowerCrane extends Vehicle {
       const L = Math.max(2, (1.3 - this.hookPos) * this.scale * 1.6);
       const g = 9.8;
       for (const ax of ['x', 'z']) {
-        const a = (-g / L) * this.sway[ax] - THREE.MathUtils.clamp(acc[ax], -15, 15) - 0.5 * this.swayVel[ax];
+        const a = (-g / L) * this.sway[ax] - THREE.MathUtils.clamp(acc[ax], -15, 15) - 0.22 * this.swayVel[ax];
         this.swayVel[ax] += a * dt;
         this.sway[ax] = THREE.MathUtils.clamp(this.sway[ax] + this.swayVel[ax] * dt, -2.5, 2.5);
       }
@@ -896,7 +911,13 @@ export class TowerCrane extends Vehicle {
         else if (box) box.setFromObject(o);
         this.falling.splice(i, 1);
         o.userData.carried = false;
-        if (o.userData.isBlock && this.onBlockPlaced) this.onBlockPlaced(o);
+        if (o.userData.isBlock) {
+          // trop haut : le bloc éclate. Sinon il se pose avec un bon "boum" et un nuage de poussière
+          if (o.userData.dropFall > this.blocks.maxDrop) this.blocks.shatter(o);
+          else this.blocks.landFx(o, Math.min(1, o.userData.dropFall / this.blocks.maxDrop));
+          if (this.onBlockPlaced) this.onBlockPlaced(o);
+          continue;
+        }
         // bruit d'impact là où l'objet tombe
         if (!o.userData.impact) {
           o.userData.impact = new THREE.PositionalAudio(this.sfx.listener);
@@ -944,10 +965,10 @@ export class ReachStacker extends Drivable {
     this.hydraulic = this.sfx.loop('hydraulic_loop', { volume: 0.9, ref: 7, at: new THREE.Vector3(0, 3, 1) });
     this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
 
-    this.addHeadlight(new THREE.Vector3(0.55, 3.0, 0.45), new THREE.Vector3(0.9, 0, 14), { shadow: true });
-    this.addHeadlight(new THREE.Vector3(-0.55, 3.0, 0.45), new THREE.Vector3(-0.9, 0, 14), { withLight: false });
-    this.addTaillights([new THREE.Vector3(1.2, 1.4, -3.52), new THREE.Vector3(-1.2, 1.4, -3.52)]);
-    this.addBeacon(new THREE.Vector3(0, 3.33, -0.3));
+    // phares avant et gyrophare du modèle (mesurés sur le modèle 3D)
+    this.addHeadlight(new THREE.Vector3(1.08, 1.89, 3.42), new THREE.Vector3(1.2, 0, 16), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-1.1, 1.89, 3.42), new THREE.Vector3(-1.2, 0, 16), { withLight: false });
+    this.addBeacon(new THREE.Vector3(-0.02, 4.5, -2.38));
     this.smoke = new Smoke(this.root, new THREE.Vector3(1.1, 3.4, -2.6), this.scene);
   }
 
@@ -1090,10 +1111,10 @@ export class Breaker extends Drivable {
     this.hydraulic = this.sfx.loop('hydraulic_loop', { volume: 0.8, ref: 6, at: new THREE.Vector3(0, 3, 2) });
     this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
 
-    this.addHeadlight(new THREE.Vector3(0.6, 3.5, 1.3), new THREE.Vector3(0.2, 0, 7), { shadow: true });
-    this.addHeadlight(new THREE.Vector3(-0.9, 3.5, 1.3), new THREE.Vector3(-0.6, 0, 7), { withLight: false });
-    this.addTaillights([new THREE.Vector3(1.3, 1.2, -3.62), new THREE.Vector3(-1.3, 1.2, -3.62)]);
-    this.addBeacon(new THREE.Vector3(0, 3.88, -0.8));
+    // les phares sont sur le toit de la cabine (mesurés sur le modèle 3D)
+    this.addHeadlight(new THREE.Vector3(1.39, 3.69, 1.1), new THREE.Vector3(0.6, 0, 9), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(0.57, 3.69, 1.1), new THREE.Vector3(-0.4, 0, 9), { withLight: false });
+    this.addBeacon(new THREE.Vector3(0.98, 3.9, 0.4));
     this.smoke = new Smoke(this.root, new THREE.Vector3(1.2, 3.4, -2.2), this.scene);
   }
 
@@ -1153,10 +1174,10 @@ export class DumpTruck extends Drivable {
     this.hydraulic = this.sfx.loop('hydraulic_loop', { volume: 0.9, ref: 7, at: new THREE.Vector3(0, 2, -2) });
     this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
 
-    this.addHeadlight(new THREE.Vector3(0.95, 1.5, 4.6), new THREE.Vector3(1.2, 0, 18), { shadow: true });
-    this.addHeadlight(new THREE.Vector3(-0.95, 1.5, 4.6), new THREE.Vector3(-1.2, 0, 18), { withLight: false });
-    this.addTaillights([new THREE.Vector3(1.2, 1.0, -3.1), new THREE.Vector3(-1.2, 1.0, -3.1)]);
-    this.addBeacon(new THREE.Vector3(0, 3.72, 3.2));
+    // positions des vrais phares du modèle (mesurées sur le modèle 3D)
+    this.addHeadlight(new THREE.Vector3(1.1, 0.65, 4.5), new THREE.Vector3(1.2, 0, 18), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-1.05, 0.65, 4.5), new THREE.Vector3(-1.2, 0, 18), { withLight: false });
+    this.addBeacon(new THREE.Vector3(0.2, 3.75, 3.75));
     this.smoke = new Smoke(this.root, new THREE.Vector3(1.4, 3.6, 2.4), this.scene);
     this.updateSand();
   }

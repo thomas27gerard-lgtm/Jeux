@@ -121,6 +121,77 @@ function dirtTexture() {
   return tex;
 }
 
+// Tapis de feuilles mortes (automne) : jaune, orange, rouge, brun, sur de la terre sombre
+function leafTexture() {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3a2a1a';
+  g.fillRect(0, 0, size, size);
+  const rand = mulberry32(11);
+  const cols = ['#a8541c', '#c9781f', '#8a2f14', '#6b4422', '#d9a33a', '#5a3518', '#9c6a2a'];
+  for (let i = 0; i < 2600; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 3 + rand() * 7;
+    const shade = rand() * 0.35;
+    for (const [ox, oy] of [[0, 0], [size, 0], [-size, 0], [0, size], [0, -size]]) {
+      g.save();
+      g.translate(x + ox, y + oy);
+      g.rotate(rand() * Math.PI);
+      g.fillStyle = cols[Math.floor(rand() * cols.length)];
+      g.globalAlpha = 0.85;
+      g.beginPath();
+      g.ellipse(0, 0, r, r * 0.5, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = `rgba(0,0,0,${shade})`;
+      g.fill();
+      g.strokeStyle = 'rgba(40,20,8,0.5)';
+      g.lineWidth = 0.6;
+      g.beginPath();
+      g.moveTo(-r, 0);
+      g.lineTo(r, 0);
+      g.stroke();
+      g.restore();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// Feuillage d'automne : les feuilles vertes des modèles deviennent jaunes, orange ou rouges
+// (chaque arbre a sa propre teinte, calculée à partir de sa position)
+function autumnMaterial(mat) {
+  const m = mat.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vAutumn;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvAutumn = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);\n#else\nvAutumn = 0.5;\n#endif',
+      );
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAutumn;').replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      {
+        float green = diffuseColor.g - max(diffuseColor.r, diffuseColor.b);
+        float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+        vec3 a1 = vec3(1.0, 0.62, 0.1);
+        vec3 a2 = vec3(0.95, 0.3, 0.05);
+        vec3 a3 = vec3(0.62, 0.08, 0.03);
+        vec3 aut = vAutumn < 0.5 ? mix(a1, a2, vAutumn * 2.0) : mix(a2, a3, vAutumn * 2.0 - 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, aut * lum * 2.1, smoothstep(-0.02, 0.05, green) * (vAutumn > 0.92 ? 0.3 : 0.95));
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => 'autumn';
+  return m;
+}
+
 /**
  * Construit le monde : ciel, terrain, forêt, clairière du chantier.
  * Retourne :
@@ -205,10 +276,14 @@ export function createWorld(scene, renderer, assets) {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colors = [];
-  const dirt = new THREE.Color(0x8a6e52); // terre battue de la clairière
+  const dirt = new THREE.Color(0xb39572); // terre battue claire de la zone de travail
   const edge = new THREE.Color(0x6a5a3c); // terre et herbe sèche
-  const forest = new THREE.Color(0x3d3a24); // sous-bois (feuilles mortes)
+  const forest = new THREE.Color(0xffffff); // sous-bois : c'est la texture de feuilles mortes qui donne la couleur
   const tmp = new THREE.Color();
+  const ground2 = []; // par sommet : (feuilles mortes, boue)
+  // flaques de boue dans la zone de travail
+  const mudBlobs = [];
+  for (let i = 0; i < 26; i++) mudBlobs.push([(rand() * 2 - 1) * (SITE_HALF - 2), (rand() * 2 - 1) * (SITE_HALF - 2), 2 + rand() * 4.5]);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
@@ -217,16 +292,60 @@ export function createWorld(scene, renderer, assets) {
     tmp.copy(dirt).lerp(edge, THREE.MathUtils.smoothstep(d, SITE_HALF - 2, SITE_HALF + 8));
     tmp.lerp(forest, THREE.MathUtils.smoothstep(d, FOREST_START - 4, FOREST_START + 20));
     const n = (rand() - 0.5) * 0.04;
-    colors.push(tmp.r + n, tmp.g + n, tmp.b + n);
+    let mud = 0;
+    for (const [mx, mz, mr] of mudBlobs) {
+      const k = 1 - Math.hypot(x - mx, z - mz) / mr;
+      if (k > 0) mud = Math.max(mud, Math.min(1, k * 2.2));
+    }
+    const leaf = THREE.MathUtils.smoothstep(d, FOREST_START - 6, FOREST_START + 6) * (0.75 + rand() * 0.25);
+    const dark = 1 - mud * 0.55;
+    colors.push((tmp.r + n) * dark, (tmp.g + n) * dark, (tmp.b + n) * dark * 0.95);
+    ground2.push(leaf, mud);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('aGround', new THREE.Float32BufferAttribute(ground2, 2));
   // la texture de terre se répète tous les 6 m
   const uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (GROUND_SIZE / 6), uv.getY(i) * (GROUND_SIZE / 6));
   geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: dirtTexture(), roughness: 0.95 }));
+  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: dirtTexture(), roughness: 0.95 });
+  // deux couches en plus de la terre : les feuilles mortes sous les arbres, et la boue humide (qui brille)
+  const leafMap = leafTexture();
+  groundMat.onBeforeCompile = (sh) => {
+    sh.uniforms.leafMap = { value: leafMap };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aGround;\nvarying vec2 vGround;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D leafMap;\nvarying vec2 vGround;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec4 lf = texture2D(leafMap, vMapUv * 0.55);
+        float lmask = smoothstep(0.15, 0.85, vGround.x + (lf.r - 0.4) * 0.6);
+        diffuseColor.rgb = mix(diffuseColor.rgb, lf.rgb * 0.9, lmask);`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.32, vGround.y);');
+  };
+  const ground = new THREE.Mesh(geo, groundMat);
   ground.receiveShadow = true;
   scene.add(ground);
+
+  // Flaques d'eau boueuse (elles reflètent un peu les lumières)
+  const puddleMat = new THREE.MeshStandardMaterial({ color: 0x24190f, roughness: 0.06, metalness: 0.3, transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  for (const [mx, mz, mr] of mudBlobs.slice(0, 10)) {
+    const shape = new THREE.Shape();
+    const n = 14;
+    for (let k = 0; k <= n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const rr = mr * (0.3 + rand() * 0.15);
+      k === 0 ? shape.moveTo(Math.cos(a) * rr, Math.sin(a) * rr) : shape.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    const puddle = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2), puddleMat);
+    puddle.position.set(mx, getGroundHeight(mx, mz) + 0.035, mz);
+    puddle.receiveShadow = true;
+    scene.add(puddle);
+  }
 
   // ---------------------------------------------------------------- Outils de placement
   function template(name) {
@@ -260,7 +379,8 @@ export function createWorld(scene, renderer, assets) {
 
   // Beaucoup de copies du même objet (arbres) dessinées d'un coup (InstancedMesh).
   // On les range par zones pour que la carte graphique ne dessine que ce qui est visible.
-  function scatter(name, matrices, shadows = true) {
+  const autumnCache = new Map();
+  function scatter(name, matrices, shadows = true, autumn = true) {
     const t = template(name);
     if (!t || !matrices.length) return;
     const inv = t.matrixWorld.clone().invert();
@@ -276,7 +396,12 @@ export function createWorld(scene, renderer, assets) {
       if (!m.isMesh) return;
       const local = inv.clone().multiply(m.matrixWorld);
       for (const list of zones.values()) {
-        const inst = new THREE.InstancedMesh(m.geometry, m.material, list.length);
+        let material = m.material;
+        if (autumn) {
+          if (!autumnCache.has(material)) autumnCache.set(material, autumnMaterial(material));
+          material = autumnCache.get(material);
+        }
+        const inst = new THREE.InstancedMesh(m.geometry, material, list.length);
         const mat = new THREE.Matrix4();
         list.forEach((mm, i) => inst.setMatrixAt(i, mat.multiplyMatrices(mm, local)));
         inst.castShadow = shadows;
@@ -313,55 +438,119 @@ export function createWorld(scene, renderer, assets) {
     { kind: 'minerai', count: 10, color: 0xff8a2a },
     { kind: 'bois', count: 8, color: 0x9cff5a },
   ];
-  const crystalGeo = new THREE.OctahedronGeometry(0.5, 0).scale(0.6, 1.8, 0.6);
-  const oreRock = new THREE.MeshStandardMaterial({ color: 0x5b534c, roughness: 0.9, flatShading: true });
+  // cristaux : prismes hexagonaux pointus
+  const crystalGeo = new THREE.CylinderGeometry(0, 0.28, 0.5, 6).translate(0, 1.15, 0);
+  const crystalBody = new THREE.CylinderGeometry(0.28, 0.32, 1.0, 6).translate(0, 0.5, 0);
+  const crystalTip = crystalGeo;
+  const bark = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
+  const ring = new THREE.MeshStandardMaterial({ color: 0xc89a62, roughness: 0.9 });
+  const pebbleNames = ['stone_013', 'stone_019', 'stone_020', 'stone_014'];
   const occupied = []; // pour ne pas mettre d'arbre sur une ressource
+  // halo de lumière posé au sol (dessiné, pas une vraie lampe : ça ne fait pas ramer)
+  const haloTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, 'rgba(255,255,255,0.75)');
+    grd.addColorStop(0.4, 'rgba(255,255,255,0.25)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const addPebbles = (g, n, rMin, rMax) => {
+    for (let k = 0; k < n; k++) {
+      const t = template(pebbleNames[Math.floor(rand() * pebbleNames.length)]);
+      if (!t) continue;
+      const p = t.clone();
+      const a = rand() * Math.PI * 2;
+      const d = rMin + rand() * (rMax - rMin);
+      p.position.set(Math.cos(a) * d, -0.05, Math.sin(a) * d);
+      p.rotation.y = rand() * 6.28;
+      p.scale.setScalar(1 + rand() * 1.6);
+      p.traverse((m) => m.isMesh && (m.castShadow = m.receiveShadow = true));
+      g.add(p);
+    }
+  };
   for (const r of resKinds) {
     const glow = glowMaterial(r.color, 1.6);
+    const haloMat = new THREE.MeshBasicMaterial({ map: haloTex, color: new THREE.Color(r.color).multiplyScalar(0.7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     for (let i = 0; i < r.count; i++) {
       const [x, z] = bandPoint(FOREST_START + 6, WORLD_HALF - 6, WORLD_HALF);
       const y = getGroundHeight(x, z);
       const g = new THREE.Group();
       g.position.set(x, y, z);
       g.rotation.y = rand() * 6.28;
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(7, 7).rotateX(-Math.PI / 2), haloMat);
+      halo.position.y = 0.08;
+      g.add(halo);
       if (r.kind === 'cristal') {
-        for (let k = 0; k < 6; k++) {
-          const c = new THREE.Mesh(crystalGeo, glow);
-          const a = (k / 6) * Math.PI * 2;
-          c.position.set(Math.cos(a) * 0.5 * (k ? 1 : 0), 0.6, Math.sin(a) * 0.5 * (k ? 1 : 0));
-          c.rotation.set((rand() - 0.5) * 0.9, rand() * 3, (rand() - 0.5) * 0.9);
-          c.scale.setScalar(k ? 0.6 + rand() * 0.5 : 1.3);
+        // un rocher d'où sortent des cristaux violets
+        const rock = template('stone_003')?.clone();
+        if (rock) {
+          rock.scale.setScalar(0.42);
+          rock.position.y = -0.25;
+          rock.traverse((m) => m.isMesh && (m.castShadow = m.receiveShadow = true));
+          g.add(rock);
+        }
+        for (let k = 0; k < 8; k++) {
+          const c = new THREE.Group();
+          c.add(new THREE.Mesh(crystalBody, glow), new THREE.Mesh(crystalTip, glow));
+          const a = (k / 8) * Math.PI * 2 + rand();
+          const d = k ? 0.6 + rand() * 0.6 : 0;
+          c.position.set(Math.cos(a) * d, 0.35, Math.sin(a) * d);
+          c.rotation.set(Math.sin(a) * 0.5 * (k ? 1 : 0.2), rand() * 3, -Math.cos(a) * 0.5 * (k ? 1 : 0.2));
+          c.scale.setScalar(k ? 0.6 + rand() * 0.6 : 1.5);
           g.add(c);
         }
+        addPebbles(g, 4, 1.6, 2.6);
       } else if (r.kind === 'minerai') {
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.3, 0), oreRock);
-        rock.scale.set(1.2, 0.8, 1);
-        rock.position.y = 0.6;
-        rock.castShadow = true;
-        g.add(rock);
-        for (let k = 0; k < 7; k++) {
-          const v = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.08, 0.6), glow);
+        // gros rocher avec des filons orange qui brillent
+        const rock = template(rand() < 0.5 ? 'stone_005' : 'stone_009')?.clone();
+        if (rock) {
+          rock.scale.setScalar(0.32);
+          rock.position.y = -0.2;
+          rock.traverse((m) => m.isMesh && (m.castShadow = m.receiveShadow = true));
+          g.add(rock);
+        }
+        for (let k = 0; k < 9; k++) {
+          const v = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16 + rand() * 0.14, 0), glow);
           const a = rand() * Math.PI * 2;
-          v.position.set(Math.cos(a) * 1.15, 0.5 + rand() * 0.6, Math.sin(a) * 1.0);
-          v.lookAt(g.position.x, g.position.y + 0.6, g.position.z);
+          v.position.set(Math.cos(a) * (1.1 + rand() * 0.2), 0.2 + rand() * 0.8, Math.sin(a) * (1.1 + rand() * 0.2));
           g.add(v);
         }
+        addPebbles(g, 5, 1.6, 2.8);
       } else {
-        // une souche géante avec de la sève qui brille
-        const bark = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
-        const stump = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 1.4, 10), bark);
+        // une souche géante avec de la sève qui brille, et ses cernes
+        const stump = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 1.4, 12), bark);
         stump.position.y = 0.7;
         stump.castShadow = true;
         g.add(stump);
-        const top = new THREE.Mesh(new THREE.CircleGeometry(1.05, 10).rotateX(-Math.PI / 2), glow);
-        top.position.y = 1.41;
+        const top = new THREE.Mesh(new THREE.CircleGeometry(1.05, 12).rotateX(-Math.PI / 2), ring);
+        top.position.y = 1.405;
         g.add(top);
-        for (let k = 0; k < 4; k++) {
-          const root = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 2.2, 6), bark);
-          const a = (k / 4) * Math.PI * 2 + 0.4;
-          root.position.set(Math.cos(a) * 1.4, 0.2, Math.sin(a) * 1.4);
-          root.rotation.set(Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2);
+        for (const rr of [0.85, 0.6, 0.35]) {
+          const ringGlow = new THREE.Mesh(new THREE.RingGeometry(rr - 0.04, rr, 24).rotateX(-Math.PI / 2), glow);
+          ringGlow.position.y = 1.41;
+          g.add(ringGlow);
+        }
+        for (let k = 0; k < 5; k++) {
+          const root = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.3, 2.4, 6), bark);
+          const a = (k / 5) * Math.PI * 2 + 0.4;
+          root.position.set(Math.cos(a) * 1.45, 0.2, Math.sin(a) * 1.45);
+          root.rotation.set(Math.sin(a) * 1.25, 0, -Math.cos(a) * 1.25);
+          root.castShadow = true;
           g.add(root);
+        }
+        // quelques bûches coupées autour
+        for (let k = 0; k < 3; k++) {
+          const log = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 1.8, 8).rotateZ(Math.PI / 2), bark);
+          const a = rand() * Math.PI * 2;
+          log.position.set(Math.cos(a) * 2.6, 0.28, Math.sin(a) * 2.6);
+          log.rotation.y = rand() * 3;
+          log.castShadow = true;
+          g.add(log);
         }
       }
       scene.add(g);
@@ -374,7 +563,7 @@ export function createWorld(scene, renderer, assets) {
 
   // ---------------------------------------------------------------- Forêt
   // Uniquement de grands arbres, beaucoup plus grands qu'avant (15 à 25 m).
-  const treeNames = ['tree_004', 'tree_005', 'tree_006', 'tree_007', 'tree_008'];
+  const treeNames = ['tree_001', 'tree_002', 'tree_003', 'tree_004', 'tree_005', 'tree_006', 'tree_007', 'tree_008'];
   const trees = Object.fromEntries(treeNames.map((n) => [n, []]));
   const farTrees = Object.fromEntries(treeNames.map((n) => [n, []]));
   const addTrees = (count, dMin, dMax, solid) => {
@@ -382,7 +571,7 @@ export function createWorld(scene, renderer, assets) {
       const [x, z] = bandPoint(dMin, dMax);
       if (occupied.some(([ox, oz]) => Math.hypot(ox - x, oz - z) < 4)) continue;
       const name = treeNames[Math.floor(rand() * treeNames.length)];
-      const scale = 2.3 + rand() * 1.3;
+      const scale = (name < 'tree_004' ? 3.0 : 2.3) + rand() * 1.3;
       (solid ? trees : farTrees)[name].push(matrixAt(x, z, scale, rand() * Math.PI * 2));
       if (solid) {
         // seulement le tronc bloque (on peut longer les arbres de près)
@@ -392,11 +581,21 @@ export function createWorld(scene, renderer, assets) {
       }
     }
   };
-  addTrees(420, FOREST_START, WORLD_HALF + 4, true); // forêt où l'on peut aller
-  addTrees(320, WORLD_HALF + 4, 190, false); // forêt lointaine (décor, sans ombres)
+  addTrees(640, FOREST_START, WORLD_HALF + 4, true); // forêt où l'on peut aller
+  addTrees(420, WORLD_HALF + 4, 190, false); // forêt lointaine (décor, sans ombres)
   addTrees(10, SITE_HALF + 6, FOREST_START, true); // quelques arbres isolés en bordure
   for (const [name, list] of Object.entries(trees)) scatter(name, list, true);
   for (const [name, list] of Object.entries(farTrees)) scatter(name, list, false);
+
+  // Jeunes arbres dans le sous-bois (sans collision : on passe à travers), pour une forêt plus touffue
+  const saplings = { tree_001: [], tree_002: [], tree_003: [] };
+  const sapNames = Object.keys(saplings);
+  for (let i = 0; i < 420; i++) {
+    const [x, z] = bandPoint(FOREST_START - 2, 110);
+    if (occupied.some(([ox, oz]) => Math.hypot(ox - x, oz - z) < 3.5)) continue;
+    saplings[sapNames[Math.floor(rand() * sapNames.length)]].push(matrixAt(x, z, 0.9 + rand() * 0.8, rand() * Math.PI * 2));
+  }
+  for (const [name, list] of Object.entries(saplings)) scatter(name, list, false);
 
   // Lucioles en bordure de forêt (la nuit seulement)
   const fireflies = makeFireflies(140, () => bandPoint(SITE_HALF + 4, 70, 75), getGroundHeight);
@@ -421,48 +620,57 @@ export function createWorld(scene, renderer, assets) {
     if (c) containers.push(c);
   }
 
-  // ---------------------------------------------------------------- Lumières du chantier
-  // Quatre lampadaires (orange chaud) et deux tours d'éclairage, assez doux pour garder la nuit.
+  // ---------------------------------------------------------------- Lampes de chantier (déplaçables)
+  // Quatre tours d'éclairage. Avec l'outil de construction (touche 2) on peut les démonter
+  // (clic droit) et les reposer ailleurs (molette jusqu'à « Lampe », puis clic gauche).
+  // Les lumières sont créées une fois pour toutes : on ne fait que les déplacer / les éteindre.
   const nightLights = []; // { light, base, holder } : éteintes le jour
-  for (const [x, z] of [
-    [14, 16],
-    [-16, -12],
-    [16, -20],
-    [-18, 22],
-  ]) {
-    if (!place('lamp_post_001', x, z, { shrink: 0 })) continue;
-    const y = getGroundHeight(x, z);
-    const spot = makeSpot(scene, {
-      pos: new THREE.Vector3(x, y + 4.8, z),
-      target: new THREE.Vector3(x, y, z),
-      color: NIGHT.lampColor,
-      intensity: 70,
-      distance: 18,
-      angle: 0.85,
-      cone: 0.05,
-      coneLength: 4.8,
-    });
-    nightLights.push({ ...spot, base: 70 });
-  }
-  for (const t of [
-    { at: [-22, -22], look: [-4, -6], name: 'flashlight_001' },
-    { at: [22, 22], look: [4, 6], name: 'flashlight_002' },
-  ]) {
-    const [x, z] = t.at;
-    const obj = place(t.name, x, z, { rotY: Math.atan2(t.look[0] - x, t.look[1] - z), shrink: 0.3 });
-    if (!obj) continue;
-    const y = getGroundHeight(x, z);
-    const spot = makeSpot(scene, {
-      pos: new THREE.Vector3(x, y + 7.2, z),
-      target: new THREE.Vector3(t.look[0], 0, t.look[1]),
+  const workLights = [];
+  const lampTemplate = template('flashlight_001');
+  for (const [i, [x, z, lx, lz]] of [
+    [-22, -22, -4, -6],
+    [22, 22, 4, 6],
+    [16, -20, 4, -6],
+    [-18, 20, -4, 4],
+  ].entries()) {
+    const group = new THREE.Group();
+    if (lampTemplate) {
+      const model = lampTemplate.clone();
+      model.position.set(0, 0, 0);
+      model.rotation.set(0, 0, 0);
+      model.traverse((m) => m.isMesh && (m.castShadow = m.receiveShadow = true));
+      group.add(model);
+    }
+    const spot = makeSpot(group, {
+      pos: new THREE.Vector3(0, 6.8, -0.75),
+      target: new THREE.Vector3(0, 0, -13),
       color: NIGHT.floodColor,
       intensity: 110,
-      distance: 50,
-      angle: 0.6,
-      shadow: true,
+      distance: 45,
+      angle: 0.75,
+      shadow: i < 2,
       cone: 0.04,
     });
-    nightLights.push({ ...spot, base: 110 });
+    spot.bulb.visible = false; // le modèle a déjà ses projecteurs
+    scene.add(group);
+    const lamp = { group, collider: new THREE.Box3(), stored: false, spot };
+    lamp.moveTo = (px, pz, rotY) => {
+      group.position.set(px, getGroundHeight(px, pz), pz);
+      group.rotation.set(0, rotY, 0);
+      group.updateMatrixWorld(true);
+      lamp.collider.setFromCenterAndSize(new THREE.Vector3(px, group.position.y + 3.5, pz), new THREE.Vector3(1.2, 7, 1.2));
+    };
+    lamp.store = (on) => {
+      lamp.stored = on;
+      group.visible = !on;
+      if (on) lamp.collider.makeEmpty();
+    };
+    // tournée vers le point (lx, lz) : l'avant de la lampe est son côté -Z
+    lamp.moveTo(x, z, Math.atan2(x - lx, z - lz));
+    group.children[0]?.traverse((o) => (o.userData.workLight = lamp)); // seulement le modèle (pas le faisceau)
+    colliders.push(lamp.collider);
+    workLights.push(lamp);
+    nightLights.push({ ...spot, base: 110, lamp });
   }
 
   // ---------------------------------------------------------------- Jour / nuit
@@ -491,8 +699,9 @@ export function createWorld(scene, renderer, assets) {
     fireflies.visible = k < 0.5;
     const night = 1 - THREE.MathUtils.smoothstep(k, 0.2, 0.7);
     for (const l of nightLights) {
-      l.light.intensity = l.base * night;
-      l.holder.visible = night > 0.05;
+      const off = l.lamp?.stored;
+      l.light.intensity = off ? 0 : l.base * night;
+      l.holder.visible = !off && night > 0.05;
     }
     for (const m of emissives) m.emissiveIntensity = 0.3 + 2.5 * night;
   }
@@ -515,6 +724,9 @@ export function createWorld(scene, renderer, assets) {
     liftables,
     containers,
     resources,
+    workLights,
+    lampTemplate,
+    refreshLights: () => applyDaylight(),
     update,
     generator,
     get daylight() {

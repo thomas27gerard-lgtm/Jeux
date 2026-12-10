@@ -89,9 +89,9 @@ async function start() {
   const { colliders } = world;
 
   // --- Blocs de béton "Lego" : une réserve de 12 blocs à côté de la grue ---
-  const blocks = new BlockSystem(scene, colliders);
+  const blocks = new BlockSystem(scene, colliders, { listener, sounds: assets.sounds });
   for (let layer = 0; layer < 2; layer++) {
-    for (const x of [8.4, 10.8, 13.2]) for (const z of [-1.8, -0.6]) blocks.spawn(x, z, 0);
+    for (const x of [9.6, 14.4]) for (const z of [-1.2, 1.2]) blocks.spawn(x, z, 0);
   }
 
   // --- Engins ---
@@ -135,28 +135,34 @@ async function start() {
   for (const v of vehicles) {
     scene.add(v.root);
     v.update(0, new Set(), colliders);
-    colliders.push(...v.colliders);
+    colliders.push(...v.bodyBoxes);
   }
 
-  // --- Ambiance sonore ---
-  const ambience = new THREE.Audio(listener);
-  if (assets.sounds.ambience_site) {
-    ambience.setBuffer(assets.sounds.ambience_site);
-    ambience.setLoop(true);
-    ambience.setVolume(0.12);
+  // --- Musique d'ambiance : calme pendant le travail, rapide pendant la vague ---
+  const music = {};
+  for (const [k, name, vol] of [
+    ['prep', 'music_work', 0.32],
+    ['wave', 'music_wave', 0.38],
+  ]) {
+    const a = new THREE.Audio(listener);
+    if (assets.sounds[name]) {
+      a.setBuffer(assets.sounds[name]);
+      a.setLoop(true);
+      a.setVolume(0);
+    }
+    music[k] = { audio: a, max: vol, level: 0 };
   }
-  // Le groupe électrogène ronronne (son positionnel : approche-toi pour l'entendre)
-  if (world.generator && assets.sounds.engine_idle_2) {
-    const hum = new THREE.PositionalAudio(listener);
-    hum.setBuffer(assets.sounds.engine_idle_2);
-    hum.setLoop(true);
-    hum.setRefDistance(2.5);
-    hum.setVolume(0.6);
-    hum.setPlaybackRate(1.4);
-    hum.position.y = 0.6;
-    world.generator.add(hum);
-    ambience.userData.hum = hum;
+  function updateMusic(dt, phase) {
+    for (const [k, m] of Object.entries(music)) {
+      if (!m.audio.buffer || !musicStarted) continue;
+      const target = k === phase ? m.max : 0;
+      m.level += Math.sign(target - m.level) * Math.min(Math.abs(target - m.level), dt * 0.25);
+      if (m.level > 0.001 && !m.audio.isPlaying) m.audio.play();
+      if (m.level <= 0.001 && m.audio.isPlaying) m.audio.pause();
+      m.audio.setVolume(m.level);
+    }
   }
+  let musicStarted = false;
 
   // --- Joueur ---
   const player = new Player(camera, document.body, colliders);
@@ -181,10 +187,16 @@ async function start() {
       hurtEl.style.opacity = c.hurt;
     },
   };
-  const combat = new Combat({ scene, camera, player, colliders, listener, hud, toast, crane, world, isDriving: () => !!driving });
+  const combat = new Combat({ scene, camera, player, colliders, listener, hud, toast, crane, world, sounds: assets.sounds, isDriving: () => !!driving });
+  // la caméra tremble un peu quand un gros bloc tombe près de nous
+  blocks.onLanded = (o, s) => (combat.shake = Math.max(combat.shake, (0.05 + s * 0.1) / Math.max(1, o.position.distanceTo(camera.position) / 8)));
+  blocks.onBroken = (p) => {
+    combat.shake = Math.max(combat.shake, 0.2 / Math.max(1, p.distanceTo(camera.position) / 8));
+    toast('Le bloc s’est cassé : il était lâché de trop haut !');
+  };
 
   // --- Outil de construction (touche 2) ---
-  const build = new BuildTool({ scene, camera, player, blocks, colliders, toast, hud, isBusy: () => !!driving });
+  const build = new BuildTool({ scene, camera, player, blocks, colliders, toast, hud, world, isBusy: () => !!driving });
   const toolbarEl = document.getElementById('toolbar');
   function equip(tool) {
     build.active = tool === 2;
@@ -200,10 +212,7 @@ async function start() {
   overlay.addEventListener('click', () => {
     player.controls.lock();
     listener.context.resume();
-    if (ambience.buffer && !ambience.isPlaying) {
-      ambience.play();
-      ambience.userData.hum?.play();
-    }
+    musicStarted = true;
   });
   player.controls.addEventListener('lock', () => overlay.classList.add('hidden'));
   player.controls.addEventListener('unlock', () => overlay.classList.remove('hidden'));
@@ -313,6 +322,8 @@ async function start() {
     if (driving) updateDriveCamera(dt);
     else player.update(dt);
     combat.update(dt);
+    blocks.update(dt);
+    updateMusic(dt, combat.phase);
     build.update();
     toolbarEl.querySelector('.pieces').textContent = build.hudText();
     combat.applyShake(dt);
@@ -347,7 +358,7 @@ const HELP = {
   ReachStacker: `<b>Porte-conteneurs</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : monter / baisser la flèche<br>T / G : allonger / rentrer la flèche<br>Espace : prendre / poser un conteneur<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
   Breaker: `<b>Brise-roche</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : lever / baisser le bras<br>Espace (maintenu) : taper avec le marteau<br>Tape sur les rochers violets pour détacher des pierres<br>L : allumer / éteindre les phares`,
   DumpTruck: `<b>Camion benne</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>Passe à côté des pierres : elles sautent dans la benne<br>Espace : vider la benne (dans le cercle orange de la fabrique)<br>L : allumer / éteindre les phares`,
-  TowerCrane: `<b>Grue</b><br>Q / D : tourner la flèche<br>Z / S : avancer / reculer le chariot<br>R / F : monter / descendre le crochet<br>Espace : accrocher / lâcher un bloc ou une palette<br>La grue gagne un étage à chaque vague repoussée<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
+  TowerCrane: `<b>Grue</b><br>Q / D : tourner la flèche<br>Z / S : avancer / reculer le chariot<br>R / F : monter / descendre le crochet<br>Espace : accrocher / lâcher un bloc ou une palette<br>Descends le bloc presque au sol avant de le lâcher (fantôme vert) : lâché de trop haut (fantôme rouge), il se casse !<br>La grue gagne un étage à chaque vague repoussée<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
 };
 
 start();

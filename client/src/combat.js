@@ -302,7 +302,8 @@ class FlowField {
 }
 
 export class Combat {
-  constructor({ scene, camera, player, colliders, listener, hud, toast, crane, world, isDriving }) {
+  constructor({ scene, camera, player, colliders, listener, hud, toast, crane, world, sounds = {}, isDriving }) {
+    this.sounds = sounds;
     this.world = world;
     this.scene = scene;
     this.camera = camera;
@@ -331,7 +332,6 @@ export class Combat {
     this.buildFx();
 
     this.buildButton();
-    this.world?.setDaylight(true, true); // on commence de jour, en préparation
     this.flow = new FlowField(colliders);
     this.parts = makeEnemyParts();
     this.enemies = [];
@@ -492,7 +492,8 @@ export class Combat {
     this.boomLightNext = 0;
   }
 
-  play(buffer, volume = 1, at = null) {
+  play(buffer, volume = 1, at = null, rate = null) {
+    if (!buffer) return;
     if (at) {
       const holder = new THREE.Object3D();
       holder.position.copy(at);
@@ -501,6 +502,7 @@ export class Combat {
       a.setBuffer(buffer);
       a.setRefDistance(6);
       a.setVolume(volume);
+      if (rate) a.setPlaybackRate(rate);
       a.onEnded = () => {
         a.isPlaying = false;
         this.scene.remove(holder);
@@ -511,7 +513,7 @@ export class Combat {
       const a = new THREE.Audio(this.listener);
       a.setBuffer(buffer);
       a.setVolume(volume);
-      a.setPlaybackRate(0.9 + Math.random() * 0.2);
+      a.setPlaybackRate(rate ?? 0.9 + Math.random() * 0.2);
       a.play();
     }
   }
@@ -527,10 +529,14 @@ export class Combat {
     this.cooldown = 1 / GUN.fireRate;
     this.recoil = 1;
     this.heat = 1;
-    this.shake = Math.max(this.shake, 0.14);
-    this.play(this.snd.shot, 0.7);
+    this.shake = Math.max(this.shake, 0.22);
+    // un tir qui claque : la détonation + le ressort qui se détend + un coup de marteau sourd + la vapeur
+    this.play(this.snd.shot, 0.85);
+    this.play(this.sounds.spring, 0.55, null, 0.75 + Math.random() * 0.1);
+    this.play(this.sounds.impact, 0.45, null, 1.35 + Math.random() * 0.1);
+    this.play(this.sounds.steam, 0.18, null, 1.4);
     this.flash.visible = true;
-    this.flashLight.intensity = 40;
+    this.flashLight.intensity = 70;
     this.loadedSpike.visible = false;
 
     // le pieu part du bout des rails, vers ce que vise le centre de l'écran
@@ -657,10 +663,11 @@ export class Combat {
     const p = e.group.position.clone().setY(e.group.position.y + 1.3);
     this.splash.emit(p, 260, PURPLE, 9, 1.4, { up: 3, drag: 1.2 });
     this.splash.emit(p, 90, 0xff6bff, 4, 0.9, { up: 5 });
-    this.sparks.emit(p, 40, 0xffffff, 8, 0.5);
+    this.sparks.emit(p, 70, 0xffffff, 11, 0.6);
+    this.sparks.emit(p, 40, 0xffb0ff, 5, 1.0, { up: 6 });
     const ring = this.rings.find((r) => r.life <= 0) || this.rings[0];
     ring.m.position.set(p.x, getGroundHeight(p.x, p.z) + 0.3, p.z);
-    ring.life = 0.6;
+    ring.life = 0.75;
     ring.m.visible = true;
     const splat = this.splats.find((s) => s.life <= 0) || this.splats.reduce((a, b) => (a.life < b.life ? a : b));
     splat.m.position.set(p.x, getGroundHeight(p.x, p.z) + 0.04, p.z);
@@ -669,9 +676,12 @@ export class Combat {
     splat.m.visible = true;
     const l = this.boomLights[this.boomLightNext++ % this.boomLights.length];
     l.position.copy(p);
-    l.intensity = 120;
+    l.intensity = 220;
+    // gros "BOUM" : le son synthétisé + un impact grave + un jet de vapeur
     this.play(this.snd.death, 1, p);
-    this.shake = Math.max(this.shake, 0.25 / Math.max(1, p.distanceTo(this.camera.position) / 10));
+    this.play(this.sounds.impact, 1, p, 0.6 + Math.random() * 0.1);
+    this.play(this.sounds.steam, 0.6, p, 0.8);
+    this.shake = Math.max(this.shake, 0.45 / Math.max(1, p.distanceTo(this.camera.position) / 10));
     e.alive = false;
     e.group.visible = false;
   }
@@ -873,11 +883,10 @@ export class Combat {
     this.wave++;
     this.phase = 'wave';
     this.toSpawn = 6 + (this.wave - 1) * 4;
-    this.spawnTimer = 3; // le temps que la nuit tombe
+    this.spawnTimer = 2;
     this.buttonPress = 0.25;
-    this.world?.setDaylight(false);
-    this.play(this.snd.death, 0.5);
-    this.toast(`Vague ${this.wave} : la nuit tombe… ils arrivent de la forêt !`);
+    if (this.sounds.button) this.play(this.sounds.button, 1);
+    this.toast(`Vague ${this.wave} : ils arrivent de la forêt !`);
   }
 
   updateButton(dt, t) {
@@ -899,7 +908,6 @@ export class Combat {
       }
       if (this.toSpawn === 0 && alive === 0) {
         this.phase = 'prep';
-        this.world?.setDaylight(true); // le jour se lève
         const msg = this.crane ? this.crane.raise() : '';
         this.toast(`Vague ${this.wave} repoussée ! ${msg}`);
       }

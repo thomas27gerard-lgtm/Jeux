@@ -66,4 +66,6 @@ C:\JEUX\Jeux   ← ce dépôt
 - Porte-conteneurs (bleu) : R/F flèche, T/G télescope, Espace prendre/poser un conteneur.
 - Brise-roche : Espace (maintenu) sur les rochers violets → pierres. Camion : les ramasse, Espace pour vider dans le cercle orange (3 pierres = 1 bloc).
 - Les ennemis escaladent un bloc seul mais contournent un mur de 2 de haut (ou un pilier).
+- Les blocs sont gros (4,8 m × 2,4 m × 2,4 m). Avec la grue, il faut les descendre presque jusqu’en bas avant de les lâcher : lâchés de trop haut, ils se cassent.
+- Les lampes de chantier se déplacent avec l’outil de construction : clic droit dessus pour la ranger, molette jusqu’à « Lampe » puis clic gauche pour la reposer (elle éclaire dans le sens où tu regardes).
 - Dans les bois : cristaux violets, minerai orange et souches qui brillent (ressources pour plus tard).

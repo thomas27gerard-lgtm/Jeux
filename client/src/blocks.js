@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getGroundHeight } from './world.js';
 
 // Blocs de béton "Lego" : on les empile, ils s'alignent tout seuls sur une grille.
-export const CELL = 1.2; // taille d'une case de la grille (m)
+// Ils sont gros (un bloc = 4,8 m × 2,4 m × 2,4 m) : un mur d'un bloc de haut arrête déjà les ennemis.
+export const CELL = 2.4; // taille d'une case de la grille (m)
 export const BLOCK = { length: 2 * CELL, width: CELL, height: CELL }; // un bloc = 2 cases × 1 case
 // Les pièces de construction : taille en cases (sx le long, sz en travers, h en hauteur)
 export const PIECES = {
@@ -11,24 +12,39 @@ export const PIECES = {
   pilier: { name: 'Pilier', sx: 1, sz: 1, h: 2 },
 };
 
-// Texture de béton (un peu de bruit et de taches)
+// Texture de béton (grain, taches, petites bulles d'air, coulures)
 function concreteTexture() {
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = '#a3a19a';
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2500; i++) {
-    const v = 120 + Math.random() * 70;
-    g.fillStyle = `rgba(${v},${v},${v - 6},${Math.random() * 0.35})`;
+  g.fillStyle = '#a7a59d';
+  g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 9000; i++) {
+    const v = 120 + Math.random() * 80;
+    g.fillStyle = `rgba(${v},${v},${v - 6},${Math.random() * 0.3})`;
     const s = Math.random() * 3 + 0.5;
-    g.fillRect(Math.random() * 256, Math.random() * 256, s, s);
+    g.fillRect(Math.random() * 512, Math.random() * 512, s, s);
   }
-  for (let i = 0; i < 12; i++) {
-    g.fillStyle = `rgba(70,68,60,${Math.random() * 0.12})`;
+  for (let i = 0; i < 25; i++) {
+    g.fillStyle = `rgba(70,68,60,${Math.random() * 0.1})`;
     g.beginPath();
-    g.arc(Math.random() * 256, Math.random() * 256, 10 + Math.random() * 30, 0, Math.PI * 2);
+    g.arc(Math.random() * 512, Math.random() * 512, 20 + Math.random() * 60, 0, Math.PI * 2);
     g.fill();
+  }
+  for (let i = 0; i < 300; i++) {
+    g.fillStyle = 'rgba(60,58,52,0.5)';
+    g.beginPath();
+    g.arc(Math.random() * 512, Math.random() * 512, 0.8 + Math.random() * 1.6, 0, Math.PI * 2);
+    g.fill();
+  }
+  // coulures sombres
+  for (let i = 0; i < 14; i++) {
+    const x = Math.random() * 512;
+    const grd = g.createLinearGradient(0, 0, 0, 200);
+    grd.addColorStop(0, 'rgba(50,48,44,0.18)');
+    grd.addColorStop(1, 'rgba(50,48,44,0)');
+    g.fillStyle = grd;
+    g.fillRect(x, 0, 4 + Math.random() * 8, 200);
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -36,43 +52,127 @@ function concreteTexture() {
   return t;
 }
 
-// Forme d'une pièce : un pavé + des "plots" ronds sur le dessus (comme un Lego). L'origine est en bas au centre.
+// Forme d'une pièce : un pavé aux arêtes un peu chanfreinées + des "plots" ronds dessus (comme un Lego).
+// L'origine est en bas au centre.
 function pieceGeometry({ sx, sz, h }) {
   const L = sx * CELL;
   const W = sz * CELL;
   const H = h * CELL;
-  const body = new THREE.BoxGeometry(L - 0.04, H, W - 0.04);
-  body.translate(0, H / 2, 0);
-  // un petit chanfrein visuel : une bande plus sombre en bas (rainure)
-  const parts = [body];
+  const bevel = 0.12;
+  const body = new THREE.BoxGeometry(L - 0.06, H - bevel, W - 0.06);
+  body.translate(0, (H - bevel) / 2, 0);
+  const top = new THREE.BoxGeometry(L - 0.06 - bevel * 2, bevel, W - 0.06 - bevel * 2);
+  top.translate(0, H - bevel / 2, 0);
+  // la texture se répète selon la taille de la face
+  for (const geo of [body, top]) {
+    const uv = geo.attributes.uv;
+    const n = geo.attributes.normal;
+    const p = geo.attributes.position;
+    for (let i = 0; i < uv.count; i++) {
+      const ax = Math.abs(n.getX(i)) > 0.5 ? 'x' : Math.abs(n.getY(i)) > 0.5 ? 'y' : 'z';
+      const u = ax === 'x' ? p.getZ(i) : p.getX(i);
+      const v = ax === 'y' ? p.getZ(i) : p.getY(i);
+      uv.setXY(i, u / 2.4, v / 2.4);
+    }
+  }
+  const parts = [body, top];
   for (let i = 0; i < sx; i++) {
-    const stud = new THREE.CylinderGeometry(0.3, 0.3, 0.16, 20);
-    stud.translate((i - (sx - 1) / 2) * CELL, H + 0.08, 0);
-    parts.push(stud);
+    for (let j = 0; j < sz; j++) {
+      const stud = new THREE.CylinderGeometry(0.62, 0.62, 0.3, 28);
+      stud.translate((i - (sx - 1) / 2) * CELL, H + 0.15, (j - (sz - 1) / 2) * CELL);
+      parts.push(stud);
+    }
   }
   return mergeGeometries(parts);
 }
 const typeOf = (obj) => PIECES[obj.userData.type || 'bloc'];
 
+// Petits nuages de poussière (particules réutilisées)
+class Dust {
+  constructor(scene, count = 500) {
+    this.count = count;
+    this.pos = new Float32Array(count * 3);
+    this.vel = new Float32Array(count * 3);
+    this.life = new Float32Array(count);
+    this.col = new Float32Array(count * 3);
+    this.next = 0;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,255,255,0.9)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 64, 64);
+    this.points = new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.4, map: new THREE.CanvasTexture(c), vertexColors: true, transparent: true, depthWrite: false, opacity: 0.8 }));
+    this.points.frustumCulled = false;
+    for (let i = 0; i < count; i++) this.pos[i * 3 + 1] = -100;
+    scene.add(this.points);
+  }
+  puff(x, y, z, n, spread, up, life, shade = 0.55) {
+    for (let k = 0; k < n; k++) {
+      const i = this.next;
+      this.next = (this.next + 1) % this.count;
+      const a = Math.random() * Math.PI * 2;
+      const sp = spread * (0.4 + Math.random() * 0.6);
+      this.pos.set([x, y, z], i * 3);
+      this.vel.set([Math.cos(a) * sp, up * Math.random(), Math.sin(a) * sp], i * 3);
+      this.life[i] = life * (0.6 + Math.random() * 0.4);
+      const v = shade * (0.8 + Math.random() * 0.3);
+      this.col.set([v, v * 0.95, v * 0.88], i * 3);
+    }
+    this.active = true;
+  }
+  update(dt) {
+    if (!this.active) return;
+    let any = false;
+    for (let i = 0; i < this.count; i++) {
+      if (this.life[i] <= 0) {
+        this.pos[i * 3 + 1] = -100;
+        continue;
+      }
+      any = true;
+      this.life[i] -= dt;
+      const f = 1 - Math.min(1, dt * 2.5);
+      this.vel[i * 3] *= f;
+      this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * f - 1.5 * dt;
+      this.vel[i * 3 + 2] *= f;
+      this.pos[i * 3] += this.vel[i * 3] * dt;
+      this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt;
+      this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
+    }
+    this.points.geometry.attributes.position.needsUpdate = true;
+    this.points.geometry.attributes.color.needsUpdate = true;
+    this.active = any;
+  }
+}
+
 export class BlockSystem {
-  constructor(scene, colliders) {
+  constructor(scene, colliders, { listener = null, sounds = {} } = {}) {
     this.scene = scene;
     this.colliders = colliders;
+    this.listener = listener;
+    this.sounds = sounds;
     this.blocks = [];
+    this.maxDrop = 1.3; // lâché de plus haut que ça, un bloc se casse
     this.geometries = Object.fromEntries(Object.entries(PIECES).map(([k, p]) => [k, pieceGeometry(p)]));
     this.geometry = this.geometries.bloc;
-    this.material = new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.95 });
+    this.material = new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.92 });
+    this.dust = new Dust(scene);
+    this.chunks = []; // éclats de béton quand un bloc se casse
+    this.chunkGeo = new THREE.DodecahedronGeometry(0.35, 0);
+    this.animating = [];
 
-    // Aperçu de l'endroit où le bloc va se poser (fantôme vert fluo)
-    this.ghost = new THREE.Mesh(
-      this.geometry,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7dff3a).multiplyScalar(1.6), transparent: true, opacity: 0.28, depthWrite: false })
-    );
+    // Aperçu de l'endroit où le bloc va se poser (fantôme vert, rouge si on le lâche de trop haut)
+    this.ghost = new THREE.Mesh(this.geometry, new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7dff3a).multiplyScalar(1.3), transparent: true, opacity: 0.25, depthWrite: false }));
     this.ghost.visible = false;
     scene.add(this.ghost);
 
-    // Grille lumineuse qui apparaît quand on transporte un bloc
-    this.grid = new THREE.GridHelper(64.8, 54, 0x7dff3a, 0x7dff3a);
+    // Grille qui apparaît quand on transporte un bloc
+    this.grid = new THREE.GridHelper(64.8, 27, 0x7dff3a, 0x7dff3a);
     this.grid.material.transparent = true;
     this.grid.material.opacity = 0;
     this.grid.material.depthWrite = false;
@@ -80,8 +180,28 @@ export class BlockSystem {
     scene.add(this.grid);
   }
 
+  playAt(name, pos, volume = 1, rate = 1) {
+    const buffer = this.sounds[name];
+    if (!buffer || !this.listener) return;
+    const holder = new THREE.Object3D();
+    holder.position.copy(pos);
+    this.scene.add(holder);
+    const a = new THREE.PositionalAudio(this.listener);
+    a.setBuffer(buffer);
+    a.setRefDistance(8);
+    a.setVolume(volume);
+    a.setPlaybackRate(rate);
+    a.onEnded = () => {
+      a.isPlaying = false;
+      this.scene.remove(holder);
+    };
+    holder.add(a);
+    a.play();
+  }
+
   // Crée une pièce posée sur la grille, au-dessus de ce qu'il y a déjà (type : "bloc" ou "pilier")
-  spawn(x, z, rotY = 0, type = 'bloc') {
+  // animate : elle descend et s'écrase avec un "boum" satisfaisant
+  spawn(x, z, rotY = 0, type = 'bloc', animate = false) {
     const m = new THREE.Mesh(this.geometries[type], this.material);
     m.userData.type = type;
     m.castShadow = m.receiveShadow = true;
@@ -95,18 +215,24 @@ export class BlockSystem {
     this.updateCollider(m);
     this.colliders.push(m.userData.collider);
     this.blocks.push(m);
+    if (animate) {
+      m.userData.anim = { t: 0, y: m.position.y };
+      m.position.y += 1.6;
+      this.animating.push(m);
+    }
     return m;
   }
 
   // Boîte de collision : sans les plots, pour que le bloc du dessus s'emboîte
   updateCollider(obj) {
     const [x0, x1, z0, z1] = this.footprint(obj);
-    obj.userData.collider.min.set(x0, obj.position.y, z0);
-    obj.userData.collider.max.set(x1, obj.position.y + typeOf(obj).h * CELL, z1);
+    const y = obj.userData.anim ? obj.userData.anim.y : obj.position.y;
+    obj.userData.collider.min.set(x0, y, z0);
+    obj.userData.collider.max.set(x1, y + typeOf(obj).h * CELL, z1);
     obj.updateMatrixWorld(true);
   }
 
-  // Aligne un bloc sur la grille (position et rotation par quarts de tour)
+  // Aligne une pièce sur la grille (position et rotation par quarts de tour)
   snap(obj) {
     const quarter = Math.round(obj.rotation.y / (Math.PI / 2));
     obj.rotation.y = quarter * (Math.PI / 2);
@@ -121,16 +247,16 @@ export class BlockSystem {
     obj.position.z = nz % 2 === 0 ? onLine(obj.position.z) : inCell(obj.position.z);
   }
 
-  // Empreinte au sol (x0, x1, z0, z1) d'un bloc à sa position / rotation actuelles
+  // Empreinte au sol (x0, x1, z0, z1) d'une pièce à sa position / rotation actuelles
   footprint(obj) {
     const alongX = Math.round(obj.rotation.y / (Math.PI / 2)) % 2 === 0;
     const t = typeOf(obj);
-    const hx = ((alongX ? t.sx : t.sz) * CELL) / 2 - 0.02;
-    const hz = ((alongX ? t.sz : t.sx) * CELL) / 2 - 0.02;
+    const hx = ((alongX ? t.sx : t.sz) * CELL) / 2 - 0.03;
+    const hz = ((alongX ? t.sz : t.sx) * CELL) / 2 - 0.03;
     return [obj.position.x - hx, obj.position.x + hx, obj.position.z - hz, obj.position.z + hz];
   }
 
-  // Hauteur où le bloc va atterrir : le sol, ou le dessus de ce qu'il y a dessous
+  // Hauteur où la pièce va atterrir : le sol, ou le dessus de ce qu'il y a dessous
   landingHeight(obj, ignore = null) {
     const [x0, x1, z0, z1] = this.footprint(obj);
     let floor = Math.max(getGroundHeight(x0, z0), getGroundHeight(x1, z1), getGroundHeight(obj.position.x, obj.position.z));
@@ -139,13 +265,12 @@ export class BlockSystem {
       if (x1 < c.min.x || x0 > c.max.x || z1 < c.min.z || z0 > c.max.z) continue;
       if (c.max.y <= obj.position.y + 0.2 && c.max.y > floor) floor = c.max.y;
     }
-    // les plots du bloc du dessous rentrent dans celui du dessus
     return floor;
   }
 
   // Montre où atterrira le bloc transporté (ou cache l'aperçu si obj est null)
   preview(obj, dt) {
-    const target = obj ? 0.22 : 0;
+    const target = obj ? 0.18 : 0;
     const mat = this.grid.material;
     mat.opacity += (target - mat.opacity) * Math.min(1, dt * 4);
     this.grid.visible = mat.opacity > 0.01;
@@ -160,18 +285,110 @@ export class BlockSystem {
     g.rotation.set(0, obj.rotation.y, 0);
     this.snap(g);
     g.position.y = this.landingHeight(g, obj.userData.collider);
+    // vert : on peut lâcher · rouge : trop haut, le bloc va se casser
+    const tooHigh = obj.position.y - g.position.y > this.maxDrop;
+    g.material.color.setHex(tooHigh ? 0xff3a2a : 0x7dff3a).multiplyScalar(1.3);
     g.visible = true;
   }
 
-  // Le top d'un bloc, pour savoir si on est assez près pour l'accrocher
+  // Le dessus d'une pièce, pour savoir si on est assez près pour l'accrocher
   top(obj) {
-    return obj.position.y + typeOf(obj).h * CELL + 0.16;
+    return obj.position.y + typeOf(obj).h * CELL + 0.3;
+  }
+
+  // Une pièce se pose : petit écrasement, poussière, "boum"
+  landFx(obj, strength = 0.5) {
+    const [x0, x1, z0, z1] = this.footprint(obj);
+    const y = obj.position.y + 0.1;
+    for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1], [obj.position.x, obj.position.z]]) this.dust.puff(x, y, z, 10, 3 + strength * 3, 1.5, 1.4);
+    obj.userData.squash = 1;
+    if (!this.animating.includes(obj)) this.animating.push(obj);
+    this.playAt('block_land', obj.position, 0.8 + strength * 0.4, 0.85 + Math.random() * 0.1);
+    this.playAt('beam_drop', obj.position, 0.35, 0.7);
+    this.onLanded?.(obj, strength);
+  }
+
+  // Une pièce lâchée de trop haut éclate en morceaux
+  shatter(obj) {
+    const p = obj.position.clone();
+    const t = typeOf(obj);
+    this.remove(obj);
+    for (let k = 0; k < 14; k++) {
+      const m = new THREE.Mesh(this.chunkGeo, this.material);
+      m.castShadow = true;
+      m.position.set(p.x + (Math.random() - 0.5) * t.sx * CELL, p.y + Math.random() * t.h * CELL, p.z + (Math.random() - 0.5) * t.sz * CELL);
+      m.scale.setScalar(0.5 + Math.random() * 1.1);
+      m.userData.vel = new THREE.Vector3((Math.random() - 0.5) * 8, 3 + Math.random() * 5, (Math.random() - 0.5) * 8);
+      m.userData.spin = new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8);
+      m.userData.life = 4 + Math.random();
+      this.scene.add(m);
+      this.chunks.push(m);
+    }
+    this.dust.puff(p.x, p.y + 0.5, p.z, 60, 7, 3, 2.2, 0.6);
+    this.playAt('debris', p, 1.2);
+    this.playAt('block_land', p, 1, 0.7);
+    this.onBroken?.(p);
+  }
+
+  // Animations : descente des pièces posées à l'outil, écrasement à l'atterrissage, éclats
+  update(dt) {
+    this.dust.update(dt);
+    for (let i = this.animating.length - 1; i >= 0; i--) {
+      const m = this.animating[i];
+      const a = m.userData.anim;
+      if (a) {
+        // chute rapide (accélérée) jusqu'à sa place
+        a.t += dt;
+        const k = Math.min(1, (a.t / 0.28) ** 2);
+        m.position.y = a.y + 1.6 * (1 - k);
+        if (k >= 1) {
+          m.position.y = a.y;
+          m.userData.anim = null;
+          this.landFx(m, 0.7);
+        }
+        continue;
+      }
+      if (m.userData.squash > 0) {
+        m.userData.squash = Math.max(0, m.userData.squash - dt * 4);
+        const s = m.userData.squash;
+        const wobble = Math.sin((1 - s) * Math.PI * 3) * s * 0.07;
+        m.scale.set(1 + wobble, 1 - wobble * 1.4, 1 + wobble);
+        if (s <= 0) {
+          m.scale.set(1, 1, 1);
+          this.animating.splice(i, 1);
+        }
+        continue;
+      }
+      this.animating.splice(i, 1);
+    }
+    for (let i = this.chunks.length - 1; i >= 0; i--) {
+      const c = this.chunks[i];
+      const u = c.userData;
+      u.life -= dt;
+      u.vel.y -= 20 * dt;
+      c.position.addScaledVector(u.vel, dt);
+      c.rotation.x += u.spin.x * dt;
+      c.rotation.y += u.spin.y * dt;
+      const gy = getGroundHeight(c.position.x, c.position.z) + 0.15;
+      if (c.position.y < gy) {
+        c.position.y = gy;
+        u.vel.multiplyScalar(0.4);
+        u.vel.y = Math.abs(u.vel.y) * 0.3;
+        u.spin.multiplyScalar(0.5);
+      }
+      if (u.life < 1) c.scale.multiplyScalar(1 - dt * 2);
+      if (u.life <= 0) {
+        this.scene.remove(c);
+        this.chunks.splice(i, 1);
+      }
+    }
   }
 
   // Retire une pièce du chantier (démontage)
   remove(obj) {
     this.scene.remove(obj);
-    this.blocks.splice(this.blocks.indexOf(obj), 1);
+    const bi = this.blocks.indexOf(obj);
+    if (bi >= 0) this.blocks.splice(bi, 1);
     const i = this.colliders.indexOf(obj.userData.collider);
     if (i >= 0) this.colliders.splice(i, 1);
     // ce qui était posé dessus retombe
@@ -182,12 +399,11 @@ export class BlockSystem {
   settleAll() {
     const sorted = [...this.blocks].sort((a, b) => a.position.y - b.position.y);
     for (const b of sorted) {
-      if (b.userData.carried) continue;
+      if (b.userData.carried || b.userData.anim) continue;
       const saveY = b.position.y;
       b.position.y += 0.1;
       const y = this.landingHeight(b, b.userData.collider);
       b.position.y = Math.min(saveY, y);
-      if (y < saveY) b.position.y = y;
       this.updateCollider(b);
     }
   }
