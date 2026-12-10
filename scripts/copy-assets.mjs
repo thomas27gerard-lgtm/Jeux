@@ -23,6 +23,8 @@ const FILES = [
   [`${HEAVY}/crane_001.glb`, 'models/crane.glb'],
   [`${HEAVY}/road_roller_001.glb`, 'models/road_roller.glb'],
   [`${HEAVY}/reach_stacker_001.glb`, 'models/reach_stacker.glb'],
+  [`${HEAVY}/wheel_excavator_001.glb`, 'models/breaker.glb'],
+  [`${HEAVY}/dump_truck_001.glb`, 'models/dump_truck.glb'],
   [`${SFX}/Mechanisms&Machinery/Generator_Idle_Loop_v1.wav`, 'sounds/engine_idle.wav'],
   [`${SFX}/Mechanisms&Machinery/Generator_Idle_Loop_v2.wav`, 'sounds/engine_idle_2.wav'],
   [`${SFX}/Mechanisms&Machinery/Generator_Start_v1.wav`, 'sounds/engine_start.wav'],
@@ -38,6 +40,11 @@ const FILES = [
   [`${SFX}/Props/Steel_Beam_Heavy_Drop_v1.wav`, 'sounds/beam_drop.wav'],
   [`${SFX}/Doors/Metal_Hatch_v1.wav`, 'sounds/door.wav'],
   [`${SFX}/Ambience/Construction_Site_Loop_v1.wav`, 'sounds/ambience_site.wav'],
+  [`${SFX}/Tools&Crafting/Jackhammer_Concrete_Loop_v1.wav`, 'sounds/jackhammer_loop.wav'],
+  [`${SFX}/Industrial_System/Concrete_Debris_Crumble.wav`, 'sounds/debris.wav'],
+  [`${SFX}/Mechanisms&Machinery/Industrial_Press_Stamp_v1.wav`, 'sounds/press.wav'],
+  [`${SFX}/Props/Metal_Barrel_Roll_v1.wav`, 'sounds/rocks_dump.wav'],
+  [`${SFX}/UI/UI_Success_v1.wav`, 'sounds/success.wav'],
 ];
 
 let copied = 0;

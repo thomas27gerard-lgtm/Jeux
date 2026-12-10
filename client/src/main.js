@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { createWorld, getGroundHeight } from './world.js';
 import { Player } from './player.js';
 import { loadAssets } from './assets.js';
-import { Bulldozer, RoadRoller, TowerCrane, ReachStacker } from './vehicles.js';
+import { Bulldozer, RoadRoller, TowerCrane, ReachStacker, Breaker, DumpTruck } from './vehicles.js';
+import { Industry } from './industry.js';
 import { BlockSystem } from './blocks.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -112,7 +113,13 @@ async function start() {
     containers: world.containers,
     colliders,
   });
-  const vehicles = [bulldozer, roller, crane, stacker];
+  // --- Chaîne de production : gisements → brise-roche → camion → fabrique de blocs ---
+  const industry = new Industry({ scene, assets, colliders, blocks, listener });
+  const breaker = new Breaker({ ...common, gltf: assets.models.breaker, position: new THREE.Vector3(-17, 0, -28), heading: Math.PI / 2 });
+  breaker.industry = industry;
+  const truck = new DumpTruck({ ...common, gltf: assets.models.truck, position: new THREE.Vector3(9, 0, 26), heading: -Math.PI / 2 });
+  truck.onDelivered = (n) => toast(`${n} pierre${n > 1 ? 's' : ''} livrée${n > 1 ? 's' : ''} à la fabrique (3 pierres = 1 bloc)`);
+  const vehicles = [bulldozer, roller, crane, stacker, breaker, truck];
   for (const v of vehicles) {
     scene.add(v.root);
     v.update(0, new Set(), colliders);
@@ -201,6 +208,10 @@ async function start() {
     }
     if (e.code === 'Space' && driving === crane) toast(crane.toggleGrab());
     if (e.code === 'Space' && driving === stacker) toast(stacker.toggleGrab());
+    if (e.code === 'Space' && driving === truck) {
+      const msg = truck.dump(industry);
+      if (msg) toast(msg);
+    }
     if (e.code === 'KeyT' && driving === crane) toast(crane.raise()); // (test) plus tard : à chaque vague gagnée
     if (e.code === 'KeyX' && driving) {
       if (driving.engineOn) driving.stopEngine();
@@ -253,6 +264,7 @@ async function start() {
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.05);
     for (const v of vehicles) v.update(dt, player.keys, colliders);
+    industry.update(dt, [truck]);
 
     if (driving) updateDriveCamera(dt);
     else player.update(dt);
@@ -274,13 +286,15 @@ async function start() {
   });
 
   // Accès pratique depuis la console du navigateur (F12) pour déboguer
-  window.game = { blocks, scene, camera, player, vehicles, renderer, enter, exit, world, composer, bloom };
+  window.game = { industry, blocks, scene, camera, player, vehicles, renderer, enter, exit, world, composer, bloom };
 }
 
 const HELP = {
   Bulldozer: `<b>Bulldozer</b><br>Z / S : avancer / reculer<br>Q / D : tourner (même sur place)<br>R / F : monter / baisser la lame<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
   RoadRoller: `<b>Rouleau compresseur</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
   ReachStacker: `<b>Porte-conteneurs</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : monter / baisser la flèche<br>T / G : allonger / rentrer la flèche<br>Espace : prendre / poser un conteneur<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
+  Breaker: `<b>Brise-roche</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : lever / baisser le bras<br>Espace (maintenu) : taper avec le marteau<br>Tape sur les rochers violets pour détacher des pierres<br>X : couper / démarrer le moteur`,
+  DumpTruck: `<b>Camion benne</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>Passe à côté des pierres : elles sautent dans la benne<br>Espace : vider la benne (dans le cercle orange de la fabrique)<br>X : couper / démarrer le moteur`,
   TowerCrane: `<b>Grue</b><br>Q / D : tourner la flèche<br>Z / S : avancer / reculer le chariot<br>R / F : monter / descendre le crochet<br>Espace : accrocher / lâcher un bloc ou une palette<br>T : faire monter la grue d'un étage (test)<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
 };
 

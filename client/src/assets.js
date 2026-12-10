@@ -9,6 +9,8 @@ const MODELS = {
   crane: 'assets/models/crane.glb',
   roller: 'assets/models/road_roller.glb',
   stacker: 'assets/models/reach_stacker.glb',
+  breaker: 'assets/models/breaker.glb',
+  truck: 'assets/models/dump_truck.glb',
 };
 
 const SOUNDS = [
@@ -27,6 +29,11 @@ const SOUNDS = [
   'beam_drop',
   'door',
   'ambience_site',
+  'jackhammer_loop',
+  'debris',
+  'press',
+  'rocks_dump',
+  'success',
 ];
 
 /**

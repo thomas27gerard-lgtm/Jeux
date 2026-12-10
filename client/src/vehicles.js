@@ -955,3 +955,170 @@ export class ReachStacker extends Drivable {
     }
   }
 }
+
+// ======================================================================== Pelleteuse brise-roche
+export class Breaker extends Drivable {
+  constructor(opts) {
+    super({ ...opts, label: 'le brise-roche', drive: { maxSpeed: 3.5, maxReverse: 2.5, accel: 2, turnRate: 0.6 } });
+    this.industry = null; // branché plus tard (main.js)
+    // on garde seulement l'outil "marteau" (on cache le godet et la tarière)
+    for (const n of ['wheel_excavator_bucket_001', 'wheel_excavator_drill_1_001', 'wheel_excavator_drill_2_001', 'wheel_excavator_drill_3_001']) {
+      const m = this.model.getObjectByName(n);
+      if (m) m.visible = false;
+    }
+    this.boom = new Joint(this.model, 'knee_1');
+    this.arm = new Joint(this.model, 'knee_2');
+    this.hammerJ = new Joint(this.model, 'hammer');
+    this.wheelsFront = ['wheel_frontL', 'wheel_frontR'].map((n) => new Joint(this.model, n));
+    this.wheelsRear = ['wheelL', 'wheelR'].map((n) => new Joint(this.model, n));
+    this.boomAngle = 0.25;
+    this.boomVel = 0;
+    this.wheelAngle = 0;
+    this.camera = { distance: 12, height: 0.45, pitch: 0.35 };
+    this.model.updateMatrixWorld(true);
+    this.tipLocal = this.hammerJ.bone.worldToLocal(this.model.localToWorld(new THREE.Vector3(-0.42, -0.1, 5.73)));
+    this.tip = new THREE.Vector3();
+
+    this.engine = this.sfx.loop('engine_idle', { volume: 1, ref: 7, at: new THREE.Vector3(0, 2, -2), rate: 0.8 });
+    this.jack = this.sfx.loop('jackhammer_loop', { volume: 1.2, ref: 9, at: new THREE.Vector3(-0.4, 1, 5.5) });
+    this.hydraulic = this.sfx.loop('hydraulic_loop', { volume: 0.8, ref: 6, at: new THREE.Vector3(0, 3, 2) });
+    this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
+
+    this.addHeadlight(new THREE.Vector3(0.6, 3.5, 1.3), new THREE.Vector3(0.2, 0, 7), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-0.9, 3.5, 1.3), new THREE.Vector3(-0.6, 0, 7), { withLight: false });
+    this.addTaillights([new THREE.Vector3(1.3, 1.2, -3.62), new THREE.Vector3(-1.3, 1.2, -3.62)]);
+    this.addBeacon(new THREE.Vector3(0, 3.88, -0.8));
+    this.smoke = new Smoke(this.root, new THREE.Vector3(1.2, 3.4, -2.2), this.scene);
+  }
+
+  update(dt, keys, colliders) {
+    this.readDriveInput(keys);
+    this.physics(dt, colliders);
+    const k = this.occupied ? keys : new Set();
+    // Flèche : R = lever, F = baisser
+    this.boomVel += (((k.has('KeyR') ? 1 : 0) - (k.has('KeyF') ? 1 : 0)) * 0.35 - this.boomVel) * Math.min(1, dt * 5);
+    const next = this.boomAngle + this.boomVel * dt;
+    this.boomAngle = THREE.MathUtils.clamp(next, -0.02, 0.6);
+    if (next !== this.boomAngle) this.boomVel = 0;
+    this.boom.rotate(AXIS_X, -this.boomAngle);
+    this.arm.rotate(AXIS_X, this.boomAngle * 0.5);
+
+    // Espace (maintenu) : le marteau tape !
+    const hammering = this.occupied && k.has('Space') && this.engineOn;
+    this.hammerJ.offset(_v2.set(0, hammering ? Math.sin(this.time * 70) * 0.09 : 0, 0));
+    this.root.updateMatrixWorld(true);
+    this.hammerJ.bone.localToWorld(this.tip.copy(this.tipLocal));
+    let hit = false;
+    if (hammering && this.industry) hit = this.industry.hammer(this.tip, dt);
+
+    this.wheelAngle += (this.speed / 0.71) * dt;
+    for (const w of this.wheelsFront) w.rotate2(AXIS_Y, this.steer * 0.4, AXIS_X, this.wheelAngle);
+    for (const w of this.wheelsRear) w.rotate(AXIS_X, this.wheelAngle);
+
+    this.animateCommon(dt, Math.abs(this.throttle) * 0.7 + (hammering ? 0.5 : 0));
+    if (this.engineOn) {
+      this.engineAudio(this.engine);
+      this.jack.set(hammering ? (hit ? 1 : 0.6) : 0, hit ? 1 : 1.15);
+      this.hydraulic.set(Math.abs(this.boomVel) > 0.03 ? 1 : 0);
+      this.beep.set(this.speed < -0.2 ? 1 : 0);
+    }
+    this.updateCollider();
+  }
+}
+
+// ======================================================================== Camion benne
+export class DumpTruck extends Drivable {
+  constructor(opts) {
+    super({ ...opts, label: 'le camion benne', drive: { maxSpeed: 7, maxReverse: 3.5, accel: 3, turnRate: 0.6 } });
+    this.bucket = new Joint(this.model, 'Bucket');
+    this.door = new Joint(this.model, 'Door');
+    this.wheelsFront = ['Wheel_frontL', 'Wheel_frontR'].map((n) => new Joint(this.model, n));
+    this.wheelsRear = ['Wheel_back_001L', 'Wheel_back_001R', 'Wheel_back_002L', 'Wheel_back_002R'].map((n) => new Joint(this.model, n));
+    this.sand = this.model.getObjectByName('dump_truck_sand_001');
+    this.cargo = 0;
+    this.loaded = 0; // pierres vraiment arrivées dans la benne
+    this.capacity = 6;
+    this.tip = 0; // inclinaison de la benne
+    this.tipping = 0; // 1 = on lève, -1 = on redescend
+    this.wheelAngle = 0;
+    this.camera = { distance: 13, height: 0.45, pitch: 0.32 };
+
+    this.engine = this.sfx.loop('engine_idle', { volume: 1, ref: 8, at: new THREE.Vector3(0, 2, 3.5), rate: 0.9 });
+    this.hydraulic = this.sfx.loop('hydraulic_loop', { volume: 0.9, ref: 7, at: new THREE.Vector3(0, 2, -2) });
+    this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
+
+    this.addHeadlight(new THREE.Vector3(0.95, 1.5, 4.6), new THREE.Vector3(1.2, 0, 18), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-0.95, 1.5, 4.6), new THREE.Vector3(-1.2, 0, 18), { withLight: false });
+    this.addTaillights([new THREE.Vector3(1.2, 1.0, -3.1), new THREE.Vector3(-1.2, 1.0, -3.1)]);
+    this.addBeacon(new THREE.Vector3(0, 3.72, 3.2));
+    this.smoke = new Smoke(this.root, new THREE.Vector3(1.4, 3.6, 2.4), this.scene);
+    this.updateSand();
+  }
+
+  // Point au-dessus de la benne (là où arrivent les pierres)
+  bedPoint(out) {
+    return this.root.localToWorld(out.set(0, 3.2, -0.6));
+  }
+
+  onStoneLoaded() {
+    this.loaded++;
+    this.sfx.shot('debris', { volume: 0.6, ref: 6 });
+    this.updateSand();
+  }
+
+  updateSand() {
+    if (this.sand) this.sand.visible = this.loaded > 0;
+  }
+
+  // Espace : vider la benne (seulement dans le cercle orange de la fabrique)
+  dump(industry) {
+    if (this.tipping) return '';
+    if (this.loaded === 0) return 'La benne est vide : passe à côté des pierres pour les ramasser';
+    const rear = this.root.localToWorld(new THREE.Vector3(0, 0, -3.5));
+    if (rear.distanceTo(industry.dumpZone) > 5) return 'Recule l’arrière du camion dans le cercle orange de la fabrique';
+    this.tipping = 1;
+    this.pending = industry;
+    return '';
+  }
+
+  update(dt, keys, colliders) {
+    this.readDriveInput(keys);
+    if (this.tipping) this.throttle = 0; // on ne roule pas pendant qu'on vide
+    this.physics(dt, colliders);
+
+    // benne qui se lève puis redescend
+    if (this.tipping) {
+      this.tip += this.tipping * dt * 0.6;
+      if (this.tip >= 0.85) {
+        this.tip = 0.85;
+        this.tipping = -1;
+        if (this.pending) {
+          const n = this.loaded;
+          this.pending.deliver(n, this.root.localToWorld(new THREE.Vector3(0, 0, -3.5)));
+          this.pending.playAt('rocks_dump', this.root.localToWorld(new THREE.Vector3(0, 1, -4)), 1, 8);
+          this.onDelivered?.(n);
+          this.pending = null;
+          this.cargo = this.loaded = 0;
+          this.updateSand();
+        }
+      } else if (this.tip <= 0) {
+        this.tip = 0;
+        this.tipping = 0;
+      }
+    }
+    this.bucket.rotate(AXIS_X, -this.tip);
+    this.door.rotate(AXIS_X, -this.tip * 0.9);
+
+    this.wheelAngle += (this.speed / 0.6) * dt;
+    for (const w of this.wheelsFront) w.rotate2(AXIS_Y, this.steer * 0.45, AXIS_X, this.wheelAngle);
+    for (const w of this.wheelsRear) w.rotate(AXIS_X, this.wheelAngle);
+
+    this.animateCommon(dt, Math.abs(this.throttle) * 0.8 + (this.tipping ? 0.4 : 0));
+    if (this.engineOn) {
+      this.engineAudio(this.engine);
+      this.hydraulic.set(this.tipping ? 1 : 0);
+      this.beep.set(this.speed < -0.2 ? 1 : 0);
+    }
+    this.updateCollider();
+  }
+}

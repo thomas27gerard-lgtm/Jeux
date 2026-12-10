@@ -432,7 +432,7 @@ export function createWorld(scene, renderer, assets) {
     [-24, 22],
     [26, 14],
     [-26, -26],
-    [24, -28],
+    [14, -29],
   ];
   for (const [x, z] of lamps) {
     if (!place('lamp_post_001', x, z)) continue;
