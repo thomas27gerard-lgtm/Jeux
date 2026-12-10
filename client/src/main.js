@@ -4,7 +4,7 @@ import { Player } from './player.js';
 import { loadAssets } from './assets.js';
 import { Net } from './net.js';
 import { setupMultiplayer } from './multiplayer.js';
-import { Loader, RoadRoller, TowerCrane, ReachStacker, Breaker, DumpTruck } from './vehicles.js';
+import { Loader, RoadRoller, TowerCrane, ReachStacker, Breaker, DumpTruck, Grapple } from './vehicles.js';
 import { Industry } from './industry.js';
 import { BlockSystem } from './blocks.js';
 import { Combat } from './combat.js';
@@ -126,7 +126,11 @@ async function start() {
   breaker.industry = industry;
   const truck = new DumpTruck({ ...common, gltf: assets.models.truck, position: new THREE.Vector3(9, 0, 26), heading: -Math.PI / 2 });
   truck.onDelivered = (n) => toast(`${n} pierre${n > 1 ? 's' : ''} livrée${n > 1 ? 's' : ''} à la fabrique (3 pierres = 1 bloc)`);
-  const vehicles = [bulldozer, roller, crane, stacker, breaker, truck];
+  // la pelle à grappin : elle attrape les morceaux de rocher et les met dans le camion
+  const grapple = new Grapple({ ...common, gltf: assets.models.grapple, position: new THREE.Vector3(-12, 0, -18), heading: Math.PI });
+  grapple.industry = industry;
+  grapple.trucks = [truck];
+  const vehicles = [bulldozer, roller, crane, stacker, breaker, truck, grapple];
   // traces au sol : largeur des roues / chenilles de chaque engin
   const tracks = new Tracks(scene);
   for (const v of [bulldozer, roller, stacker, breaker, truck]) {
@@ -239,7 +243,7 @@ async function start() {
     orbit.pitch = v.camera.pitch;
     orbit.distance = v.camera.distance;
     // (on reconnaît l'engin à sa classe : le nom des classes peut changer dans la version finale)
-    helpEl.innerHTML = HELP[Object.entries({ Loader, RoadRoller, TowerCrane, ReachStacker, Breaker, DumpTruck }).find(([, C]) => v instanceof C)?.[0]] ?? '';
+    helpEl.innerHTML = HELP[Object.entries({ Loader, RoadRoller, TowerCrane, ReachStacker, Breaker, DumpTruck, Grapple }).find(([, C]) => v instanceof C)?.[0]] ?? '';
     helpEl.classList.add('show');
     document.body.classList.add('driving');
   }
@@ -274,6 +278,7 @@ async function start() {
     }
     if (e.code === 'Space' && driving === crane) toast(crane.toggleGrab());
     if (e.code === 'Space' && driving === bulldozer) toast(bulldozer.toggleGrab());
+    if (e.code === 'Space' && driving === grapple) toast(grapple.toggleGrab());
     if (e.code === 'Space' && driving === stacker) toast(stacker.toggleGrab());
     if (e.code === 'Space' && driving === truck) {
       const msg = truck.dump(industry);
@@ -370,6 +375,7 @@ async function start() {
 }
 
 const HELP = {
+  Grapple: `<b>Pelle à grappin</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : lever / baisser le bras<br>Espace : fermer la pince sur un morceau de rocher / la rouvrir pour le lâcher<br>Lâche le rocher au-dessus de la benne du camion, ou dans le cercle orange de la fabrique<br>L : phares · Souris : caméra · Molette : zoom`,
   Loader: `<b>Chariot télescopique</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : lever / baisser le bras<br>Espace : attraper / poser un bloc (fourches baissées, tout contre le bloc)<br>Fourches baissées et vides : pousse les morceaux de rocher (jusqu’au cercle orange de la fabrique)<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
   RoadRoller: `<b>Rouleau compresseur</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
   ReachStacker: `<b>Porte-conteneurs</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : monter / baisser la flèche<br>T / G : allonger / rentrer la flèche<br>Espace : prendre / poser un conteneur<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,

@@ -66,6 +66,8 @@ C:\JEUX\Jeux   ← ce dépôt
 
 ## Le chantier dans la forêt
 
+- **Pelle à grappin** (près du brise-roche) : R / F lève et baisse le bras, Espace ferme la pince sur un morceau de rocher puis la rouvre. Lâche le rocher au-dessus de la benne du camion, ou dans le cercle orange de la fabrique.
+
 - Pas de clôture : c'est au joueur de construire ses murs avec les blocs de la fabrique, posés avec la grue.
 - Phase de préparation **de jour**, vague **de nuit**. La vague ne commence que quand on appuie sur le bouton rouge au centre (E).
 - Le moteur d'un engin se coupe quand on en descend. L : phares.

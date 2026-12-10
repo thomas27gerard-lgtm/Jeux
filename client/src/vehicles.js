@@ -1343,3 +1343,152 @@ export class DumpTruck extends Drivable {
     this.updateCollider();
   }
 }
+
+// ======================================================================== Pelle à grappin
+// Une pelle sur chenilles avec une pince au bout du bras : elle attrape les morceaux de rocher
+// cassés par le brise-roche et les lâche dans la benne du camion ou dans le cercle de la fabrique.
+export class Grapple extends Drivable {
+  constructor(opts) {
+    super({ ...opts, label: 'la pelle à grappin', drive: { maxSpeed: 3, maxReverse: 2.2, accel: 2, turnRate: 0.7, pivotTurn: true } });
+    this.boom = new Joint(this.model, 'knee_1');
+    this.arm = new Joint(this.model, 'knee_2');
+    this.wrist = new Joint(this.model, 'knee_3');
+    this.head = new Joint(this.model, 'knee_4');
+    this.clawL = new Joint(this.model, 'clawL');
+    this.clawR = new Joint(this.model, 'clawR');
+    this.boomAngle = 0;
+    this.boomVel = 0;
+    this.open = 1; // pince ouverte (1) ou fermée (0)
+    this.camera = { distance: 12, height: 0.45, pitch: 0.4 };
+    this.model.updateMatrixWorld(true);
+    // point entre les deux mâchoires (dans le repère de la tête de la pince)
+    this.tipLocal = this.head.bone.worldToLocal(this.model.localToWorld(new THREE.Vector3(-0.41, 0.7, 4.95)));
+    this.tip = new THREE.Vector3();
+    this.held = null; // le morceau de rocher tenu
+    this.falling = []; // morceaux lâchés qui tombent
+    this.industry = null;
+    this.trucks = [];
+
+    this.engine = this.sfx.loop('engine_idle', { volume: 1, ref: 7, at: new THREE.Vector3(0, 2, -1.5), rate: 0.75 });
+    this.tracks = this.sfx.loop('tracks_loop', { volume: 0.5, ref: 5, rate: 0.6 });
+    this.hydraulic = this.sfx.loop('hydraulic_loop', { volume: 0.9, ref: 6, at: new THREE.Vector3(0, 3, 2) });
+    this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
+    this.addHeadlight(new THREE.Vector3(0.9, 3.2, 0.6), new THREE.Vector3(0.5, 0, 9), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-0.2, 3.2, 0.6), new THREE.Vector3(-0.5, 0, 9), { withLight: false });
+    this.addBeacon(new THREE.Vector3(0.4, 3.5, -0.3));
+    this.smoke = new Smoke(this.root, new THREE.Vector3(1.1, 3.2, -1.6), this.scene);
+  }
+
+  // le bras dépasse loin devant : la boîte de collision s'arrête à la cabine
+  footprint() {
+    return [this.min.x, this.max.x, this.min.z, 2.6];
+  }
+
+  // Espace : fermer la pince sur un rocher / l'ouvrir pour le lâcher
+  toggleGrab() {
+    if (!this.industry) return '';
+    if (this.held) return this.release();
+    let best = null;
+    let bestD = 2;
+    for (const s of this.industry.stones) {
+      if (s.flying) continue;
+      const p = s.obj.position;
+      const d = Math.hypot(p.x - this.tip.x, p.z - this.tip.z);
+      if (d < bestD && this.tip.y - p.y < 2.2) {
+        bestD = d;
+        best = s;
+      }
+    }
+    this.open = 0;
+    this.sfx.shot('hydraulic_hiss', { volume: 0.5 });
+    if (!best) return this.tip.y > 3 ? 'Baisse le bras (F) au-dessus d’un morceau de rocher' : 'Pas de rocher sous la pince : approche-toi d’un morceau violet';
+    this.industry.stones.splice(this.industry.stones.indexOf(best), 1);
+    this.held = best.obj;
+    this.sfx.shot('chain', { volume: 0.6, ref: 8 });
+    return 'Rocher attrapé ! R pour lever, puis Espace au-dessus de la benne du camion ou du cercle orange';
+  }
+
+  release() {
+    const o = this.held;
+    this.held = null;
+    this.open = 1;
+    this.sfx.shot('hydraulic_hiss', { volume: 0.5 });
+    const ind = this.industry;
+    // au-dessus de la benne d'un camion ?
+    for (const t of this.trucks) {
+      const bed = t.bedPoint(new THREE.Vector3());
+      if (Math.hypot(bed.x - o.position.x, bed.z - o.position.z) < 2.6) {
+        if (t.cargo >= t.capacity) {
+          this.falling.push({ obj: o, vy: 0 });
+          return 'La benne est pleine : va la vider à la fabrique';
+        }
+        t.cargo++;
+        this.scene.remove(o);
+        t.onStoneLoaded();
+        return `Rocher dans la benne (${t.loaded}/${t.capacity})`;
+      }
+    }
+    // dans le cercle orange de la fabrique ?
+    if (Math.hypot(ind.dumpZone.x - o.position.x, ind.dumpZone.z - o.position.z) < 3.2) {
+      ind.debris.burst(o.position, 8);
+      ind.playAt('debris', o.position, 0.8, 8);
+      this.scene.remove(o);
+      ind.addStones(1);
+      return 'Rocher livré à la fabrique !';
+    }
+    this.falling.push({ obj: o, vy: 0 });
+    return 'Rocher lâché';
+  }
+
+  update(dt, keys, colliders) {
+    this.readDriveInput(keys);
+    this.physics(dt, colliders);
+    const k = this.occupied ? keys : new Set();
+    // Bras : R = lever, F = baisser
+    this.boomVel += (((k.has('KeyR') ? 1 : 0) - (k.has('KeyF') ? 1 : 0)) * 0.4 - this.boomVel) * Math.min(1, dt * 5);
+    const next = this.boomAngle + this.boomVel * dt;
+    this.boomAngle = THREE.MathUtils.clamp(next, -0.15, 0.85);
+    if (next !== this.boomAngle) {
+      if (Math.abs(this.boomVel) > 0.2) this.sfx.shot('hydraulic_hiss', { volume: 0.6 });
+      this.boomVel = 0;
+    }
+    const a = this.boomAngle;
+    this.boom.rotate(AXIS_X, -a);
+    this.arm.rotate(AXIS_X, a * 0.15);
+    this.wrist.rotate(AXIS_X, a * 0.85); // la pince reste pendue bien droite
+    // mâchoires : ouvertes ou serrées (en douceur)
+    this.openAnim = THREE.MathUtils.lerp(this.openAnim ?? 1, this.open, Math.min(1, dt * 8));
+    const jaw = this.openAnim * 0.55 - 0.1;
+    this.clawL.rotate(AXIS_Z, -jaw);
+    this.clawR.rotate(AXIS_Z, jaw);
+    this.root.updateMatrixWorld(true);
+    this.head.bone.localToWorld(this.tip.copy(this.tipLocal));
+
+    // le rocher tenu reste entre les mâchoires
+    if (this.held) this.held.position.set(this.tip.x, this.tip.y - 0.35, this.tip.z);
+    // les rochers lâchés tombent puis redeviennent ramassables
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const f = this.falling[i];
+      f.vy -= 20 * dt;
+      f.obj.position.y += f.vy * dt;
+      const g = getGroundHeight(f.obj.position.x, f.obj.position.z) + 0.4;
+      if (f.obj.position.y <= g) {
+        f.obj.position.y = g;
+        this.falling.splice(i, 1);
+        this.industry.stones.push({ obj: f.obj, flying: null });
+        this.industry.playAt('debris', f.obj.position, 0.6, 8);
+      }
+    }
+
+    const moving = Math.abs(this.boomVel) > 0.03;
+    this.animateCommon(dt, Math.abs(this.throttle) * 0.7 + (moving ? 0.3 : 0));
+    if (this.engineOn) {
+      this.engineAudio(this.engine);
+      const trackLevel = Math.min(1, Math.abs(this.speed) / 2 + Math.abs(this.steer) * 0.5 * (this.occupied ? 1 : 0));
+      this.tracks.set(trackLevel, 0.8 + trackLevel * 0.4);
+      this.hydraulic.set(moving ? 1 : 0);
+      this.beep.set(this.speed < -0.2 ? 1 : 0);
+    }
+    this.updateCollider();
+  }
+}

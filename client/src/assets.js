@@ -7,6 +7,7 @@ const MODELS = {
   construction: 'assets/models/construction.glb',
   bulldozer: 'assets/models/bulldozer.glb',
   loader: 'assets/models/loader.glb',
+  grapple: 'assets/models/grapple.glb',
   crane: 'assets/models/crane.glb',
   roller: 'assets/models/road_roller.glb',
   stacker: 'assets/models/reach_stacker.glb',

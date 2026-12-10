@@ -21,6 +21,7 @@ const FILES = [
   ['Asset 3D/Construction_glb/One_file_assets.glb', 'models/construction.glb'],
   [`${HEAVY}/bulldozer_001.glb`, 'models/bulldozer.glb'],
   [`${HEAVY}/loader_001.glb`, 'models/loader.glb'],
+  [`${HEAVY}/woodwork_excavator_001.glb`, 'models/grapple.glb'],
   [`${HEAVY}/crane_001.glb`, 'models/crane.glb'],
   [`${HEAVY}/road_roller_001.glb`, 'models/road_roller.glb'],
   [`${HEAVY}/reach_stacker_001.glb`, 'models/reach_stacker.glb'],
