@@ -494,76 +494,38 @@ export class Bulldozer extends Drivable {
     this.pushedBlocks = new Set();
   }
 
-  // Pousse les blocs qui sont devant la lame (en marche avant)
-  beforeMove(next, heading, colliders) {
-    if (!this.blocks || this.speed <= 0.1) return;
-    const p = this.root.position;
-    const dx = next.x - p.x;
-    const dz = next.z - p.z;
+  // Pousse les morceaux de rocher (cassés par le brise-roche) qui sont devant la lame baissée
+  beforeMove(next, heading) {
+    if (!this.stones || Math.abs(this.speed) < 0.1 || this.bladeAngle > 0.2) return;
     const [x0, x1, , z1] = this.footprint();
     const s = Math.sin(heading);
     const c = Math.cos(heading);
-    // points devant la lame (à la position où l'on va)
-    const pts = [];
-    for (let i = 0; i <= 6; i++) {
-      for (const lz of [z1 * 0.95, z1 * 0.95 + 0.25]) {
-        const lx = THREE.MathUtils.lerp(x0, x1, i / 6) * 0.9;
-        pts.push([next.x + lx * c + lz * s, next.z - lx * s + lz * c]);
-      }
+    for (const st of this.stones) {
+      if (st.flying) continue;
+      const o = st.obj.position;
+      // position de la pierre vue depuis le bulldozer (après le déplacement)
+      const rx = o.x - next.x;
+      const rz = o.z - next.z;
+      const lx = rx * c - rz * s;
+      const lz = rx * s + rz * c;
+      if (Math.abs(lx) > (x1 - x0) / 2 + 0.3 || lz < z1 - 1 || lz > z1 + 0.8 || this.speed < 0) continue;
+      // la lame la pousse devant elle (elle roule un peu sur le côté)
+      const push = z1 + 0.8 - lz;
+      const side = lx * 0.04;
+      o.x += s * push + c * side;
+      o.z += c * push - s * side;
+      o.y = getGroundHeight(o.x, o.z) + 0.4;
+      st.obj.rotation.x += push * 1.5;
+      st.obj.rotation.z += side * 3;
+      this.pushLoad = 1;
+      if (Math.random() < 0.08) this.sfx.shot('debris', { volume: 0.25 });
     }
-    const inside = (b, x, z, m = 0) => x > b.min.x - m && x < b.max.x + m && z > b.min.z - m && z < b.max.z + m;
-    const free = this.blocks.blocks.filter((b) => !b.userData.carried);
-    const pushed = new Set(free.filter((b) => pts.some(([x, z]) => inside(b.userData.collider, x, z))));
-    if (!pushed.size) return;
-    // les blocs touchés par les blocs poussés (et ceux posés dessus) partent aussi
-    for (let pass = 0; pass < 4; pass++) {
-      for (const b of free) {
-        if (pushed.has(b)) continue;
-        const bc = b.userData.collider;
-        for (const o of pushed) {
-          const oc = o.userData.collider;
-          const ox = oc.min.x + dx;
-          const oz = oc.min.z + dz;
-          if (bc.min.x < oc.max.x + dx - 0.05 && bc.max.x > ox + 0.05 && bc.min.z < oc.max.z + dz - 0.05 && bc.max.z > oz + 0.05) {
-            pushed.add(b);
-            break;
-          }
-        }
-      }
-    }
-    // si un bloc poussé rentre dans un vrai obstacle (conteneur, engin…), on ne peut pas pousser
-    const blockBoxes = new Set(free.map((b) => b.userData.collider));
-    for (const b of pushed) {
-      const bc = b.userData.collider;
-      for (const o of colliders) {
-        if (o.isEmpty() || blockBoxes.has(o) || this.bodyBoxes.includes(o)) continue;
-        if (o.max.y <= bc.min.y + 0.1 || o.min.y >= bc.max.y - 0.1) continue;
-        if (bc.min.x + dx < o.max.x && bc.max.x + dx > o.min.x && bc.min.z + dz < o.max.z && bc.max.z + dz > o.min.z) return;
-      }
-    }
-    for (const b of pushed) {
-      b.position.x += dx;
-      b.position.z += dz;
-      this.blocks.updateCollider(b);
-      b.userData.pushedAt = this.time;
-      this.pushedBlocks.add(b);
-    }
-    this.pushLoad = 1;
   }
 
   update(dt, keys, colliders) {
     this.readDriveInput(keys);
     this.pushLoad = 0;
     this.physics(dt, colliders);
-    // quand on arrête de pousser, les blocs se recalent sur la grille
-    for (const b of this.pushedBlocks) {
-      if (this.time - b.userData.pushedAt < 0.35) continue;
-      this.pushedBlocks.delete(b);
-      this.blocks.snap(b);
-      this.blocks.updateCollider(b);
-      this.blocks.settleAll();
-      this.sfx.shot('beam_drop', { volume: 0.3 });
-    }
 
     // Lame : R = monter, F = descendre. Elle démarre et s'arrête en douceur (vérin hydraulique).
     const input = this.occupied ? (keys.has('KeyR') ? 1 : 0) - (keys.has('KeyF') ? 1 : 0) : 0;

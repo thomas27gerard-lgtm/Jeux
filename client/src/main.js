@@ -97,7 +97,6 @@ async function start() {
   // --- Engins ---
   const common = { listener, sounds: assets.sounds, scene };
   const bulldozer = new Bulldozer({ ...common, gltf: assets.models.bulldozer, position: new THREE.Vector3(-4, 0, 14), heading: 2.6 });
-  bulldozer.blocks = blocks; // il peut pousser les blocs
   const roller = new RoadRoller({ ...common, gltf: assets.models.roller, position: new THREE.Vector3(9, 0, 10), heading: -2.6 });
   const crane = new TowerCrane({
     ...common,
@@ -119,6 +118,7 @@ async function start() {
   });
   // --- Chaîne de production : gisements → brise-roche → camion → fabrique de blocs ---
   const industry = new Industry({ scene, assets, colliders, blocks, listener });
+  bulldozer.stones = industry.stones; // le bulldozer pousse les morceaux de rocher
   const breaker = new Breaker({ ...common, gltf: assets.models.breaker, position: new THREE.Vector3(-17, 0, -28), heading: Math.PI / 2 });
   breaker.industry = industry;
   const truck = new DumpTruck({ ...common, gltf: assets.models.truck, position: new THREE.Vector3(9, 0, 26), heading: -Math.PI / 2 });
@@ -353,7 +353,7 @@ async function start() {
 }
 
 const HELP = {
-  Bulldozer: `<b>Bulldozer</b><br>Z / S : avancer / reculer<br>Q / D : tourner (même sur place)<br>R / F : monter / baisser la lame<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
+  Bulldozer: `<b>Bulldozer</b><br>Z / S : avancer / reculer<br>Q / D : tourner (même sur place)<br>R / F : monter / baisser la lame<br>Lame baissée : pousse les morceaux de rocher (jusqu’au cercle orange de la fabrique)<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
   RoadRoller: `<b>Rouleau compresseur</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
   ReachStacker: `<b>Porte-conteneurs</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : monter / baisser la flèche<br>T / G : allonger / rentrer la flèche<br>Espace : prendre / poser un conteneur<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
   Breaker: `<b>Brise-roche</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : lever / baisser le bras<br>Espace (maintenu) : taper avec le marteau<br>Tape sur les rochers violets pour détacher des pierres<br>L : allumer / éteindre les phares`,

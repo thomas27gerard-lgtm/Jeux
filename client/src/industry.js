@@ -288,6 +288,16 @@ export class Industry {
       }
     }
 
+    // Pierres poussées par le bulldozer dans la zone de la fabrique : elles y vont directement
+    for (let i = this.stones.length - 1; i >= 0; i--) {
+      const s = this.stones[i];
+      if (s.flying || s.obj.position.distanceTo(this.dumpZone) > 3.2) continue;
+      this.debris.burst(s.obj.position, 8);
+      this.playAt('debris', s.obj.position, 0.8, 8);
+      this.scene.remove(s.obj);
+      this.stones.splice(i, 1);
+      this.factory.stones++;
+    }
     // Les camions ramassent les pierres en passant à côté (elles volent dans la benne)
     for (const s of this.stones) {
       if (s.flying) continue;

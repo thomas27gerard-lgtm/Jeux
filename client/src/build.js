@@ -21,8 +21,9 @@ export class BuildTool {
     this.hud = hud;
     this.isBusy = isBusy; // vrai si on conduit (l'outil ne sert qu'à pied)
     this.active = false;
-    this.types = [...Object.keys(PIECES), 'lampe'];
-    this.type = 'bloc';
+    // les blocs ne se posent qu'avec la grue : l'outil ne sert plus qu'aux lampes de chantier
+    this.types = ['lampe'];
+    this.type = 'lampe';
     this.rot = 0;
     this.stock = { bloc: 10, pilier: 6, lampe: 0 };
     this.raycaster = new THREE.Raycaster();
@@ -77,7 +78,7 @@ export class BuildTool {
     this.camera.getWorldDirection(this._dir || (this._dir = new THREE.Vector3()));
     const origin = this.camera.getWorldPosition(this._o || (this._o = new THREE.Vector3()));
     this.raycaster.set(origin, this._dir);
-    const free = this.blocks.blocks.filter((b) => !b.userData.carried);
+    const free = [];
     const lampGroups = this.lamps.filter((l) => !l.stored).map((l) => l.group);
     const hit = this.raycaster.intersectObjects([...free, ...lampGroups], true).find((h) => free.includes(h.object) || h.object.userData.workLight);
     if (hit && hit.object.userData.workLight) return { target: hit.object.userData.workLight, point: null };

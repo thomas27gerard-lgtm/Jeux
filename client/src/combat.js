@@ -27,6 +27,7 @@ const ENEMY = {
 const PURPLE = 0xb04dff;
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _q = new THREE.Quaternion();
 
 // --------------------------------------------------------------------------- Sons fabriqués
 // Le pack de sons n'a pas de bruit d'arme : on en fabrique un (bruit blanc + "boum" grave).
@@ -131,44 +132,83 @@ class Particles {
 }
 
 // --------------------------------------------------------------------------- Ennemis
-// Créatures sombres, longues et maigres, avec des yeux et des veines violettes qui brillent.
+// Des boules sombres qui roulent vers le joueur, avec des veines violettes et plein d'yeux
+// de toutes les tailles. Il y en a des petites (rapides) et des grosses (lentes et solides).
 function makeEnemyParts() {
-  const skin = new THREE.MeshStandardMaterial({ color: 0x15121c, roughness: 0.55, metalness: 0.2, flatShading: true });
-  const vein = glowMaterial(PURPLE, 3);
-  const eye = glowMaterial(0xd78bff, 9);
+  const skin = new THREE.MeshStandardMaterial({ color: 0x17121f, roughness: 0.45, metalness: 0.25, flatShading: true });
+  const vein = glowMaterial(PURPLE, 1.4);
+  const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xd8cce6, roughness: 0.2, emissive: 0x1a0828, emissiveIntensity: 1 });
+  const pupil = glowMaterial(0xc070ff, 3);
+  const dark = new THREE.MeshBasicMaterial({ color: 0x050308 });
   return {
     skin,
     vein,
-    eye,
-    torso: new THREE.IcosahedronGeometry(0.42, 1).scale(1, 1.5, 0.75),
-    head: new THREE.IcosahedronGeometry(0.28, 1).scale(1, 0.85, 1.25),
-    limb: new THREE.CylinderGeometry(0.07, 0.04, 1, 6).translate(0, -0.5, 0),
-    eyeGeo: new THREE.SphereGeometry(0.055, 8, 6),
-    veinGeo: new THREE.BoxGeometry(0.05, 0.7, 0.02),
+    eyeWhite,
+    pupil,
+    dark,
+    ball: new THREE.IcosahedronGeometry(1, 2),
+    veinGeo: new THREE.TorusGeometry(1.005, 0.025, 4, 40),
+    bump: new THREE.IcosahedronGeometry(0.22, 0),
+    eyeGeo: new THREE.SphereGeometry(1, 16, 12),
+    pupilGeo: new THREE.SphereGeometry(1, 12, 8),
   };
 }
 
 class Enemy {
   constructor(parts) {
     const g = new THREE.Group();
-    const mesh = (geo, mat, x, y, z) => {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y, z);
-      m.castShadow = true;
-      return m;
-    };
-    this.torso = mesh(parts.torso, parts.skin, 0, 1.35, 0);
-    this.torso.add(mesh(parts.veinGeo, parts.vein, 0, 0, 0.31));
-    this.head = mesh(parts.head, parts.skin, 0, 2.1, 0.05);
-    this.head.add(mesh(parts.eyeGeo, parts.eye, 0.11, 0.03, 0.3), mesh(parts.eyeGeo, parts.eye, -0.11, 0.03, 0.3));
-    this.legs = [mesh(parts.limb, parts.skin, 0.18, 0.95, 0), mesh(parts.limb, parts.skin, -0.18, 0.95, 0)];
-    this.legs.forEach((l) => (l.scale.y = 0.95));
-    this.arms = [mesh(parts.limb, parts.skin, 0.45, 1.85, 0), mesh(parts.limb, parts.skin, -0.45, 1.85, 0)];
-    this.arms.forEach((a) => (a.scale.y = 1.15));
-    g.add(this.torso, this.head, ...this.legs, ...this.arms);
+    // la boule qui roule (rayon 1, mise à la bonne taille au moment où elle apparaît)
+    this.ball = new THREE.Mesh(parts.ball, parts.skin);
+    this.ball.castShadow = true;
+    for (let i = 0; i < 3; i++) {
+      const v = new THREE.Mesh(parts.veinGeo, parts.vein);
+      v.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+      this.ball.add(v);
+    }
+    for (let i = 0; i < 10; i++) {
+      const b = new THREE.Mesh(parts.bump, parts.skin);
+      b.position.randomDirection().multiplyScalar(0.95);
+      b.scale.setScalar(0.6 + Math.random() * 0.8);
+      this.ball.add(b);
+    }
+    // le "visage" ne roule pas : il regarde toujours vers où la boule va
+    this.face = new THREE.Group();
+    this.eyes = [];
+    const count = 2 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < count; i++) {
+      const r = i === 0 ? 0.32 : 0.1 + Math.random() * 0.2; // un gros œil et des plus petits
+      const eye = new THREE.Group();
+      const white = new THREE.Mesh(parts.eyeGeo, parts.eyeWhite);
+      white.scale.setScalar(r);
+      const pupil = new THREE.Mesh(parts.pupilGeo, parts.pupil);
+      pupil.scale.setScalar(r * 0.5);
+      pupil.position.z = r * 0.62;
+      const core = new THREE.Mesh(parts.pupilGeo, parts.dark);
+      core.scale.setScalar(r * 0.25);
+      core.position.z = r * 0.95;
+      eye.add(white, pupil, core);
+      // posé sur le devant de la boule, un peu au hasard
+      const ax = i === 0 ? 0 : (Math.random() - 0.5) * 1.4;
+      const ay = i === 0 ? 0.15 : (Math.random() - 0.3) * 1.0;
+      eye.position.set(Math.sin(ax) * Math.cos(ay), Math.sin(ay), Math.cos(ax) * Math.cos(ay)).multiplyScalar(0.92);
+      eye.lookAt(eye.position.clone().multiplyScalar(2));
+      eye.userData.blink = Math.random() * 5;
+      this.face.add(eye);
+      this.eyes.push(eye);
+    }
+    g.add(this.ball, this.face);
     this.group = g;
     this.alive = false;
     this.vel = new THREE.Vector3();
+    this.R = 0.8;
+    this.heading = 0;
+  }
+  setSize(R) {
+    this.R = R;
+    this.ball.scale.setScalar(R);
+    this.ball.position.y = R;
+    this.face.scale.setScalar(R);
+    this.face.position.y = R;
   }
 }
 
@@ -589,12 +629,13 @@ export class Combat {
         if (!e.alive || e.dying || sp.hit.has(e)) continue;
         const p = e.group.position;
         let best = null;
-        for (const [y, r, head] of [
-          [2.1, 0.34, true],
-          [1.35, 0.6, false],
-          [0.6, 0.45, false],
+        // le gros œil (sur le devant) compte comme un tir à la tête
+        const R = e.R;
+        for (const [ox, y, oz, r, head] of [
+          [Math.sin(e.heading) * R * 0.85, R * 1.15, Math.cos(e.heading) * R * 0.85, R * 0.38, true],
+          [0, R, 0, R, false],
         ]) {
-          const hit = ray.intersectSphere(new THREE.Sphere(_v2.set(p.x, p.y + y, p.z), r), _v);
+          const hit = ray.intersectSphere(new THREE.Sphere(_v2.set(p.x + ox, p.y + y, p.z + oz), r), _v);
           if (hit) {
             const d = hit.distanceTo(from);
             if (d < dist && (!best || d < best.d)) best = { e, d, head, at: hit.clone() };
@@ -660,7 +701,7 @@ export class Combat {
   }
 
   explode(e) {
-    const p = e.group.position.clone().setY(e.group.position.y + 1.3);
+    const p = e.group.position.clone().setY(e.group.position.y + e.R);
     this.splash.emit(p, 260, PURPLE, 9, 1.4, { up: 3, drag: 1.2 });
     this.splash.emit(p, 90, 0xff6bff, 4, 0.9, { up: 5 });
     this.sparks.emit(p, 70, 0xffffff, 11, 0.6);
@@ -695,28 +736,29 @@ export class Combat {
     const p = gate.out.clone().addScaledVector(gate.dir, 18 + Math.random() * 14).addScaledVector(side, (Math.random() - 0.5) * 30);
     e.group.position.set(p.x, getGroundHeight(p.x, p.z), p.z);
     e.group.rotation.set(0, 0, 0);
-    e.size = 0.9 + Math.random() * 0.25;
-    e.group.scale.setScalar(e.size);
+    // taille au hasard : petites boules rapides, grosses boules lentes mais solides
+    const k = Math.random();
+    e.setSize(k < 0.45 ? 0.45 + Math.random() * 0.25 : k < 0.85 ? 0.75 + Math.random() * 0.25 : 1.1 + Math.random() * 0.3);
+    e.size = 1;
     e.group.visible = true;
     e.alive = true;
     e.dying = 0;
-    e.hp = ENEMY.hp;
+    e.hp = Math.max(2, Math.round(ENEMY.hp * (e.R / 0.8) ** 1.5));
     e.vel.set(0, 0, 0);
     e.vy = 0;
     e.waypoints = [gate.out.clone()];
     e.stuck = 0;
     e.frustration = 0;
     e.phase = Math.random() * 10;
-    e.speed = ENEMY.speed * (0.85 + Math.random() * 0.35);
+    e.speed = ENEMY.speed * (1.45 - e.R * 0.55) * (0.9 + Math.random() * 0.2);
   }
 
   // l'ennemi touche-t-il un obstacle à cette position ?
-  blocked(p, feetY, inside) {
+  blocked(p, feetY, inside, r = 0.4) {
     if (!inside) return null;
-    const r = 0.4;
     for (const c of this.colliders) {
       if (c.isEmpty()) continue;
-      if (c.max.y <= feetY + 0.4 || c.min.y > feetY + 2) continue;
+      if (c.max.y <= feetY + 0.4 || c.min.y > feetY + r * 2.2) continue;
       if (p.x + r > c.min.x && p.x - r < c.max.x && p.z + r > c.min.z && p.z - r < c.max.z) return c;
     }
     return null;
@@ -731,7 +773,7 @@ export class Combat {
       g.rotation.x += e.spin.x * dt;
       g.rotation.y += e.spin.y * dt;
       g.rotation.z += e.spin.z * dt;
-      if (Math.random() < 0.6) this.splash.emit(_v.copy(g.position).setY(g.position.y + 1.2), 3, PURPLE, 1, 0.5);
+      if (Math.random() < 0.6) this.splash.emit(_v.copy(g.position).setY(g.position.y + e.R), 3, PURPLE, 1, 0.5);
       e.dying -= dt;
       if (e.dying <= 0) this.explode(e);
       return;
@@ -751,14 +793,14 @@ export class Combat {
     // on essaie tout droit, sinon on glisse le long de l'obstacle
     const tryMove = (mx, mz) => {
       _v.set(p.x + mx, 0, p.z + mz);
-      if (!this.blocked(_v, feet, inside || Math.max(Math.abs(_v.x), Math.abs(_v.z)) < SITE_HALF + 1.5)) {
+      if (!this.blocked(_v, feet, inside || Math.max(Math.abs(_v.x), Math.abs(_v.z)) < SITE_HALF + 1.5, e.R * 0.8)) {
         p.x = _v.x;
         p.z = _v.z;
         return true;
       }
       return false;
     };
-    if (dT > 1.1) {
+    if (dT > e.R + 0.5) {
       const x0 = p.x;
       const z0 = p.z;
       tryMove((dx / d) * step, (dz / d) * step) || tryMove((dx / d) * step, 0) || tryMove(0, (dz / d) * step);
@@ -776,13 +818,13 @@ export class Combat {
       if (c.isEmpty()) continue;
       if (p.x > c.min.x && p.x < c.max.x && p.z > c.min.z && p.z < c.max.z && c.max.y <= feet + 0.3 && c.max.y > floor) floor = c.max.y;
     }
-    if (!moved && dT > 1.1) {
+    if (!moved && dT > e.R + 0.5) {
       e.stuck += dt;
       e.frustration = (e.frustration || 0) + dt;
       if (e.stuck > 1.2) {
         // au bout de 6 s bloqué (joueur enfermé derrière un mur), il finit par grimper même 2 blocs
         const climb = e.frustration > 6 ? 2.6 : ENEMY.climb;
-        const c = this.blocked(_v.set(p.x + (dx / d) * 0.6, 0, p.z + (dz / d) * 0.6), feet, true);
+        const c = this.blocked(_v.set(p.x + (dx / d) * 0.6, 0, p.z + (dz / d) * 0.6), feet, true, e.R * 0.8);
         if (c && c.max.y - feet <= climb) {
           p.y = c.max.y + 0.05;
           p.x += (dx / d) * 0.6;
@@ -802,24 +844,39 @@ export class Combat {
       e.vy = 0;
     }
 
-    // orientation et marche (jambes et bras qui balancent)
-    g.rotation.y = Math.atan2(dx, dz);
+    // la boule roule : elle tourne sur elle-même selon la distance parcourue
+    const mx = p.x - (e.lastX ?? p.x);
+    const mz = p.z - (e.lastZ ?? p.z);
+    e.lastX = p.x;
+    e.lastZ = p.z;
+    const dist = Math.hypot(mx, mz);
+    if (dist > 1e-4) {
+      _v.set(mz, 0, -mx).normalize();
+      _q.setFromAxisAngle(_v, dist / e.R);
+      e.ball.quaternion.premultiply(_q);
+    }
+    // les yeux regardent où elle va (en douceur) et clignent de temps en temps
+    const want = Math.atan2(dx, dz);
+    let dh = want - e.heading;
+    dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    e.heading += dh * Math.min(1, dt * 6);
+    e.face.rotation.y = e.heading;
     e.phase += dt * e.speed * 3;
-    const s = Math.sin(e.phase);
-    e.legs[0].rotation.x = s * 0.7;
-    e.legs[1].rotation.x = -s * 0.7;
-    e.arms[0].rotation.x = -s * 0.5 - (dT < 2.5 ? 1.2 : 0);
-    e.arms[1].rotation.x = s * 0.5 - (dT < 2.5 ? 1.2 : 0);
-    e.torso.position.y = 1.35 + Math.abs(s) * 0.06;
-    e.head.rotation.y = Math.sin(e.phase * 0.37) * 0.4;
-    // flash blanc quand il est touché
+    e.face.position.y = e.R * (1 + Math.abs(Math.sin(e.phase)) * 0.06); // petit rebond
+    for (const eye of e.eyes) {
+      eye.userData.blink -= dt;
+      const closing = eye.userData.blink < 0.12;
+      eye.scale.y = closing ? 0.15 : 1;
+      if (eye.userData.blink < 0) eye.userData.blink = 2 + Math.random() * 5;
+    }
+    // flash quand elle est touchée
     if (e.flash > 0) {
       e.flash -= dt;
-      g.scale.setScalar(e.size * 1.06);
-    } else g.scale.setScalar(e.size);
+      g.scale.setScalar(1.08);
+    } else g.scale.setScalar(1);
 
     // attaque au contact
-    if (dT < 1.3 && Math.abs(target.y - p.y) < 1.5 && !this.isDriving()) this.hurtPlayer(ENEMY.damage * dt);
+    if (dT < e.R + 0.7 && Math.abs(target.y - p.y) < 1.5 + e.R && !this.isDriving()) this.hurtPlayer(ENEMY.damage * (0.6 + e.R * 0.5) * dt);
   }
 
   hurtPlayer(amount) {

@@ -58,14 +58,14 @@ C:\JEUX\Jeux   ← ce dépôt
 
 ## Le chantier dans la forêt
 
-- Pas de clôture : c'est au joueur de construire ses murs avec l'outil de construction (touche 2) ou la grue.
+- Pas de clôture : c'est au joueur de construire ses murs avec les blocs de la fabrique, posés avec la grue.
 - Phase de préparation **de jour**, vague **de nuit**. La vague ne commence que quand on appuie sur le bouton rouge au centre (E).
 - Le moteur d'un engin se coupe quand on en descend. L : phares.
-- Bulldozer : il pousse les blocs devant lui (ils se recalent sur la grille quand on s'arrête).
+- Bulldozer : lame baissée, il pousse les morceaux de rocher cassés par le brise-roche. Poussés jusqu'au cercle orange de la fabrique, ils deviennent des blocs.
 - Grue : Espace pour accrocher / lâcher un bloc. Elle gagne un étage par vague repoussée.
 - Porte-conteneurs (bleu) : R/F flèche, T/G télescope, Espace prendre/poser un conteneur.
 - Brise-roche : Espace (maintenu) sur les rochers violets → pierres. Camion : les ramasse, Espace pour vider dans le cercle orange (3 pierres = 1 bloc).
-- Les ennemis escaladent un bloc seul mais contournent un mur de 2 de haut (ou un pilier).
+- Les ennemis escaladent un bloc seul mais contournent un mur de 2 de haut.
 - Les blocs sont gros (4,8 m × 2,4 m × 2,4 m). Avec la grue, il faut les descendre presque jusqu’en bas avant de les lâcher : lâchés de trop haut, ils se cassent.
-- Les lampes de chantier se déplacent avec l’outil de construction : clic droit dessus pour la ranger, molette jusqu’à « Lampe » puis clic gauche pour la reposer (elle éclaire dans le sens où tu regardes).
+- Les lampes de chantier se déplacent avec l’outil de construction : clic droit dessus pour la ranger, puis clic gauche pour la reposer (elle éclaire dans le sens où tu regardes).
 - Dans les bois : cristaux violets, minerai orange et souches qui brillent (ressources pour plus tard).
