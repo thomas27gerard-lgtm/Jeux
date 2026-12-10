@@ -1,0 +1,16 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+canvas { display: block; }
+#overlay {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.55); color: #fff; cursor: pointer; z-index: 10;
+}
+#overlay.hidden { display: none; }
+.panel { background: rgba(20, 20, 20, 0.85); padding: 24px 36px; border-radius: 12px; border: 2px solid #f5b400; }
+.panel h1 { margin: 0 0 8px; color: #f5b400; }
+.panel .start { font-size: 1.3em; font-weight: bold; }
+.panel ul { padding-left: 18px; line-height: 1.7; }
+#crosshair {
+  position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+  background: #fff; border-radius: 50%; box-shadow: 0 0 2px #000; z-index: 5; pointer-events: none;
+}
+#hud { position: fixed; left: 10px; bottom: 10px; color: #fff; font-size: 13px; text-shadow: 0 0 3px #000; z-index: 5; }
