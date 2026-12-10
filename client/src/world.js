@@ -362,9 +362,17 @@ export function createWorld(scene, renderer, assets) {
   place('table_001', 17, -4, { rotY: 0.3 });
 
   // Conteneurs de stockage
-  place('container_002', -24, 6, { rotY: Math.PI / 2 + 0.3 });
-  place('container_005', -22.5, 0, { rotY: Math.PI / 2 + 0.15 });
-  place('container_003', -23.5, 3, { rotY: Math.PI / 2 + 0.22, y: 2.7 });
+  // (le porte-conteneurs bleu peut les prendre et les déposer)
+  const containers = [];
+  for (const [name, x, z, y] of [
+    ['container_002', -26, 10, 0],
+    ['container_005', -26, 2, 0],
+    ['container_003', -26, 2, 2.7],
+    ['container_007', -26, -6, 0],
+  ]) {
+    const c = place(name, x, z, { y });
+    if (c) containers.push(c);
+  }
 
   // Tas de sable
   place('sand_002', -14, -16, { rotY: 0.4, scale: 0.8, shrink: 1.5 });
@@ -474,5 +482,5 @@ export function createWorld(scene, renderer, assets) {
   }
   update(new THREE.Vector3(), 0);
 
-  return { colliders, liftables, update, generator, buildZone: zone };
+  return { colliders, liftables, containers, update, generator, buildZone: zone };
 }

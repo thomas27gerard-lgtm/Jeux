@@ -22,6 +22,7 @@ const FILES = [
   [`${HEAVY}/bulldozer_001.glb`, 'models/bulldozer.glb'],
   [`${HEAVY}/crane_001.glb`, 'models/crane.glb'],
   [`${HEAVY}/road_roller_001.glb`, 'models/road_roller.glb'],
+  [`${HEAVY}/reach_stacker_001.glb`, 'models/reach_stacker.glb'],
   [`${SFX}/Mechanisms&Machinery/Generator_Idle_Loop_v1.wav`, 'sounds/engine_idle.wav'],
   [`${SFX}/Mechanisms&Machinery/Generator_Idle_Loop_v2.wav`, 'sounds/engine_idle_2.wav'],
   [`${SFX}/Mechanisms&Machinery/Generator_Start_v1.wav`, 'sounds/engine_start.wav'],

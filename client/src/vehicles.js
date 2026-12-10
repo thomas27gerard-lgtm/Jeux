@@ -41,6 +41,13 @@ class Joint {
     this.bone.quaternion.copy(this.quat0).multiply(_q.setFromAxisAngle(_v, angle));
   }
   // Déplacement (en unités du modèle) le long d'un axe du modèle
+  // Deux rotations à la suite (ex. roue qui braque ET qui tourne)
+  rotate2(axis1, angle1, axis2, angle2) {
+    _v.copy(axis1).applyQuaternion(this.invBone);
+    this.bone.quaternion.copy(this.quat0).multiply(_q.setFromAxisAngle(_v, angle1));
+    _v.copy(axis2).applyQuaternion(this.invBone);
+    this.bone.quaternion.multiply(_q.setFromAxisAngle(_v, angle2));
+  }
   // Déplacement libre (vecteur en unités et axes du modèle)
   offset(vec) {
     _v.copy(vec).applyQuaternion(this.invParent);
@@ -797,6 +804,153 @@ export class TowerCrane extends Vehicle {
           a.setVolume(Math.min(1, Math.abs(o.userData.vy) / 8 + 0.3));
           a.play();
         }
+      }
+    }
+  }
+}
+
+// ======================================================================== Porte-conteneurs (le bleu)
+export class ReachStacker extends Drivable {
+  constructor(opts) {
+    super({ ...opts, label: 'le porte-conteneurs', drive: { maxSpeed: 5, maxReverse: 3, accel: 2.2, turnRate: 0.55 } });
+    this.containers = opts.containers || [];
+    this.colliders = opts.colliders;
+    this.boom = new Joint(this.model, 'Knee_1'); // la flèche (pivote à l'arrière)
+    this.tele = new Joint(this.model, 'Knee_2'); // partie télescopique
+    this.hanger = new Joint(this.model, 'Knee_3'); // le palonnier reste à plat
+    this.spreader = this.model.getObjectByName('Knee_4');
+    this.wheelsFront = ['Wheel_frontL', 'Wheel_frontR'].map((n) => new Joint(this.model, n));
+    this.wheelsRear = ['WheelL', 'WheelR'].map((n) => new Joint(this.model, n));
+    this.boomAngle = 0;
+    this.boomVel = 0;
+    this.teleLen = 0;
+    this.teleVel = 0;
+    this.wheelAngle = 0;
+    this.load = null;
+    this.falling = [];
+    this.camera = { distance: 13, height: 0.45, pitch: 0.35 };
+
+    // Point sous le palonnier (là où le conteneur s'accroche), dans le repère de l'os
+    this.model.updateMatrixWorld(true);
+    this.spreaderLocal = this.spreader.worldToLocal(this.model.localToWorld(new THREE.Vector3(0, 1.06, 5.1)));
+
+    this.engine = this.sfx.loop('engine_idle', { volume: 1, ref: 8, at: new THREE.Vector3(0, 2, -3), rate: 0.85 });
+    this.hydraulic = this.sfx.loop('hydraulic_loop', { volume: 0.9, ref: 7, at: new THREE.Vector3(0, 3, 1) });
+    this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
+
+    this.addHeadlight(new THREE.Vector3(0.55, 3.0, 0.45), new THREE.Vector3(0.9, 0, 14), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-0.55, 3.0, 0.45), new THREE.Vector3(-0.9, 0, 14), { withLight: false });
+    this.addTaillights([new THREE.Vector3(1.2, 1.4, -3.52), new THREE.Vector3(-1.2, 1.4, -3.52)]);
+    this.addBeacon(new THREE.Vector3(0, 3.33, -0.3));
+    this.smoke = new Smoke(this.root, new THREE.Vector3(1.1, 3.4, -2.6), this.scene);
+  }
+
+  spreaderPoint(out) {
+    return this.spreader.localToWorld(out.copy(this.spreaderLocal));
+  }
+
+  toggleGrab() {
+    if (this.load) {
+      this.load.userData.vy = 0;
+      this.falling.push(this.load);
+      this.load = null;
+      this.sfx.shot('chain', { volume: 0.9, ref: 8 });
+      return 'Conteneur posé';
+    }
+    const p = this.spreaderPoint(_v);
+    let best = null;
+    let bestD = 2.2;
+    for (const c of this.containers) {
+      if (this.falling.includes(c)) continue;
+      const top = c.userData.collider.max.y;
+      const dh = Math.hypot(c.position.x - p.x, c.position.z - p.z);
+      if (Math.abs(p.y - top) < 1.2 && dh < bestD) {
+        bestD = dh;
+        best = c;
+      }
+    }
+    if (!best) return 'Place le palonnier juste au-dessus d’un conteneur (R/F pour monter/descendre)';
+    this.load = best;
+    best.userData.hang = best.userData.collider.max.y - best.position.y;
+    best.userData.collider.makeEmpty();
+    this.sfx.shot('chain', { volume: 1, ref: 8 });
+    return 'Conteneur accroché !';
+  }
+
+  update(dt, keys, colliders) {
+    this.readDriveInput(keys);
+    this.physics(dt, colliders);
+    const k = this.occupied ? keys : new Set();
+    const ease = (vel, target, rate) => vel + (target - vel) * Math.min(1, dt * rate);
+
+    // Flèche : R = monter, F = descendre. Télescope : T = sortir, G = rentrer
+    this.boomVel = ease(this.boomVel, ((k.has('KeyR') ? 1 : 0) - (k.has('KeyF') ? 1 : 0)) * 0.3, 5);
+    const bNext = this.boomAngle + this.boomVel * dt;
+    this.boomAngle = THREE.MathUtils.clamp(bNext, -0.12, 0.7);
+    if (bNext !== this.boomAngle) this.boomVel = 0;
+    this.teleVel = ease(this.teleVel, ((k.has('KeyT') ? 1 : 0) - (k.has('KeyG') ? 1 : 0)) * 1.2, 5);
+    const tNext = this.teleLen + this.teleVel * dt;
+    this.teleLen = THREE.MathUtils.clamp(tNext, 0, 2.5);
+    if (tNext !== this.teleLen) this.teleVel = 0;
+
+    this.boom.rotate(AXIS_X, -this.boomAngle);
+    this.tele.translate(AXIS_Z, this.teleLen);
+    this.hanger.rotate(AXIS_X, this.boomAngle); // compense : le palonnier reste horizontal
+
+    // Roues : elles tournent avec la vitesse ; celles de derrière braquent (comme un vrai)
+    this.wheelAngle += (this.speed / 0.78) * dt;
+    for (const w of this.wheelsFront) w.rotate(AXIS_X, this.wheelAngle);
+    for (const w of this.wheelsRear) w.rotate2(AXIS_Y, -this.steer * 0.4, AXIS_X, this.wheelAngle);
+
+    const moving = Math.abs(this.boomVel) > 0.02 || Math.abs(this.teleVel) > 0.05;
+    this.animateCommon(dt, Math.abs(this.throttle) * 0.7 + (moving ? 0.3 : 0));
+
+    // Le conteneur accroché suit le palonnier
+    if (this.load) {
+      this.root.updateMatrixWorld(true);
+      const p = this.spreaderPoint(_v);
+      this.load.position.set(p.x, p.y - this.load.userData.hang, p.z);
+      this.load.rotation.set(0, this.heading + Math.PI / 2, 0);
+    }
+    this.updateFalling(dt);
+
+    if (this.engineOn) {
+      this.engineAudio(this.engine);
+      this.hydraulic.set(moving ? 1 : 0, 1);
+      this.beep.set(this.speed < -0.2 ? 1 : 0);
+    }
+    this.updateCollider();
+  }
+
+  updateFalling(dt) {
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const o = this.falling[i];
+      const box = o.userData.collider;
+      let floor = getGroundHeight(o.position.x, o.position.z);
+      let under = null;
+      for (const c of this.colliders) {
+        if (c === box || c.isEmpty()) continue;
+        if (o.position.x < c.min.x || o.position.x > c.max.x || o.position.z < c.min.z || o.position.z > c.max.z) continue;
+        if (c.max.y <= o.position.y + 0.15 && c.max.y > floor) {
+          floor = c.max.y;
+          under = c;
+        }
+      }
+      o.userData.vy -= 20 * dt;
+      o.position.y += o.userData.vy * dt;
+      if (o.position.y <= floor) {
+        o.position.y = floor;
+        // posé sur un autre conteneur : il s'aligne parfaitement dessus
+        const below = this.containers.find((c) => c.userData.collider === under);
+        if (below && Math.hypot(below.position.x - o.position.x, below.position.z - o.position.z) < 1.8) {
+          o.position.x = below.position.x;
+          o.position.z = below.position.z;
+          o.rotation.y = below.rotation.y;
+        }
+        o.updateMatrixWorld(true);
+        box.setFromObject(o);
+        this.falling.splice(i, 1);
+        this.sfx.shot('beam_drop', { volume: Math.min(1, Math.abs(o.userData.vy) / 6 + 0.4), ref: 10 });
       }
     }
   }

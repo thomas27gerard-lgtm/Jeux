@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createWorld, getGroundHeight } from './world.js';
 import { Player } from './player.js';
 import { loadAssets } from './assets.js';
-import { Bulldozer, RoadRoller, TowerCrane } from './vehicles.js';
+import { Bulldozer, RoadRoller, TowerCrane, ReachStacker } from './vehicles.js';
 import { BlockSystem } from './blocks.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -92,7 +92,7 @@ async function start() {
 
   // --- Engins ---
   const common = { listener, sounds: assets.sounds, scene };
-  const bulldozer = new Bulldozer({ ...common, gltf: assets.models.bulldozer, position: new THREE.Vector3(-9, 0, 6), heading: 2.4 });
+  const bulldozer = new Bulldozer({ ...common, gltf: assets.models.bulldozer, position: new THREE.Vector3(-4, 0, 14), heading: 2.6 });
   const roller = new RoadRoller({ ...common, gltf: assets.models.roller, position: new THREE.Vector3(9, 0, 10), heading: -2.6 });
   const crane = new TowerCrane({
     ...common,
@@ -104,7 +104,15 @@ async function start() {
     blocks,
     colliders,
   });
-  const vehicles = [bulldozer, roller, crane];
+  const stacker = new ReachStacker({
+    ...common,
+    gltf: assets.models.stacker,
+    position: new THREE.Vector3(-13, 0, 5.5),
+    heading: -Math.PI / 2,
+    containers: world.containers,
+    colliders,
+  });
+  const vehicles = [bulldozer, roller, crane, stacker];
   for (const v of vehicles) {
     scene.add(v.root);
     v.update(0, new Set(), colliders);
@@ -192,6 +200,7 @@ async function start() {
       }
     }
     if (e.code === 'Space' && driving === crane) toast(crane.toggleGrab());
+    if (e.code === 'Space' && driving === stacker) toast(stacker.toggleGrab());
     if (e.code === 'KeyT' && driving === crane) toast(crane.raise()); // (test) plus tard : à chaque vague gagnée
     if (e.code === 'KeyX' && driving) {
       if (driving.engineOn) driving.stopEngine();
@@ -271,6 +280,7 @@ async function start() {
 const HELP = {
   Bulldozer: `<b>Bulldozer</b><br>Z / S : avancer / reculer<br>Q / D : tourner (même sur place)<br>R / F : monter / baisser la lame<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
   RoadRoller: `<b>Rouleau compresseur</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
+  ReachStacker: `<b>Porte-conteneurs</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : monter / baisser la flèche<br>T / G : allonger / rentrer la flèche<br>Espace : prendre / poser un conteneur<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
   TowerCrane: `<b>Grue</b><br>Q / D : tourner la flèche<br>Z / S : avancer / reculer le chariot<br>R / F : monter / descendre le crochet<br>Espace : accrocher / lâcher un bloc ou une palette<br>T : faire monter la grue d'un étage (test)<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
 };
 
