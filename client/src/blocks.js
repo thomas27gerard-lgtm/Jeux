@@ -5,6 +5,11 @@ import { getGroundHeight } from './world.js';
 // Blocs de béton "Lego" : on les empile, ils s'alignent tout seuls sur une grille.
 export const CELL = 1.2; // taille d'une case de la grille (m)
 export const BLOCK = { length: 2 * CELL, width: CELL, height: CELL }; // un bloc = 2 cases × 1 case
+// Les pièces de construction : taille en cases (sx le long, sz en travers, h en hauteur)
+export const PIECES = {
+  bloc: { name: 'Bloc', sx: 2, sz: 1, h: 1 },
+  pilier: { name: 'Pilier', sx: 1, sz: 1, h: 2 },
+};
 
 // Texture de béton (un peu de bruit et de taches)
 function concreteTexture() {
@@ -31,26 +36,31 @@ function concreteTexture() {
   return t;
 }
 
-// Forme d'un bloc : un pavé + 2 "plots" ronds sur le dessus (comme un Lego). L'origine est en bas au centre.
-function blockGeometry() {
-  const { length: L, width: W, height: H } = BLOCK;
+// Forme d'une pièce : un pavé + des "plots" ronds sur le dessus (comme un Lego). L'origine est en bas au centre.
+function pieceGeometry({ sx, sz, h }) {
+  const L = sx * CELL;
+  const W = sz * CELL;
+  const H = h * CELL;
   const body = new THREE.BoxGeometry(L - 0.04, H, W - 0.04);
   body.translate(0, H / 2, 0);
+  // un petit chanfrein visuel : une bande plus sombre en bas (rainure)
   const parts = [body];
-  for (const x of [-L / 4, L / 4]) {
+  for (let i = 0; i < sx; i++) {
     const stud = new THREE.CylinderGeometry(0.3, 0.3, 0.16, 20);
-    stud.translate(x, H + 0.08, 0);
+    stud.translate((i - (sx - 1) / 2) * CELL, H + 0.08, 0);
     parts.push(stud);
   }
   return mergeGeometries(parts);
 }
+const typeOf = (obj) => PIECES[obj.userData.type || 'bloc'];
 
 export class BlockSystem {
   constructor(scene, colliders) {
     this.scene = scene;
     this.colliders = colliders;
     this.blocks = [];
-    this.geometry = blockGeometry();
+    this.geometries = Object.fromEntries(Object.entries(PIECES).map(([k, p]) => [k, pieceGeometry(p)]));
+    this.geometry = this.geometries.bloc;
     this.material = new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.95 });
 
     // Aperçu de l'endroit où le bloc va se poser (fantôme vert fluo)
@@ -70,9 +80,10 @@ export class BlockSystem {
     scene.add(this.grid);
   }
 
-  // Crée un bloc posé sur la grille. level = étage (0 = au sol)
-  spawn(x, z, rotY = 0) {
-    const m = new THREE.Mesh(this.geometry, this.material);
+  // Crée une pièce posée sur la grille, au-dessus de ce qu'il y a déjà (type : "bloc" ou "pilier")
+  spawn(x, z, rotY = 0, type = 'bloc') {
+    const m = new THREE.Mesh(this.geometries[type], this.material);
+    m.userData.type = type;
     m.castShadow = m.receiveShadow = true;
     m.userData.isBlock = true;
     m.rotation.y = rotY;
@@ -91,7 +102,7 @@ export class BlockSystem {
   updateCollider(obj) {
     const [x0, x1, z0, z1] = this.footprint(obj);
     obj.userData.collider.min.set(x0, obj.position.y, z0);
-    obj.userData.collider.max.set(x1, obj.position.y + BLOCK.height, z1);
+    obj.userData.collider.max.set(x1, obj.position.y + typeOf(obj).h * CELL, z1);
     obj.updateMatrixWorld(true);
   }
 
@@ -100,18 +111,22 @@ export class BlockSystem {
     const quarter = Math.round(obj.rotation.y / (Math.PI / 2));
     obj.rotation.y = quarter * (Math.PI / 2);
     const alongX = quarter % 2 === 0;
-    // le côté long (2 cases) est centré sur une ligne de la grille, le côté court (1 case) au milieu d'une case
+    // un côté de 2 cases est centré sur une ligne de la grille, un côté de 1 case au milieu d'une case
     const onLine = (v) => Math.round(v / CELL) * CELL;
     const inCell = (v) => (Math.floor(v / CELL) + 0.5) * CELL;
-    obj.position.x = alongX ? onLine(obj.position.x) : inCell(obj.position.x);
-    obj.position.z = alongX ? inCell(obj.position.z) : onLine(obj.position.z);
+    const t = typeOf(obj);
+    const nx = alongX ? t.sx : t.sz;
+    const nz = alongX ? t.sz : t.sx;
+    obj.position.x = nx % 2 === 0 ? onLine(obj.position.x) : inCell(obj.position.x);
+    obj.position.z = nz % 2 === 0 ? onLine(obj.position.z) : inCell(obj.position.z);
   }
 
   // Empreinte au sol (x0, x1, z0, z1) d'un bloc à sa position / rotation actuelles
   footprint(obj) {
     const alongX = Math.round(obj.rotation.y / (Math.PI / 2)) % 2 === 0;
-    const hx = (alongX ? BLOCK.length : BLOCK.width) / 2 - 0.02;
-    const hz = (alongX ? BLOCK.width : BLOCK.length) / 2 - 0.02;
+    const t = typeOf(obj);
+    const hx = ((alongX ? t.sx : t.sz) * CELL) / 2 - 0.02;
+    const hz = ((alongX ? t.sz : t.sx) * CELL) / 2 - 0.02;
     return [obj.position.x - hx, obj.position.x + hx, obj.position.z - hz, obj.position.z + hz];
   }
 
@@ -139,6 +154,8 @@ export class BlockSystem {
       return;
     }
     const g = this.ghost;
+    g.geometry = this.geometries[obj.userData.type || 'bloc'];
+    g.userData.type = obj.userData.type;
     g.position.copy(obj.position);
     g.rotation.set(0, obj.rotation.y, 0);
     this.snap(g);
@@ -148,6 +165,30 @@ export class BlockSystem {
 
   // Le top d'un bloc, pour savoir si on est assez près pour l'accrocher
   top(obj) {
-    return obj.position.y + BLOCK.height + 0.16;
+    return obj.position.y + typeOf(obj).h * CELL + 0.16;
+  }
+
+  // Retire une pièce du chantier (démontage)
+  remove(obj) {
+    this.scene.remove(obj);
+    this.blocks.splice(this.blocks.indexOf(obj), 1);
+    const i = this.colliders.indexOf(obj.userData.collider);
+    if (i >= 0) this.colliders.splice(i, 1);
+    // ce qui était posé dessus retombe
+    this.settleAll();
+  }
+
+  // Fait retomber les pièces qui flottent (après un démontage ou une poussée)
+  settleAll() {
+    const sorted = [...this.blocks].sort((a, b) => a.position.y - b.position.y);
+    for (const b of sorted) {
+      if (b.userData.carried) continue;
+      const saveY = b.position.y;
+      b.position.y += 0.1;
+      const y = this.landingHeight(b, b.userData.collider);
+      b.position.y = Math.min(saveY, y);
+      if (y < saveY) b.position.y = y;
+      this.updateCollider(b);
+    }
   }
 }

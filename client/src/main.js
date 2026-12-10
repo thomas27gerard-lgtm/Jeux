@@ -6,6 +6,8 @@ import { Bulldozer, RoadRoller, TowerCrane, ReachStacker, Breaker, DumpTruck } f
 import { Industry } from './industry.js';
 import { BlockSystem } from './blocks.js';
 import { Combat } from './combat.js';
+import { Tracks } from './tracks.js';
+import { BuildTool } from './build.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -14,7 +16,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 // --- Rendu ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // au-delà, beaucoup plus lourd pour peu de différence
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -51,7 +53,7 @@ composer.addPass(
       }`,
   })
 );
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.85, 0.55, 1.0);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.4, 1.4);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -95,6 +97,7 @@ async function start() {
   // --- Engins ---
   const common = { listener, sounds: assets.sounds, scene };
   const bulldozer = new Bulldozer({ ...common, gltf: assets.models.bulldozer, position: new THREE.Vector3(-4, 0, 14), heading: 2.6 });
+  bulldozer.blocks = blocks; // il peut pousser les blocs
   const roller = new RoadRoller({ ...common, gltf: assets.models.roller, position: new THREE.Vector3(9, 0, 10), heading: -2.6 });
   const crane = new TowerCrane({
     ...common,
@@ -121,10 +124,18 @@ async function start() {
   const truck = new DumpTruck({ ...common, gltf: assets.models.truck, position: new THREE.Vector3(9, 0, 26), heading: -Math.PI / 2 });
   truck.onDelivered = (n) => toast(`${n} pierre${n > 1 ? 's' : ''} livrée${n > 1 ? 's' : ''} à la fabrique (3 pierres = 1 bloc)`);
   const vehicles = [bulldozer, roller, crane, stacker, breaker, truck];
+  // traces au sol : largeur des roues / chenilles de chaque engin
+  const tracks = new Tracks(scene);
+  for (const v of [bulldozer, roller, stacker, breaker, truck]) {
+    const [x0, x1, z0, z1] = v.footprint();
+    v.trackMarks = { halfWidth: (x1 - x0) * 0.36, width: v === roller ? 0.9 : 0.5, axles: [z0 * 0.55], treads: v === bulldozer };
+  }
+  roller.trackMarks.halfWidth = 0; // le rouleau fait une seule large bande lisse
+  roller.trackMarks.width = 1.8;
   for (const v of vehicles) {
     scene.add(v.root);
     v.update(0, new Set(), colliders);
-    colliders.push(v.collider);
+    colliders.push(...v.colliders);
   }
 
   // --- Ambiance sonore ---
@@ -153,7 +164,7 @@ async function start() {
   scene.add(player.controls.object);
 
   let driving = null; // l'engin qu'on conduit (ou null si on marche)
-  // --- Combat : clouteuse, vagues d'ennemis ---
+  // --- Combat : lance-pieux, vagues d'ennemis ---
   const bannerEl = document.getElementById('banner');
   const hpEl = document.querySelector('#vitals .fill');
   const ammoEl = document.querySelector('#vitals .ammo');
@@ -166,11 +177,22 @@ async function start() {
     },
     update(c) {
       hpEl.style.width = `${Math.max(0, c.hp)}%`;
-      ammoEl.innerHTML = c.reloading > 0 ? 'recharge…' : `${c.ammo} <small>clous</small>`;
+      ammoEl.innerHTML = !c.equipped ? '' : c.reloading > 0 ? 'recharge…' : `${c.ammo} <small>pieux</small>`;
       hurtEl.style.opacity = c.hurt;
     },
   };
-  const combat = new Combat({ scene, camera, player, colliders, listener, hud, toast, crane, isDriving: () => !!driving });
+  const combat = new Combat({ scene, camera, player, colliders, listener, hud, toast, crane, world, isDriving: () => !!driving });
+
+  // --- Outil de construction (touche 2) ---
+  const build = new BuildTool({ scene, camera, player, blocks, colliders, toast, hud, isBusy: () => !!driving });
+  const toolbarEl = document.getElementById('toolbar');
+  function equip(tool) {
+    build.active = tool === 2;
+    combat.equipped = tool === 1;
+    combat.firing = false;
+    toolbarEl.classList.toggle('build', build.active);
+  }
+  equip(1);
 
   // --- Menu / verrouillage de la souris ---
   startEl.textContent = 'Clique pour jouer';
@@ -222,8 +244,11 @@ async function start() {
     if (e.code === 'KeyE') {
       if (driving) exit();
       else {
-        const v = nearestVehicle();
-        if (v) enter(v);
+        if (combat.nearButton(player.position)) combat.startWave();
+        else {
+          const v = nearestVehicle();
+          if (v) enter(v);
+        }
       }
     }
     if (e.code === 'Space' && driving === crane) toast(crane.toggleGrab());
@@ -232,10 +257,9 @@ async function start() {
       const msg = truck.dump(industry);
       if (msg) toast(msg);
     }
-    if (e.code === 'KeyX' && driving) {
-      if (driving.engineOn) driving.stopEngine();
-      else driving.enter();
-    }
+    if (e.code === 'KeyL' && driving) toast(driving.toggleLights());
+    if (e.code === 'Digit1' || e.code === 'Numpad1') equip(1);
+    if (e.code === 'Digit2' || e.code === 'Numpad2') equip(2);
   });
 
   addEventListener('mousemove', (e) => {
@@ -284,10 +308,13 @@ async function start() {
     const dt = Math.min(clock.getDelta(), 0.05);
     for (const v of vehicles) v.update(dt, player.keys, colliders);
     industry.update(dt, [truck]);
+    tracks.update(dt, vehicles);
 
     if (driving) updateDriveCamera(dt);
     else player.update(dt);
     combat.update(dt);
+    build.update();
+    toolbarEl.querySelector('.pieces').textContent = build.hudText();
     combat.applyShake(dt);
 
     // Message "Appuie sur E"
@@ -295,28 +322,32 @@ async function start() {
       promptEl.textContent = `E : descendre ${driving.label.replace(/^le /, "du ").replace(/^la /, "de la ")}`;
       promptEl.classList.add('show');
     } else {
-      const v = player.locked && nearestVehicle();
-      promptEl.textContent = v ? `E : monter dans ${v.label}` : '';
-      promptEl.classList.toggle('show', !!v);
+      const button = player.locked && combat.nearButton(player.position);
+      const v = !button && player.locked && nearestVehicle();
+      promptEl.textContent = button ? `E : lancer la vague ${combat.wave + 1}` : v ? `E : monter dans ${v.label}` : '';
+      promptEl.classList.toggle('show', !!(v || button));
     }
 
-    world.update(player.position, clock.elapsedTime);
+    world.update(player.position, clock.elapsedTime, dt);
+    // le jour, le ciel est très lumineux : on réduit le halo (bloom) pour éviter l'éblouissement
+    bloom.strength = THREE.MathUtils.lerp(0.45, 0.06, world.daylight);
+    bloom.threshold = THREE.MathUtils.lerp(1.4, 6, world.daylight);
     const p = player.position;
     posEl.textContent = `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
     composer.render();
   });
 
   // Accès pratique depuis la console du navigateur (F12) pour déboguer
-  window.game = { combat, industry, blocks, scene, camera, player, vehicles, renderer, enter, exit, world, composer, bloom };
+  window.game = { build, assets, combat, industry, blocks, scene, camera, player, vehicles, renderer, enter, exit, world, composer, bloom };
 }
 
 const HELP = {
-  Bulldozer: `<b>Bulldozer</b><br>Z / S : avancer / reculer<br>Q / D : tourner (même sur place)<br>R / F : monter / baisser la lame<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
-  RoadRoller: `<b>Rouleau compresseur</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
-  ReachStacker: `<b>Porte-conteneurs</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : monter / baisser la flèche<br>T / G : allonger / rentrer la flèche<br>Espace : prendre / poser un conteneur<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
-  Breaker: `<b>Brise-roche</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : lever / baisser le bras<br>Espace (maintenu) : taper avec le marteau<br>Tape sur les rochers violets pour détacher des pierres<br>X : couper / démarrer le moteur`,
-  DumpTruck: `<b>Camion benne</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>Passe à côté des pierres : elles sautent dans la benne<br>Espace : vider la benne (dans le cercle orange de la fabrique)<br>X : couper / démarrer le moteur`,
-  TowerCrane: `<b>Grue</b><br>Q / D : tourner la flèche<br>Z / S : avancer / reculer le chariot<br>R / F : monter / descendre le crochet<br>Espace : accrocher / lâcher un bloc ou une palette<br>La grue gagne un étage à chaque vague repoussée<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
+  Bulldozer: `<b>Bulldozer</b><br>Z / S : avancer / reculer<br>Q / D : tourner (même sur place)<br>R / F : monter / baisser la lame<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
+  RoadRoller: `<b>Rouleau compresseur</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
+  ReachStacker: `<b>Porte-conteneurs</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : monter / baisser la flèche<br>T / G : allonger / rentrer la flèche<br>Espace : prendre / poser un conteneur<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
+  Breaker: `<b>Brise-roche</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>R / F : lever / baisser le bras<br>Espace (maintenu) : taper avec le marteau<br>Tape sur les rochers violets pour détacher des pierres<br>L : allumer / éteindre les phares`,
+  DumpTruck: `<b>Camion benne</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>Passe à côté des pierres : elles sautent dans la benne<br>Espace : vider la benne (dans le cercle orange de la fabrique)<br>L : allumer / éteindre les phares`,
+  TowerCrane: `<b>Grue</b><br>Q / D : tourner la flèche<br>Z / S : avancer / reculer le chariot<br>R / F : monter / descendre le crochet<br>Espace : accrocher / lâcher un bloc ou une palette<br>La grue gagne un étage à chaque vague repoussée<br>L : allumer / éteindre les phares<br>Souris : tourner la caméra · Molette : zoom`,
 };
 
 start();

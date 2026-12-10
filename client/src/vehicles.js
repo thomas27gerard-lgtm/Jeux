@@ -183,7 +183,11 @@ class Vehicle {
     this.root.position.set(position.x, getGroundHeight(position.x, position.z), position.z);
     this.root.rotation.y = heading;
 
-    this.collider = new THREE.Box3();
+    // plusieurs petites boîtes de collision le long de l'engin (une seule grosse boîte serait
+    // beaucoup trop large quand l'engin est en biais)
+    this.colliders = [new THREE.Box3(), new THREE.Box3(), new THREE.Box3()];
+    this.headlights = [];
+    this.lightsOn = true;
     this.occupied = false;
     this.engineOn = false;
     this.sfx = new VehicleSounds(listener, this.root, sounds);
@@ -228,7 +232,13 @@ class Vehicle {
   exit() {
     this.occupied = false;
     this.sfx.shot('door', { volume: 0.6 });
-    // le moteur reste allumé au ralenti : marche autour pour entendre le son "dans l'espace"
+    this.stopEngine(); // on coupe le moteur en descendant
+  }
+
+  toggleLights() {
+    this.lightsOn = !this.lightsOn;
+    this.sfx.shot('door', { volume: 0.2 });
+    return this.lightsOn ? 'Phares allumés' : 'Phares éteints';
   }
 
   stopEngine() {
@@ -241,30 +251,42 @@ class Vehicle {
   // Boîte de collision de l'engin (pour que le joueur ne lui rentre pas dedans)
   updateCollider() {
     const [x0, x1, z0, z1] = this.footprint();
-    this.collider.makeEmpty();
     this.root.updateMatrixWorld();
-    for (const [x, z] of [
-      [x0, z0],
-      [x1, z0],
-      [x0, z1],
-      [x1, z1],
-    ]) {
-      this.collider.expandByPoint(this.root.localToWorld(_v.set(x, 0, z)));
-    }
-    this.collider.min.y = this.root.position.y - 0.5;
-    this.collider.max.y = this.root.position.y + this.height;
+    const n = this.colliders.length;
+    this.colliders.forEach((box, i) => {
+      box.makeEmpty();
+      const za = THREE.MathUtils.lerp(z0, z1, i / n);
+      const zb = THREE.MathUtils.lerp(z0, z1, (i + 1) / n);
+      for (const [x, z] of [
+        [x0, za],
+        [x1, za],
+        [x0, zb],
+        [x1, zb],
+      ]) {
+        box.expandByPoint(this.root.localToWorld(_v.set(x * 0.92, 0, z)));
+      }
+      // en biais, une boîte "carrée" dépasse : on la resserre un peu
+      const a = Math.abs(Math.sin(2 * this.heading));
+      const shrink = a * Math.min(x1 - x0, (z1 - z0) / n) * 0.18;
+      box.expandByVector(_v.set(-shrink, 0, -shrink));
+      box.min.y = this.root.position.y - 0.5;
+      box.max.y = this.root.position.y + this.height;
+    });
   }
 
   // ---- Lumières de l'engin ----
 
   // Phares : vraie lumière + cône visible dans la brume (positions en mètres, repère de l'engin)
-  addHeadlight(pos, target, { shadow = false, intensity = 90, withLight = true } = {}) {
-    return makeSpot(this.root, { pos, target, color: 0xfff1d6, intensity, distance: 40, angle: 0.5, shadow, cone: 0.14, coneLength: 14, withLight });
+  addHeadlight(pos, target, { shadow = false, intensity = 70, withLight = true } = {}) {
+    const spot = makeSpot(this.root, { pos, target, color: 0xfff1d6, intensity, distance: 35, angle: 0.5, shadow, cone: 0.06, coneLength: 12, withLight });
+    this.headlights.push({ ...spot, base: withLight ? intensity : 0 });
+    return spot;
   }
 
   // Petits feux rouges arrière
   addTaillights(points) {
-    const mat = glowMaterial(0xff1a12, 4);
+    const mat = glowMaterial(0xff1a12, 2);
+    this.tailMat = mat;
     const geo = new THREE.BoxGeometry(0.18, 0.1, 0.04);
     for (const p of points) {
       const m = new THREE.Mesh(geo, mat);
@@ -293,12 +315,22 @@ class Vehicle {
   animateCommon(dt, load = 0) {
     this.time += dt;
     const t = this.time;
+    // phares : allumés quand le moteur tourne (L pour les éteindre / rallumer)
+    const lit = this.engineOn && this.lightsOn;
+    if (lit !== this.lit) {
+      this.lit = lit;
+      for (const h of this.headlights) {
+        h.light.intensity = lit ? h.base : 0;
+        h.holder.visible = lit;
+      }
+      if (this.tailMat) this.tailMat.color.setHex(0xff1a12).multiplyScalar(lit ? 2 : 0.25);
+    }
     for (const b of this.beacons) {
       if (this.engineOn) {
         b.spin.rotation.y = t * 7;
         const flash = 0.5 + 0.5 * Math.sin(t * 14);
-        b.mat.color.setHex(0xff7a00).multiplyScalar(1 + flash * 7);
-        b.light.intensity = 10 + flash * 25;
+        b.mat.color.setHex(0xff7a00).multiplyScalar(1 + flash * 4);
+        b.light.intensity = 4 + flash * 10;
       } else {
         b.mat.color.setHex(0xff7a00).multiplyScalar(0.4);
         b.light.intensity = 0;
@@ -356,7 +388,7 @@ class Drivable extends Vehicle {
       }
     }
     for (const c of colliders) {
-      if (c === this.collider || c.isEmpty()) continue;
+      if (c.isEmpty() || this.colliders.includes(c)) continue;
       if (c.max.y < gy + 0.6 || c.min.y > gy + this.height) continue; // trop bas ou trop haut
       for (const [px, pz] of pts) {
         if (px >= c.min.x && px <= c.max.x && pz >= c.min.z && pz <= c.max.z) return true;
@@ -390,6 +422,8 @@ class Drivable extends Vehicle {
     next.x = THREE.MathUtils.clamp(next.x, -WORLD_HALF, WORLD_HALF);
     next.z = THREE.MathUtils.clamp(next.z, -WORLD_HALF, WORLD_HALF);
 
+    // le bulldozer pousse les blocs devant lui
+    if (this.beforeMove) this.beforeMove(next, heading, colliders);
     // (si on est déjà coincé dans un obstacle, on laisse bouger pour pouvoir en sortir)
     if (this.hits(next, heading, colliders) && !this.hits(p, this.heading, colliders)) {
       // on cogne : petit rebond, on ne bouge pas
@@ -451,11 +485,79 @@ export class Bulldozer extends Drivable {
     this.addBeacon(new THREE.Vector3(0, 2.68, -0.2));
     this.smoke = new Smoke(this.root, new THREE.Vector3(0.45, 2.7, 0.3), this.scene);
     this.bladeVel = 0;
+    this.pushedBlocks = new Set();
+  }
+
+  // Pousse les blocs qui sont devant la lame (en marche avant)
+  beforeMove(next, heading, colliders) {
+    if (!this.blocks || this.speed <= 0.1) return;
+    const p = this.root.position;
+    const dx = next.x - p.x;
+    const dz = next.z - p.z;
+    const [x0, x1, , z1] = this.footprint();
+    const s = Math.sin(heading);
+    const c = Math.cos(heading);
+    // points devant la lame (à la position où l'on va)
+    const pts = [];
+    for (let i = 0; i <= 6; i++) {
+      for (const lz of [z1 * 0.95, z1 * 0.95 + 0.25]) {
+        const lx = THREE.MathUtils.lerp(x0, x1, i / 6) * 0.9;
+        pts.push([next.x + lx * c + lz * s, next.z - lx * s + lz * c]);
+      }
+    }
+    const inside = (b, x, z, m = 0) => x > b.min.x - m && x < b.max.x + m && z > b.min.z - m && z < b.max.z + m;
+    const free = this.blocks.blocks.filter((b) => !b.userData.carried);
+    const pushed = new Set(free.filter((b) => pts.some(([x, z]) => inside(b.userData.collider, x, z))));
+    if (!pushed.size) return;
+    // les blocs touchés par les blocs poussés (et ceux posés dessus) partent aussi
+    for (let pass = 0; pass < 4; pass++) {
+      for (const b of free) {
+        if (pushed.has(b)) continue;
+        const bc = b.userData.collider;
+        for (const o of pushed) {
+          const oc = o.userData.collider;
+          const ox = oc.min.x + dx;
+          const oz = oc.min.z + dz;
+          if (bc.min.x < oc.max.x + dx - 0.05 && bc.max.x > ox + 0.05 && bc.min.z < oc.max.z + dz - 0.05 && bc.max.z > oz + 0.05) {
+            pushed.add(b);
+            break;
+          }
+        }
+      }
+    }
+    // si un bloc poussé rentre dans un vrai obstacle (conteneur, engin…), on ne peut pas pousser
+    const blockBoxes = new Set(free.map((b) => b.userData.collider));
+    for (const b of pushed) {
+      const bc = b.userData.collider;
+      for (const o of colliders) {
+        if (o.isEmpty() || blockBoxes.has(o) || this.colliders.includes(o)) continue;
+        if (o.max.y <= bc.min.y + 0.1 || o.min.y >= bc.max.y - 0.1) continue;
+        if (bc.min.x + dx < o.max.x && bc.max.x + dx > o.min.x && bc.min.z + dz < o.max.z && bc.max.z + dz > o.min.z) return;
+      }
+    }
+    for (const b of pushed) {
+      b.position.x += dx;
+      b.position.z += dz;
+      this.blocks.updateCollider(b);
+      b.userData.pushedAt = this.time;
+      this.pushedBlocks.add(b);
+    }
+    this.pushLoad = 1;
   }
 
   update(dt, keys, colliders) {
     this.readDriveInput(keys);
+    this.pushLoad = 0;
     this.physics(dt, colliders);
+    // quand on arrête de pousser, les blocs se recalent sur la grille
+    for (const b of this.pushedBlocks) {
+      if (this.time - b.userData.pushedAt < 0.35) continue;
+      this.pushedBlocks.delete(b);
+      this.blocks.snap(b);
+      this.blocks.updateCollider(b);
+      this.blocks.settleAll();
+      this.sfx.shot('beam_drop', { volume: 0.3 });
+    }
 
     // Lame : R = monter, F = descendre. Elle démarre et s'arrête en douceur (vérin hydraulique).
     const input = this.occupied ? (keys.has('KeyR') ? 1 : 0) - (keys.has('KeyF') ? 1 : 0) : 0;
@@ -607,9 +709,11 @@ export class TowerCrane extends Vehicle {
   // Seul le pied de la grue bloque le passage
   updateCollider() {
     const p = this.root.position;
-    const r = 2.6 * this.scale;
-    this.collider.min.set(p.x - r, p.y - 0.5, p.z - r);
-    this.collider.max.set(p.x + r, p.y + 3.2 * this.scale, p.z + r);
+    const r = 2.3; // le fût de la grue (on peut la longer de près)
+    this.colliders[0].min.set(p.x - r, p.y - 0.5, p.z - r);
+    this.colliders[0].max.set(p.x + r, p.y + 3.2 * this.scale, p.z + r);
+    this.colliders[1].makeEmpty();
+    this.colliders[2].makeEmpty();
   }
 
   footprint() {
@@ -669,6 +773,7 @@ export class TowerCrane extends Vehicle {
     }
     if (!best) return 'Descends le crochet juste au-dessus d’un bloc ou d’une palette';
     this.load = best;
+    best.userData.carried = true;
     const box = best.userData.collider;
     best.userData.hang = best.userData.isBlock ? this.blocks.top(best) - best.position.y : box ? box.max.y - best.position.y : 1;
     if (box) box.makeEmpty(); // pendant qu'il est accroché, l'objet ne bloque plus le passage
@@ -790,6 +895,7 @@ export class TowerCrane extends Vehicle {
         if (o.userData.isBlock) this.blocks.updateCollider(o);
         else if (box) box.setFromObject(o);
         this.falling.splice(i, 1);
+        o.userData.carried = false;
         if (o.userData.isBlock && this.onBlockPlaced) this.onBlockPlaced(o);
         // bruit d'impact là où l'objet tombe
         if (!o.userData.impact) {

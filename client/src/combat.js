@@ -3,21 +3,22 @@ import { getGroundHeight, SITE_HALF } from './world.js';
 import { glowMaterial } from './effects.js';
 
 // ============================================================================
-// Combat : la clouteuse, les ennemis, les vagues et les effets (splash violet !)
+// Combat : le lance-pieux, les ennemis, les vagues et les effets (splash violet !)
 // ============================================================================
 
-// La clouteuse : elle tire de gros clous qui brillent et restent plantés
+// Le lance-pieux : il tire des pieux d'acier brûlants qui traversent les ennemis
 const GUN = {
-  fireRate: 7, // clous par seconde
-  damage: 1,
-  headshot: 3, // dégâts d'un clou dans la tête
-  magazine: 40, // une bande de 40 clous
-  reloadTime: 1.6,
-  range: 120,
+  fireRate: 2.6, // pieux par seconde
+  damage: 3,
+  headshot: 7, // un pieu dans la tête, c'est fini
+  magazine: 12, // 12 pieux dans le chargeur
+  reloadTime: 1.8,
+  speed: 70, // vitesse du pieu (m/s)
+  pierce: 1, // il peut traverser 1 ennemi et en toucher un 2e
 };
 
 const ENEMY = {
-  hp: 4,
+  hp: 6,
   speed: 3.2, // m/s
   damage: 18, // points de vie par seconde au contact
   climb: 1.35, // hauteur qu'ils peuvent escalader quand ils sont bloqués (1 bloc oui, 2 blocs non !)
@@ -44,8 +45,8 @@ function synthBuffer(ctx, duration, fn) {
 }
 function makeSounds(ctx) {
   return {
-    // "pchak" pneumatique : souffle d'air + claquement métallique
-    shot: synthBuffer(ctx, 0.22, (t, n) => (n * Math.exp(-t * 40) * 0.8 + Math.sin(t * 2 * Math.PI * 1900) * Math.exp(-t * 90) * 0.5 + Math.sin(t * 2 * Math.PI * 140) * Math.exp(-t * 30) * 0.6) * 0.9),
+    // "BOUM-tchak" : coup sourd + souffle + claquement métallique
+    shot: synthBuffer(ctx, 0.5, (t, n) => (Math.sin(t * 2 * Math.PI * (75 - t * 60)) * Math.exp(-t * 9) * 1.0 + n * Math.exp(-t * 14) * 0.6 + Math.sin(t * 2 * Math.PI * 1300) * Math.exp(-t * 60) * 0.35) * 0.9),
     thunk: synthBuffer(ctx, 0.12, (t, n) => (Math.sin(t * 2 * Math.PI * 320) * Math.exp(-t * 50) + n * Math.exp(-t * 80) * 0.4) * 0.7),
     death: synthBuffer(ctx, 0.9, (t, n) => (Math.sin(t * 2 * Math.PI * (70 - t * 40)) * Math.exp(-t * 4) * 0.9 + n * Math.exp(-t * 9) * 0.6) * 0.9),
     hit: synthBuffer(ctx, 0.08, (t, n) => n * Math.exp(-t * 60) * 0.5),
@@ -301,7 +302,8 @@ class FlowField {
 }
 
 export class Combat {
-  constructor({ scene, camera, player, colliders, listener, hud, toast, crane, isDriving }) {
+  constructor({ scene, camera, player, colliders, listener, hud, toast, crane, world, isDriving }) {
+    this.world = world;
     this.scene = scene;
     this.camera = camera;
     this.player = player;
@@ -314,6 +316,7 @@ export class Combat {
     this.snd = makeSounds(listener.context);
 
     this.hp = 100;
+    this.equipped = true; // l'arme est en main (touche 1) ; sinon c'est l'outil de construction (touche 2)
     this.ammo = GUN.magazine;
     this.reloading = 0;
     this.cooldown = 0;
@@ -327,6 +330,8 @@ export class Combat {
     this.buildGun();
     this.buildFx();
 
+    this.buildButton();
+    this.world?.setDaylight(true, true); // on commence de jour, en préparation
     this.flow = new FlowField(colliders);
     this.parts = makeEnemyParts();
     this.enemies = [];
@@ -340,7 +345,6 @@ export class Combat {
     // Vagues
     this.wave = 0;
     this.phase = 'prep';
-    this.timer = 120; // 2 minutes de préparation avant la 1re vague
     this.toSpawn = 0;
     this.spawnTimer = 0;
     this.gates = [
@@ -358,70 +362,111 @@ export class Combat {
     });
     addEventListener('keydown', (e) => {
       if (!this.player.locked || e.repeat) return;
-      if (e.code === 'KeyR' && !this.isDriving() && this.ammo < GUN.magazine && !this.reloading) this.startReload();
-      if (e.code === 'Enter' && this.phase === 'prep') this.timer = 0;
+      if (e.code === 'KeyR' && this.equipped && !this.isDriving() && this.ammo < GUN.magazine && !this.reloading) this.startReload();
     });
   }
 
   // ------------------------------------------------------------------ Le fusil (attaché à la caméra)
   buildGun() {
+    // Le "lance-pieux" : un bloc arrière avec bandes jaune et noir, des bobines orange qui chauffent,
+    // quatre rails qui guident un pieu d'acier, une poignée de pistolet. (modèle fait à la main en code)
     const gun = new THREE.Group();
-    const body = new THREE.MeshStandardMaterial({ color: 0xe0a21a, roughness: 0.5, metalness: 0.2 }); // jaune chantier
-    const metal = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.4, metalness: 0.8 });
-    const rubber = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
-    const neon = glowMaterial(0x29ffd8, 1.6);
-    const add = (geo, mat, x, y, z) => {
+    const steel = new THREE.MeshStandardMaterial({ color: 0x6d7177, roughness: 0.35, metalness: 0.85 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.7 });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.9 });
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#e8b800';
+    g.fillRect(0, 0, 64, 64);
+    g.fillStyle = '#151515';
+    for (let x = -64; x < 64; x += 20) {
+      g.beginPath();
+      g.moveTo(x, 64);
+      g.lineTo(x + 10, 64);
+      g.lineTo(x + 74, 0);
+      g.lineTo(x + 64, 0);
+      g.fill();
+    }
+    const hazardTex = new THREE.CanvasTexture(c);
+    hazardTex.colorSpace = THREE.SRGBColorSpace;
+    const hazard = new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.6, metalness: 0.2 });
+    this.coilMat = glowMaterial(0xff6a10, 1.5);
+    const add = (geo, mat, x, y, z, parent = gun) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z);
-      gun.add(m);
+      parent.add(m);
       return m;
     };
-    add(new THREE.BoxGeometry(0.08, 0.16, 0.36), body, 0, 0.02, -0.02); // corps
-    add(new THREE.CylinderGeometry(0.045, 0.045, 0.09, 14).rotateZ(Math.PI / 2), body, 0, 0.08, 0.1); // cylindre à air
-    add(new THREE.BoxGeometry(0.05, 0.2, 0.06).rotateX(-0.35), rubber, 0, -0.12, 0.1); // poignée
-    add(new THREE.BoxGeometry(0.04, 0.05, 0.16), metal, 0, -0.05, -0.26); // nez
-    add(new THREE.BoxGeometry(0.06, 0.03, 0.05), metal, 0, -0.06, -0.36); // palpeur de sécurité
-    // le chargeur incliné avec la bande de clous
-    const mag = add(new THREE.BoxGeometry(0.035, 0.05, 0.34).rotateX(0.5), metal, 0, -0.14, -0.16);
-    mag.rotation.x = 0;
-    add(new THREE.BoxGeometry(0.03, 0.04, 0.3).rotateX(0.5), neon, 0, -0.11, -0.16); // clous qui brillent
-    add(new THREE.BoxGeometry(0.085, 0.012, 0.2), neon, 0, 0.1, -0.05); // bande néon
-    add(new THREE.TorusGeometry(0.03, 0.008, 6, 12), metal, 0, -0.04, 0.18); // raccord d'air
-    gun.position.set(0.24, -0.21, -0.5);
-    gun.rotation.y = 0.06;
-    gun.scale.setScalar(0.6);
+    // bloc arrière
+    add(new THREE.BoxGeometry(0.16, 0.16, 0.2), dark, 0, 0, 0.1);
+    add(new THREE.BoxGeometry(0.165, 0.1, 0.12), hazard, 0, 0, 0.1);
+    add(new THREE.BoxGeometry(0.17, 0.03, 0.22), steel, 0, 0.085, 0.1);
+    // bobines qui chauffent (anneaux orange)
+    for (const z of [-0.01, 0.03, 0.17]) add(new THREE.TorusGeometry(0.085, 0.012, 8, 20), this.coilMat, 0, 0, z);
+    add(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 16).rotateX(Math.PI / 2), this.coilMat, 0, 0, -0.03);
+    // poignées sur le dessus
+    for (const z of [0.05, 0.13]) add(new THREE.TorusGeometry(0.03, 0.009, 6, 12, Math.PI), dark, 0, 0.1, z).rotation.set(0, Math.PI / 2, 0);
+    // plaque avant + rails + cadres
+    add(new THREE.BoxGeometry(0.17, 0.17, 0.025), steel, 0, 0, -0.03);
+    for (const [x, y] of [[0.06, 0.06], [-0.06, 0.06], [0.06, -0.06], [-0.06, -0.06]]) {
+      add(new THREE.CylinderGeometry(0.008, 0.008, 0.36, 8).rotateX(Math.PI / 2), steel, x, y, -0.2);
+    }
+    for (const z of [-0.16, -0.32]) {
+      const frame = new THREE.Group();
+      frame.position.z = z;
+      gun.add(frame);
+      add(new THREE.BoxGeometry(0.15, 0.022, 0.02), dark, 0, 0.07, 0, frame);
+      add(new THREE.BoxGeometry(0.15, 0.022, 0.02), dark, 0, -0.07, 0, frame);
+      add(new THREE.BoxGeometry(0.022, 0.15, 0.02), dark, 0.07, 0, 0, frame);
+      add(new THREE.BoxGeometry(0.022, 0.15, 0.02), dark, -0.07, 0, 0, frame);
+    }
+    // canon vissé au centre
+    add(new THREE.CylinderGeometry(0.022, 0.022, 0.3, 10).rotateX(Math.PI / 2), dark, 0, 0, -0.18);
+    // le pieu prêt à partir (il disparaît au tir et revient au rechargement)
+    this.loadedSpike = add(new THREE.ConeGeometry(0.014, 0.2, 6).rotateX(-Math.PI / 2), steel, 0, 0, -0.42);
+    // poignée et pontet
+    add(new THREE.BoxGeometry(0.045, 0.16, 0.055).rotateX(-0.3), rubber, 0, -0.14, 0.14);
+    add(new THREE.TorusGeometry(0.05, 0.006, 6, 16, Math.PI), dark, 0, -0.1, 0.07).rotation.set(0, Math.PI / 2, Math.PI);
+    gun.position.set(0.2, -0.19, -0.5);
+    gun.rotation.y = 0.2;
+    gun.scale.setScalar(0.55);
     this.camera.add(gun);
     this.gun = gun;
     this.gunBase = gun.position.clone();
 
-    // Flamme du canon + lumière (créée dès le début : ajouter des lumières en jeu ferait ramer)
-    this.flash = add(new THREE.SphereGeometry(0.04, 8, 6), glowMaterial(0x9ffcff, 10), 0, -0.05, -0.42);
+    // Flamme au bout des rails + lumière (créée dès le début : ajouter des lumières en jeu ferait ramer)
+    this.flash = add(new THREE.SphereGeometry(0.04, 8, 6), glowMaterial(0xff9a3a, 3), 0, 0, -0.4);
     this.flash.visible = false;
-    this.flashLight = new THREE.PointLight(0x7ffcff, 0, 8, 2);
-    this.flashLight.position.set(0, -0.05, -0.45);
+    this.flashLight = new THREE.PointLight(0xff8a2a, 0, 9, 2);
+    this.flashLight.position.set(0, 0, -0.42);
     gun.add(this.flashLight);
+    this.heat = 0;
   }
 
   buildFx() {
-    // Balles traçantes (pool)
-    this.tracers = [];
-    const geo = new THREE.BoxGeometry(0.02, 0.02, 1).translate(0, 0, 0.5);
-    for (let i = 0; i < 16; i++) {
-      const m = new THREE.Mesh(geo, glowMaterial(0x6ffcff, 4));
+    // Pieux en vol (pool) : un pieu d'acier et une traînée de feu
+    this.spikes = [];
+    const spikeGeo = new THREE.ConeGeometry(0.035, 0.6, 6).rotateX(Math.PI / 2); // la pointe vers l'avant (+Z)
+    const trailGeo = new THREE.CylinderGeometry(0.02, 0.06, 1, 8).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
+    const spikeMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.3, metalness: 0.9, emissive: 0xff5a10, emissiveIntensity: 0.6 });
+    const trailMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a20).multiplyScalar(3), transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending });
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(spikeGeo, spikeMat);
+      const trail = new THREE.Mesh(trailGeo, trailMat);
+      trail.scale.z = 1.6;
+      m.add(trail);
       m.visible = false;
       this.scene.add(m);
-      this.tracers.push({ m, life: 0 });
+      this.spikes.push({ m, vel: new THREE.Vector3(), life: 0, hit: new Set() });
     }
-    // les clous plantés (dans les murs, les blocs, le sol) : ils restent et brillent un moment
-    const nailGeo = new THREE.CylinderGeometry(0.012, 0.004, 0.16, 5).rotateX(Math.PI / 2).translate(0, 0, -0.06);
-        const headGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.01, 8).rotateX(Math.PI / 2).translate(0, 0, 0.02);
-    this.nails = new THREE.InstancedMesh(nailGeo, glowMaterial(0x6ffcff, 2.5), 150);
-    this.nailHeads = new THREE.InstancedMesh(headGeo, glowMaterial(0x6ffcff, 3), 150);
-    for (const im of [this.nails, this.nailHeads]) {
-      im.count = 0;
-      im.frustumCulled = false;
-      this.scene.add(im);
-    }
+    // les pieux plantés (dans les blocs, les conteneurs, le sol) : ils restent un moment
+    const stuckGeo = new THREE.CylinderGeometry(0.02, 0.006, 0.5, 6).rotateX(Math.PI / 2).translate(0, 0, -0.15);
+    this.nails = new THREE.InstancedMesh(stuckGeo, spikeMat, 80);
+    this.nails.count = 0;
+    this.nails.frustumCulled = false;
+    this.scene.add(this.nails);
     this.nextNail = 0;
     // Ondes de choc et taches violettes au sol (pool)
     this.rings = [];
@@ -433,7 +478,7 @@ export class Combat {
     }
     this.splats = [];
     for (let i = 0; i < 16; i++) {
-      const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(PURPLE).multiplyScalar(2), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(PURPLE).multiplyScalar(1.1), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
       m.visible = false;
       this.scene.add(m);
       this.splats.push({ m, life: 0 });
@@ -481,87 +526,113 @@ export class Combat {
     this.ammo--;
     this.cooldown = 1 / GUN.fireRate;
     this.recoil = 1;
-    this.shake = Math.max(this.shake, 0.08);
-    this.play(this.snd.shot, 0.55);
+    this.heat = 1;
+    this.shake = Math.max(this.shake, 0.14);
+    this.play(this.snd.shot, 0.7);
     this.flash.visible = true;
-    this.flash.rotation.z = Math.random() * 6;
-    this.flashLight.intensity = 30;
+    this.flashLight.intensity = 40;
+    this.loadedSpike.visible = false;
 
-    // direction avec une petite dispersion
+    // le pieu part du bout des rails, vers ce que vise le centre de l'écran
     const origin = this.camera.getWorldPosition(new THREE.Vector3());
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
-    dir.x += (Math.random() - 0.5) * 0.012;
-    dir.y += (Math.random() - 0.5) * 0.012;
-    dir.normalize();
-    const ray = new THREE.Ray(origin, dir);
+    const muzzle = this.flash.getWorldPosition(new THREE.Vector3());
+    const aim = origin.clone().addScaledVector(dir, 30);
+    const sp = this.spikes.find((x) => x.life <= 0) || this.spikes[0];
+    sp.m.position.copy(muzzle);
+    sp.vel.copy(aim).sub(muzzle).normalize().multiplyScalar(GUN.speed);
+    sp.m.lookAt(_v.copy(muzzle).add(sp.vel));
+    sp.life = 2;
+    sp.pierce = GUN.pierce;
+    sp.hit.clear();
+    sp.m.visible = true;
+    // le premier pas se fait depuis l'œil, pour ne pas rater ce qui est collé devant le joueur
+    sp.from = origin;
+    this.sparks.emit(_v.copy(muzzle).addScaledVector(dir, 1.5), 8, 0xffa040, 3, 0.25, { dir });
+  }
 
-    // obstacle le plus proche (blocs, conteneurs, arbres…)
-    let dist = GUN.range;
-    for (const c of this.colliders) {
-      if (c.isEmpty()) continue;
-      if (c.containsPoint(origin)) continue;
-      const p = ray.intersectBox(c, _v);
-      if (p) dist = Math.min(dist, p.distanceTo(origin));
-    }
-    // sol
-    for (let t = 0.5; t < dist; t += 0.5) {
-      _v.copy(origin).addScaledVector(dir, t);
-      if (_v.y < getGroundHeight(_v.x, _v.z)) {
-        dist = t;
-        break;
+  // Les pieux avancent ; on teste ce qu'ils touchent sur le chemin parcouru pendant cette image
+  updateSpikes(dt) {
+    for (const sp of this.spikes) {
+      if (sp.life <= 0) continue;
+      sp.life -= dt;
+      const from = sp.from || sp.m.position.clone();
+      sp.from = null;
+      const step = sp.vel.length() * dt;
+      const dir = sp.vel.clone().normalize();
+      const to = sp.m.position.clone().addScaledVector(sp.vel, dt);
+      const len = from.distanceTo(to);
+      const ray = new THREE.Ray(from, to.clone().sub(from).normalize());
+      // obstacle
+      let dist = len;
+      for (const c of this.colliders) {
+        if (c.isEmpty() || c.containsPoint(from)) continue;
+        const p = ray.intersectBox(c, _v);
+        if (p) dist = Math.min(dist, p.distanceTo(from));
       }
-    }
-    // ennemis : tête (petite sphère) et corps
-    let hitEnemy = null;
-    let headshot = false;
-    for (const e of this.enemies) {
-      if (!e.alive || e.dying) continue;
-      const p = e.group.position;
-      for (const [y, r, head] of [
-        [2.1, 0.32, true],
-        [1.35, 0.55, false],
-        [0.6, 0.4, false],
-      ]) {
-        const center = _v2.set(p.x, p.y + y, p.z);
-        const hit = ray.intersectSphere(new THREE.Sphere(center, r), _v);
-        if (hit) {
-          const d = hit.distanceTo(origin);
-          if (d < dist) {
-            dist = d;
-            hitEnemy = e;
-            headshot = head;
-          }
+      for (let t = 0; t < dist; t += 0.4) {
+        _v.copy(from).addScaledVector(ray.direction, t);
+        if (_v.y < getGroundHeight(_v.x, _v.z)) {
+          dist = t;
+          break;
         }
       }
-    }
-    const end = origin.clone().addScaledVector(dir, dist);
-
-    // traçante : part du canon
-    const muzzle = this.flash.getWorldPosition(new THREE.Vector3());
-    const tr = this.tracers.find((t) => t.life <= 0) || this.tracers[0];
-    tr.m.position.copy(muzzle);
-    tr.m.lookAt(end);
-    tr.m.scale.set(1, 1, muzzle.distanceTo(end));
-    tr.m.visible = true;
-    tr.life = 0.05;
-
-    if (hitEnemy) {
-      this.damageEnemy(hitEnemy, headshot ? GUN.headshot : GUN.damage, dir, end);
-    } else if (dist < GUN.range) {
-      this.sparks.emit(end, 8, 0x9ffcff, 4, 0.35, { up: 2 });
-      this.plantNail(end, dir);
-      this.play(this.snd.thunk, 0.6, end);
+      // ennemis (le pieu peut en traverser plusieurs)
+      const hits = [];
+      for (const e of this.enemies) {
+        if (!e.alive || e.dying || sp.hit.has(e)) continue;
+        const p = e.group.position;
+        let best = null;
+        for (const [y, r, head] of [
+          [2.1, 0.34, true],
+          [1.35, 0.6, false],
+          [0.6, 0.45, false],
+        ]) {
+          const hit = ray.intersectSphere(new THREE.Sphere(_v2.set(p.x, p.y + y, p.z), r), _v);
+          if (hit) {
+            const d = hit.distanceTo(from);
+            if (d < dist && (!best || d < best.d)) best = { e, d, head, at: hit.clone() };
+          }
+        }
+        if (best) hits.push(best);
+      }
+      hits.sort((a, b) => a.d - b.d);
+      for (const h of hits) {
+        if (sp.pierce < 0) break;
+        sp.hit.add(h.e);
+        this.damageEnemy(h.e, h.head ? GUN.headshot : GUN.damage, dir, h.at);
+        sp.pierce--;
+      }
+      if (sp.pierce < 0) {
+        sp.life = 0;
+        sp.m.visible = false;
+        continue;
+      }
+      if (dist < len) {
+        // le pieu se plante
+        const end = from.clone().addScaledVector(ray.direction, dist);
+        this.sparks.emit(end, 16, 0xffa040, 5, 0.45, { up: 2 });
+        this.splash.emit(end, 6, 0xff6a10, 2, 0.6, { up: 1 });
+        this.plantNail(end, dir);
+        this.play(this.snd.thunk, 0.8, end);
+        sp.life = 0;
+        sp.m.visible = false;
+        continue;
+      }
+      sp.m.position.copy(to);
+      sp.vel.y -= 2 * dt; // il retombe à peine
+      sp.m.lookAt(_v.copy(to).add(sp.vel));
+      if (Math.random() < 0.7 && to.distanceTo(this.camera.position) > 3) this.splash.emit(to, 1, 0xff7a20, 0.6, 0.35);
+      if (step === 0) sp.life = 0;
     }
   }
 
   plantNail(at, dir) {
     const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), dir, new THREE.Vector3(0, 1, 0)).setPosition(at);
-    // la pointe s'enfonce, la tête dépasse vers le tireur
-    const i = this.nextNail++ % 150;
+    const i = this.nextNail++ % 80;
     this.nails.setMatrixAt(i, m);
-    this.nailHeads.setMatrixAt(i, m);
-    this.nails.count = this.nailHeads.count = Math.min(150, this.nextNail);
-    this.nails.instanceMatrix.needsUpdate = this.nailHeads.instanceMatrix.needsUpdate = true;
+    this.nails.count = Math.min(80, this.nextNail);
+    this.nails.instanceMatrix.needsUpdate = true;
   }
 
   damageEnemy(e, dmg, dir, at) {
@@ -753,19 +824,73 @@ export class Combat {
     }
   }
 
+  // ------------------------------------------------------------------ Bouton de vague (au centre)
+  buildButton() {
+    const g = new THREE.Group();
+    g.position.set(0, getGroundHeight(0, 3), 3);
+    const metal = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5, metalness: 0.7 });
+    const stripes = document.createElement('canvas');
+    stripes.width = 64;
+    stripes.height = 16;
+    const sg = stripes.getContext('2d');
+    sg.fillStyle = '#f2c200';
+    sg.fillRect(0, 0, 64, 16);
+    sg.fillStyle = '#111';
+    for (let x = -16; x < 64; x += 16) {
+      sg.beginPath();
+      sg.moveTo(x, 16);
+      sg.lineTo(x + 8, 0);
+      sg.lineTo(x + 16, 0);
+      sg.lineTo(x + 8, 16);
+      sg.fill();
+    }
+    const stripeTex = new THREE.CanvasTexture(stripes);
+    stripeTex.wrapS = THREE.RepeatWrapping;
+    stripeTex.repeat.set(4, 1);
+    stripeTex.colorSpace = THREE.SRGBColorSpace;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 0.25, 20), new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.7 }));
+    base.position.y = 0.12;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.9, 12), metal);
+    post.position.y = 0.7;
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 20), metal);
+    head.position.y = 1.18;
+    this.buttonMat = glowMaterial(0xff2a1a, 2);
+    this.buttonCap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), this.buttonMat);
+    this.buttonCap.position.y = 1.22;
+    for (const m of [base, post, head]) m.castShadow = m.receiveShadow = true;
+    g.add(base, post, head, this.buttonCap);
+    this.scene.add(g);
+    this.button = g;
+    this.colliders.push(new THREE.Box3(new THREE.Vector3(-0.5, g.position.y - 1, 2.5), new THREE.Vector3(0.5, g.position.y + 1.3, 3.5)));
+  }
+
+  nearButton(p) {
+    return this.phase === 'prep' && Math.hypot(p.x - this.button.position.x, p.z - this.button.position.z) < 2;
+  }
+
+  startWave() {
+    if (this.phase !== 'prep') return;
+    this.wave++;
+    this.phase = 'wave';
+    this.toSpawn = 6 + (this.wave - 1) * 4;
+    this.spawnTimer = 3; // le temps que la nuit tombe
+    this.buttonPress = 0.25;
+    this.world?.setDaylight(false);
+    this.play(this.snd.death, 0.5);
+    this.toast(`Vague ${this.wave} : la nuit tombe… ils arrivent de la forêt !`);
+  }
+
+  updateButton(dt, t) {
+    const ready = this.phase === 'prep';
+    this.buttonMat.color.setHex(0xff2a1a).multiplyScalar(ready ? 1.2 + Math.sin(t * 4) * 0.8 : 0.15);
+    this.buttonPress = Math.max(0, (this.buttonPress || 0) - dt);
+    this.buttonCap.position.y = 1.22 - (this.buttonPress > 0 ? 0.08 : 0);
+  }
+
   // ------------------------------------------------------------------ Vagues
   updateWaves(dt) {
     const alive = this.enemies.filter((e) => e.alive).length;
-    if (this.phase === 'prep') {
-      this.timer -= dt;
-      if (this.timer <= 0) {
-        this.wave++;
-        this.phase = 'wave';
-        this.toSpawn = 6 + (this.wave - 1) * 4;
-        this.spawnTimer = 0;
-        this.toast(`Vague ${this.wave} : ils arrivent de la forêt !`);
-      }
-    } else if (this.phase === 'wave') {
+    if (this.phase === 'wave') {
       this.spawnTimer -= dt;
       if (this.toSpawn > 0 && this.spawnTimer <= 0) {
         this.spawnEnemy();
@@ -774,15 +899,14 @@ export class Combat {
       }
       if (this.toSpawn === 0 && alive === 0) {
         this.phase = 'prep';
-        this.timer = 75;
+        this.world?.setDaylight(true); // le jour se lève
         const msg = this.crane ? this.crane.raise() : '';
         this.toast(`Vague ${this.wave} repoussée ! ${msg}`);
       }
     }
     // texte en haut de l'écran
     if (this.phase === 'prep') {
-      const t = Math.ceil(this.timer);
-      this.hud.banner(`PRÉPARATION — vague ${this.wave + 1} dans ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`, 'Déplace les blocs pour protéger l’arène · Entrée : lancer la vague tout de suite');
+      this.hud.banner(`PRÉPARATION — vague ${this.wave + 1}`, 'Construis tes murs, puis appuie sur le gros bouton rouge au centre pour lancer la vague');
     } else {
       this.hud.banner(`VAGUE ${this.wave}`, `${alive + this.toSpawn} ennemi${alive + this.toSpawn > 1 ? 's' : ''} restant${alive + this.toSpawn > 1 ? 's' : ''}`);
     }
@@ -791,7 +915,7 @@ export class Combat {
   // ------------------------------------------------------------------ Chaque image
   update(dt) {
     const driving = this.isDriving();
-    this.gun.visible = !driving;
+    this.gun.visible = !driving && this.equipped;
 
     // fusil
     this.cooldown -= dt;
@@ -799,7 +923,7 @@ export class Combat {
       this.reloading -= dt;
       if (this.reloading <= 0) this.ammo = GUN.magazine;
     }
-    if (this.firing && !driving && this.player.locked && this.cooldown <= 0 && this.reloading <= 0) {
+    if (this.firing && this.equipped && !driving && this.player.locked && this.cooldown <= 0 && this.reloading <= 0) {
       if (this.ammo > 0) this.shoot();
       else this.startReload();
     }
@@ -842,16 +966,17 @@ export class Combat {
       }
     }
     this.updateWaves(dt);
+    this.time = (this.time || 0) + dt;
+    this.updateButton(dt, this.time);
 
     // effets
     this.sparks.update(dt);
     this.splash.update(dt);
-    for (const t of this.tracers) {
-      if (t.life > 0) {
-        t.life -= dt;
-        if (t.life <= 0) t.m.visible = false;
-      }
-    }
+    this.updateSpikes(dt);
+    // les bobines chauffent à chaque tir puis refroidissent
+    this.heat = Math.max(0, this.heat - dt * 1.2);
+    this.coilMat.color.setHex(0xff6a10).multiplyScalar(1.2 + this.heat * 5);
+    this.loadedSpike.visible = this.cooldown < 0.1 && this.ammo > 0 && this.reloading <= 0;
     for (const r of this.rings) {
       if (r.life <= 0) continue;
       r.life -= dt;

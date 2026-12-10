@@ -44,3 +44,13 @@ body.driving #crosshair { display: none; }
 #vitals .ammo small { font-size: 14px; opacity: 0.7; }
 body.driving #vitals .ammo { display: none; }
 #hurt { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(200,0,40,0.75) 100%); }
+
+#toolbar { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 5; pointer-events: none; color: #fff; text-align: center; text-shadow: 0 0 3px #000; }
+#toolbar .slot { display: inline-block; margin: 0 4px; padding: 4px 10px; border-radius: 6px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.2); font-size: 13px; opacity: 0.6; }
+#toolbar:not(.build) .slot.gun, #toolbar.build .slot.tool { opacity: 1; border-color: #f5b400; }
+#toolbar .pieces { margin-top: 6px; font-size: 16px; font-weight: 700; }
+#toolbar .tips { font-size: 12px; opacity: 0.75; display: none; }
+#toolbar.build .tips { display: block; }
+body.driving #toolbar { display: none; }
+#vitals .ammo { }
+#toolbar.build ~ #vitals .ammo { display: none; }

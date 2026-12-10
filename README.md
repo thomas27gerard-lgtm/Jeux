@@ -56,20 +56,14 @@ C:\JEUX\Jeux   ← ce dépôt
 `npm run dev` lance d'abord `scripts/copy-assets.mjs`, qui copie seulement les fichiers utilisés dans
 `client/public/assets` (dossier ignoré par git). Autre emplacement : variable d'environnement `JEUX_ASSETS_DIR`.
 
-## Scène de test : chantier de nuit
+## Le chantier dans la forêt
 
-- **E** près d'un engin : monter / descendre.
-- Bulldozer : Z/S avancer/reculer, Q/D tourner (même sur place), R/F lame.
-- Rouleau : Z/S, Q/D (châssis articulé, rouleaux qui tournent).
-- Grue : Q/D flèche, Z/S chariot, R/F crochet, Espace accrocher/lâcher un bloc ou une palette. Les blocs s'alignent sur une grille et s'empilent.
+- Pas de clôture : c'est au joueur de construire ses murs avec l'outil de construction (touche 2) ou la grue.
+- Phase de préparation **de jour**, vague **de nuit**. La vague ne commence que quand on appuie sur le bouton rouge au centre (E).
+- Le moteur d'un engin se coupe quand on en descend. L : phares.
+- Bulldozer : il pousse les blocs devant lui (ils se recalent sur la grille quand on s'arrête).
+- Grue : Espace pour accrocher / lâcher un bloc. Elle gagne un étage par vague repoussée.
 - Porte-conteneurs (bleu) : R/F flèche, T/G télescope, Espace prendre/poser un conteneur.
-- Brise-roche : R/F bras, Espace (maintenu) taper sur les rochers violets pour récolter des pierres.
-- Camion benne : passer près des pierres pour les charger, Espace pour vider dans le cercle orange de la fabrique (3 pierres = 1 bloc).
-- X : couper/démarrer le moteur. Souris : caméra, molette : zoom.
-
-### Vagues d'ennemis
-
-- Phase de préparation (2 min, puis 75 s) : on place les blocs pour protéger l'arène. Entrée pour lancer la vague tout de suite.
-- Les créatures sortent de la forêt et entrent par les 4 portes. Elles escaladent un bloc seul, mais un mur de 2 blocs les force à faire le tour.
-- Clouteuse : clic gauche, 40 clous, R pour recharger. Un clou dans la tête compte triple.
-- Chaque vague repoussée fait gagner un étage à la grue.
+- Brise-roche : Espace (maintenu) sur les rochers violets → pierres. Camion : les ramasse, Espace pour vider dans le cercle orange (3 pierres = 1 bloc).
+- Les ennemis escaladent un bloc seul mais contournent un mur de 2 de haut (ou un pilier).
+- Dans les bois : cristaux violets, minerai orange et souches qui brillent (ressources pour plus tard).

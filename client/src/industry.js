@@ -103,7 +103,7 @@ export class Industry {
     rock.traverse((m) => m.isMesh && (m.castShadow = m.receiveShadow = true));
     group.add(rock);
     // cristaux
-    const crystalMat = glowMaterial(0xb04dff, 3.5);
+    const crystalMat = glowMaterial(0xb04dff, 2);
     const crystals = [];
     for (let i = 0; i < 7; i++) {
       const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.25 + Math.random() * 0.2), crystalMat);
@@ -195,7 +195,7 @@ export class Industry {
     // sortie des blocs (vers l'ouest)
     add(new THREE.BoxGeometry(0.2, 1.6, 2), dark, 0, 0.8, 2.1);
     // néons
-    const neon = glowMaterial(0xff7a1e, 5);
+    const neon = glowMaterial(0xff7a1e, 2.5);
     for (const sx of [-2.5, 2.5]) add(new THREE.BoxGeometry(0.08, 3.2, 0.08), neon, sx, 1.6, 2.02);
     add(new THREE.TorusGeometry(2.2, 0.06, 8, 40).rotateX(Math.PI / 2), neon, -4.8, 2.3, 0);
     // panneau "BLOCS"
@@ -222,7 +222,7 @@ export class Industry {
 
     // Zone de vidage (à côté de la trémie) : cercle orange au sol
     this.dumpZone = new THREE.Vector3(x - 8.5, y, z);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.85, 48), glowMaterial(0xff7a1e, 3));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.75, 48), glowMaterial(0xff7a1e, 1.2));
     ring.rotation.x = -Math.PI / 2;
     ring.position.copy(this.dumpZone).setY(y + 0.06);
     this.scene.add(ring);
