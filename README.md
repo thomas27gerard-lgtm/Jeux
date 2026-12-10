@@ -40,3 +40,26 @@ Objectif final : survivre à des vagues d'ennemis, à plusieurs, en pilotant des
   - `src/world.js` : terrain, lumière, obstacles
   - `src/player.js` : déplacements du joueur et collisions (réglages en haut du fichier)
 - `server/` : futur serveur multijoueur (étape 4)
+
+## Assets sous licence (modèles 3D et sons)
+
+Les packs achetés (Construction, Heavy Machinery, Industrial Sound FX) ne sont **pas** dans ce dépôt (il est public).
+Ils doivent être rangés à côté du dépôt :
+
+```
+C:\JEUX\Asset 3D\Construction_glb\...
+C:\JEUX\Asset 3D\Heavy_Machinery_glb\...
+C:\JEUX\Sound\Industrial_Sound_FX\...
+C:\JEUX\Jeux   ← ce dépôt
+```
+
+`npm run dev` lance d'abord `scripts/copy-assets.mjs`, qui copie seulement les fichiers utilisés dans
+`client/public/assets` (dossier ignoré par git). Autre emplacement : variable d'environnement `JEUX_ASSETS_DIR`.
+
+## Scène de test : chantier au coucher du soleil
+
+- **E** près d'un engin : monter / descendre (bulldozer, rouleau compresseur, grue).
+- Bulldozer : Z/S avancer/reculer, Q/D tourner (même sur place), R/F lame.
+- Rouleau : Z/S, Q/D (châssis articulé, rouleaux qui tournent).
+- Grue : Q/D flèche, Z/S chariot, R/F crochet, Espace accrocher/lâcher une palette.
+- X : couper/démarrer le moteur. Souris : caméra, molette : zoom.

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { createWorld } from './world.js';
+import { createWorld, getGroundHeight } from './world.js';
 import { Player } from './player.js';
+import { loadAssets } from './assets.js';
+import { Bulldozer, RoadRoller, TowerCrane } from './vehicles.js';
 
 // --- Rendu ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -11,18 +13,18 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 500);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 600);
 
-// --- Monde et joueur ---
-const { colliders } = createWorld(scene);
-const player = new Player(camera, document.body, colliders);
-scene.add(player.controls.object);
+// L'"oreille" du joueur : les sons positionnels sont entendus depuis la caméra
+const listener = new THREE.AudioListener();
+camera.add(listener);
 
-// --- Menu / verrouillage de la souris ---
 const overlay = document.getElementById('overlay');
-overlay.addEventListener('click', () => player.controls.lock());
-player.controls.addEventListener('lock', () => overlay.classList.add('hidden'));
-player.controls.addEventListener('unlock', () => overlay.classList.remove('hidden'));
+const startEl = document.querySelector('#overlay .start');
+const promptEl = document.getElementById('prompt');
+const helpEl = document.getElementById('help');
+const toastEl = document.getElementById('toast');
+const posEl = document.getElementById('pos');
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -30,16 +32,210 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// --- Boucle de jeu ---
-const posEl = document.getElementById('pos');
-const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
-  player.update(dt);
-  const p = player.position;
-  posEl.textContent = `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
-  renderer.render(scene, camera);
-});
+let toastTimer = 0;
+function toast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
 
-// Accès pratique depuis la console du navigateur (F12) pour déboguer
-window.game = { scene, camera, player };
+async function start() {
+  // --- Chargement des modèles et des sons ---
+  let assets;
+  try {
+    assets = await loadAssets((f) => (startEl.textContent = `Chargement… ${Math.round(f * 100)} %`));
+  } catch (e) {
+    startEl.innerHTML =
+      `Impossible de charger les modèles 3D.<br><small>${e.message}<br>` +
+      `Vérifie que les packs sont dans C:\\JEUX\\Asset 3D et C:\\JEUX\\Sound, puis relance le jeu.</small>`;
+    throw e;
+  }
+
+  // --- Monde ---
+  const world = createWorld(scene, renderer, assets);
+  const { colliders } = world;
+
+  // --- Engins ---
+  const common = { listener, sounds: assets.sounds };
+  const bulldozer = new Bulldozer({ ...common, gltf: assets.models.bulldozer, position: new THREE.Vector3(-9, 0, 6), heading: 2.4 });
+  const roller = new RoadRoller({ ...common, gltf: assets.models.roller, position: new THREE.Vector3(9, 0, 10), heading: -2.6 });
+  const crane = new TowerCrane({
+    ...common,
+    gltf: assets.models.crane,
+    position: new THREE.Vector3(0, 0, -14),
+    heading: 0.5,
+    scale: 1.6,
+    liftables: world.liftables,
+    colliders,
+  });
+  const vehicles = [bulldozer, roller, crane];
+  for (const v of vehicles) {
+    scene.add(v.root);
+    v.update(0, new Set(), colliders);
+    colliders.push(v.collider);
+  }
+
+  // --- Ambiance sonore ---
+  const ambience = new THREE.Audio(listener);
+  if (assets.sounds.ambience_site) {
+    ambience.setBuffer(assets.sounds.ambience_site);
+    ambience.setLoop(true);
+    ambience.setVolume(0.12);
+  }
+  // Le groupe électrogène ronronne (son positionnel : approche-toi pour l'entendre)
+  if (world.generator && assets.sounds.engine_idle_2) {
+    const hum = new THREE.PositionalAudio(listener);
+    hum.setBuffer(assets.sounds.engine_idle_2);
+    hum.setLoop(true);
+    hum.setRefDistance(2.5);
+    hum.setVolume(0.6);
+    hum.setPlaybackRate(1.4);
+    hum.position.y = 0.6;
+    world.generator.add(hum);
+    ambience.userData.hum = hum;
+  }
+
+  // --- Joueur ---
+  const player = new Player(camera, document.body, colliders);
+  player.position.set(0, getGroundHeight(0, 26), 26);
+  scene.add(player.controls.object);
+
+  // --- Menu / verrouillage de la souris ---
+  startEl.textContent = 'Clique pour jouer';
+  overlay.classList.add('ready');
+  overlay.addEventListener('click', () => {
+    player.controls.lock();
+    listener.context.resume();
+    if (ambience.buffer && !ambience.isPlaying) {
+      ambience.play();
+      ambience.userData.hum?.play();
+    }
+  });
+  player.controls.addEventListener('lock', () => overlay.classList.add('hidden'));
+  player.controls.addEventListener('unlock', () => overlay.classList.remove('hidden'));
+
+  // --- Conduite ---
+  let driving = null; // l'engin qu'on conduit (ou null si on marche)
+  const orbit = { yaw: 0, pitch: 0.3, distance: 10 };
+
+  function enter(v) {
+    driving = v;
+    v.enter();
+    player.controls.enabled = false; // la souris tourne autour de l'engin au lieu de tourner la tête
+    orbit.yaw = 0;
+    orbit.pitch = v.camera.pitch;
+    orbit.distance = v.camera.distance;
+    helpEl.innerHTML = HELP[v.constructor.name];
+    helpEl.classList.add('show');
+    document.body.classList.add('driving');
+  }
+
+  function exit() {
+    const v = driving;
+    v.exit();
+    driving = null;
+    const p = v.exitPoint();
+    player.position.set(p.x, getGroundHeight(p.x, p.z), p.z);
+    player.velocity.set(0, 0, 0);
+    // on regarde dans la direction de la caméra de conduite
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    camera.quaternion.setFromEuler(new THREE.Euler(0, Math.atan2(-dir.x, -dir.z), 0, 'YXZ'));
+    player.controls.enabled = true;
+    helpEl.classList.remove('show');
+    document.body.classList.remove('driving');
+  }
+
+  addEventListener('keydown', (e) => {
+    if (!player.locked || e.repeat) return;
+    if (e.code === 'KeyE') {
+      if (driving) exit();
+      else {
+        const v = nearestVehicle();
+        if (v) enter(v);
+      }
+    }
+    if (e.code === 'Space' && driving === crane) toast(crane.toggleGrab());
+    if (e.code === 'KeyX' && driving) {
+      if (driving.engineOn) driving.stopEngine();
+      else driving.enter();
+    }
+  });
+
+  addEventListener('mousemove', (e) => {
+    if (!driving || !player.locked) return;
+    orbit.yaw -= e.movementX * 0.0025;
+    orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + e.movementY * 0.0025, -0.1, 1.3);
+  });
+  addEventListener('wheel', (e) => {
+    if (!driving) return;
+    orbit.distance = THREE.MathUtils.clamp(orbit.distance * (e.deltaY > 0 ? 1.1 : 0.9), 4, 60);
+  });
+
+  function nearestVehicle() {
+    let best = null;
+    let bestD = 2.5;
+    for (const v of vehicles) {
+      const d = v.distanceTo(player.position);
+      if (d < bestD) {
+        bestD = d;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  // Caméra "à la 3e personne" derrière l'engin
+  const target = new THREE.Vector3();
+  const camPos = new THREE.Vector3();
+  function updateDriveCamera(dt) {
+    const v = driving;
+    v.cameraTarget(target);
+    // la grue : la caméra suit la flèche ; les engins : la caméra est derrière
+    const base = v === crane ? v.heading + v.slew + Math.PI + 0.35 : v.heading + Math.PI;
+    const yaw = base + orbit.yaw;
+    const cp = Math.cos(orbit.pitch);
+    camPos.set(Math.sin(yaw) * cp, Math.sin(orbit.pitch), Math.cos(yaw) * cp).multiplyScalar(orbit.distance).add(target);
+    camPos.y = Math.max(camPos.y, getGroundHeight(camPos.x, camPos.z) + 0.8);
+    camera.position.lerp(camPos, 1 - Math.exp(-dt * 10));
+    camera.lookAt(target);
+    player.position.copy(v.root.position);
+  }
+
+  // --- Boucle de jeu ---
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.05);
+    for (const v of vehicles) v.update(dt, player.keys, colliders);
+
+    if (driving) updateDriveCamera(dt);
+    else player.update(dt);
+
+    // Message "Appuie sur E"
+    if (driving) {
+      promptEl.textContent = `E : descendre ${driving.label.replace(/^le /, "du ").replace(/^la /, "de la ")}`;
+      promptEl.classList.add('show');
+    } else {
+      const v = player.locked && nearestVehicle();
+      promptEl.textContent = v ? `E : monter dans ${v.label}` : '';
+      promptEl.classList.toggle('show', !!v);
+    }
+
+    world.update(player.position);
+    const p = player.position;
+    posEl.textContent = `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
+    renderer.render(scene, camera);
+  });
+
+  // Accès pratique depuis la console du navigateur (F12) pour déboguer
+  window.game = { scene, camera, player, vehicles, renderer, enter, exit, world };
+}
+
+const HELP = {
+  Bulldozer: `<b>Bulldozer</b><br>Z / S : avancer / reculer<br>Q / D : tourner (même sur place)<br>R / F : monter / baisser la lame<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
+  RoadRoller: `<b>Rouleau compresseur</b><br>Z / S : avancer / reculer<br>Q / D : tourner<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
+  TowerCrane: `<b>Grue</b><br>Q / D : tourner la flèche<br>Z / S : avancer / reculer le chariot<br>R / F : monter / descendre le crochet<br>Espace : accrocher / lâcher une palette<br>X : couper / démarrer le moteur<br>Souris : tourner la caméra · Molette : zoom`,
+};
+
+start();
