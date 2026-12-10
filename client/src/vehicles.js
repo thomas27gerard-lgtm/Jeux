@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getGroundHeight, WORLD_HALF } from './world.js';
 import { makeSpot, glowMaterial, Smoke } from './effects.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
@@ -117,6 +118,31 @@ class VehicleSounds {
   stopAll() {
     for (const l of this.loops) l.stop();
   }
+}
+
+// Un étage de tour de grue (treillis jaune), en unités du modèle de la grue
+const LEVEL_H = 2.5;
+let towerSegGeo = null;
+function towerSegment() {
+  if (!towerSegGeo) {
+    const parts = [];
+    const hx = 0.72;
+    const hz = 0.67;
+    for (const [x, z] of [[hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]]) {
+      parts.push(new THREE.BoxGeometry(0.14, LEVEL_H, 0.14).translate(x, LEVEL_H / 2, z));
+    }
+    // croisillons sur les 4 faces
+    const diag = Math.hypot(LEVEL_H, 2 * hx);
+    const ang = Math.atan2(2 * hx, LEVEL_H);
+    for (const s of [1, -1]) {
+      for (const z of [hz, -hz]) parts.push(new THREE.BoxGeometry(0.07, diag, 0.07).rotateZ(s * ang).translate(0, LEVEL_H / 2, z));
+      for (const x of [hx, -hx]) parts.push(new THREE.BoxGeometry(0.07, Math.hypot(LEVEL_H, 2 * hz), 0.07).rotateX(s * Math.atan2(2 * hz, LEVEL_H)).translate(x, LEVEL_H / 2, 0));
+    }
+    towerSegGeo = mergeGeometries(parts);
+  }
+  const m = new THREE.Mesh(towerSegGeo, new THREE.MeshStandardMaterial({ color: 0xd99a1c, roughness: 0.6, metalness: 0.3 }));
+  m.castShadow = m.receiveShadow = true;
+  return m;
 }
 
 /** Ce qui est commun à tous les engins. */
@@ -500,6 +526,11 @@ export class TowerCrane extends Vehicle {
   constructor(opts) {
     super({ ...opts, label: 'la grue' });
     this.liftables = opts.liftables || [];
+    this.blocks = opts.blocks; // les blocs Lego que la grue peut empiler
+    this.bodyJoint = new Joint(this.model, 'Crane_body');
+    this.level = 0; // étages ajoutés à la tour
+    this.height = 0; // hauteur actuelle ajoutée (unités du modèle), monte en douceur
+    this.segments = [];
     this.colliders = opts.colliders;
     this.boom = new Joint(this.model, 'Crane_boom');
     this.platform = new Joint(this.model, 'Crane_platform');
@@ -581,7 +612,7 @@ export class TowerCrane extends Vehicle {
 
   cameraTarget(out) {
     // entre le haut de la grue et le crochet, pour voir les deux
-    out.copy(this.root.position).setY(this.root.position.y + 8 * this.scale);
+    out.copy(this.root.position).setY(this.root.position.y + (8 + this.height) * this.scale);
     return out.lerp(this._hookWorld, 0.6);
   }
 
@@ -592,10 +623,24 @@ export class TowerCrane extends Vehicle {
     return out;
   }
 
+  // La tour gagne un étage (2,5 unités du modèle = 4 m) : la grue monte petit à petit
+  raise() {
+    if (this.level >= 4) return 'La grue est déjà à sa hauteur maximale';
+    this.level++;
+    const seg = towerSegment();
+    seg.position.y = 0.42 + LEVEL_H * (this.level - 1);
+    seg.scale.y = 0.001;
+    this.model.add(seg);
+    this.segments.push(seg);
+    this.sfx.shot('hydraulic_hiss', { volume: 1, ref: 12 });
+    return `La grue monte ! Étage ${this.level}`;
+  }
+
   toggleGrab() {
     if (this.load) {
       // on lâche : l'objet tombe jusqu'au sol (ou sur ce qu'il y a dessous)
       this.load.userData.vy = 0;
+      if (this.load.userData.isBlock) this.blocks.snap(this.load); // le bloc s'aligne sur la grille
       this.falling.push(this.load);
       this.load = null;
       this.sfx.shot('chain', { volume: 0.8, ref: 8 });
@@ -604,10 +649,10 @@ export class TowerCrane extends Vehicle {
     const tip = this.hookTip(_v);
     let best = null;
     let bestD = 2.0;
-    for (const o of this.liftables) {
+    for (const o of [...this.liftables, ...(this.blocks?.blocks ?? [])]) {
       if (this.falling.includes(o)) continue;
       const box = o.userData.collider;
-      const top = box ? box.max.y : o.position.y + 1;
+      const top = o.userData.isBlock ? this.blocks.top(o) : box ? box.max.y : o.position.y + 1;
       const dh = Math.hypot(o.position.x - tip.x, o.position.z - tip.z);
       const dv = Math.abs(tip.y - top);
       if (dv < 1.5 && dh < bestD) {
@@ -615,10 +660,10 @@ export class TowerCrane extends Vehicle {
         best = o;
       }
     }
-    if (!best) return 'Descends le crochet juste au-dessus d’une palette';
+    if (!best) return 'Descends le crochet juste au-dessus d’un bloc ou d’une palette';
     this.load = best;
     const box = best.userData.collider;
-    best.userData.hang = box ? box.max.y - best.position.y : 1;
+    best.userData.hang = best.userData.isBlock ? this.blocks.top(best) - best.position.y : box ? box.max.y - best.position.y : 1;
     if (box) box.makeEmpty(); // pendant qu'il est accroché, l'objet ne bloque plus le passage
     this.sfx.shot('chain', { volume: 0.9, ref: 8 });
     return 'Charge accrochée !';
@@ -645,10 +690,19 @@ export class TowerCrane extends Vehicle {
     if (tNext !== this.trolleyPos) this.trolleyVel = 0;
     this.trolley.translate(AXIS_Z, this.trolleyPos);
 
-    // Crochet : R = monter, F = descendre
+    // La tour qui monte (animation douce, on entend le treuil)
+    const targetH = this.level * LEVEL_H;
+    const raising = this.height < targetH - 1e-3;
+    if (raising) {
+      this.height = Math.min(targetH, this.height + dt * 0.6);
+      this.bodyJoint.translate(AXIS_Y, this.height);
+      this.segments.forEach((s, i) => (s.scale.y = THREE.MathUtils.clamp((this.height - i * LEVEL_H) / LEVEL_H, 0.001, 1)));
+    }
+
+    // Crochet : R = monter, F = descendre (il descend plus bas quand la tour est plus haute)
     this.hookVel = ease(this.hookVel, hookIn * 1.2, 4);
     const hNext = this.hookPos + this.hookVel * dt;
-    this.hookPos = THREE.MathUtils.clamp(hNext, -3.05, 1.0);
+    this.hookPos = THREE.MathUtils.clamp(hNext, -3.05 - this.height, 1.0);
     if (hNext !== this.hookPos) this.hookVel = 0;
 
     // Balancement du crochet (pendule) : il oscille quand le chariot ou la flèche bougent
@@ -693,6 +747,7 @@ export class TowerCrane extends Vehicle {
       this.load.rotation.y += slewDelta;
     }
     this.updateFalling(dt);
+    if (this.blocks) this.blocks.preview(this.load?.userData.isBlock ? this.load : null, dt);
 
     // Feux rouges d'aviation qui clignotent
     this.time += dt;
@@ -703,7 +758,7 @@ export class TowerCrane extends Vehicle {
       this.engine.set(0.8, 1);
       this.slewSound.set(Math.min(1, Math.abs(this.slewVel) * 5), 0.8 + Math.abs(this.slewVel));
       this.trolleySound.set(Math.min(1, Math.abs(this.trolleyVel)), 0.8 + Math.abs(this.trolleyVel) * 0.1);
-      this.winch.set(Math.min(1, Math.abs(this.hookVel) * 1.2), this.hookVel > 0 ? 1.05 : 0.9);
+      this.winch.set(Math.min(1, Math.abs(this.hookVel) * 1.2 + (raising ? 1 : 0)), this.hookVel > 0 || raising ? 1.05 : 0.9);
     }
     this.updateCollider();
   }
@@ -714,7 +769,8 @@ export class TowerCrane extends Vehicle {
       const box = o.userData.collider;
       // sol sous l'objet : terrain ou dessus d'un autre obstacle
       let floor = getGroundHeight(o.position.x, o.position.z);
-      for (const c of this.colliders) {
+      if (o.userData.isBlock) floor = this.blocks.landingHeight(o, box);
+      else for (const c of this.colliders) {
         if (c === box || c.isEmpty()) continue;
         if (o.position.x < c.min.x || o.position.x > c.max.x || o.position.z < c.min.z || o.position.z > c.max.z) continue;
         if (c.max.y <= o.position.y + 0.1 && c.max.y > floor) floor = c.max.y;
@@ -724,8 +780,10 @@ export class TowerCrane extends Vehicle {
       if (o.position.y <= floor) {
         o.position.y = floor;
         o.updateMatrixWorld(true);
-        if (box) box.setFromObject(o);
+        if (o.userData.isBlock) this.blocks.updateCollider(o);
+        else if (box) box.setFromObject(o);
         this.falling.splice(i, 1);
+        if (o.userData.isBlock && this.onBlockPlaced) this.onBlockPlaced(o);
         // bruit d'impact là où l'objet tombe
         if (!o.userData.impact) {
           o.userData.impact = new THREE.PositionalAudio(this.sfx.listener);
