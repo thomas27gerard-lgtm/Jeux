@@ -216,8 +216,22 @@ async function start() {
   // --- Partie à 2 : si le serveur de partie tourne, on s'y connecte (sinon on joue seul) ---
   const net = new Net();
   const mp = setupMultiplayer({ net, scene, player, camera, vehicles, blocks, combat, crane, industry, world, toast, getDriving: () => driving });
-  net.connect().then((ok) => {
+  net.connect().then(async (ok) => {
     if (!ok) return;
+    // chez l'hôte : le code à donner à son ami, affiché en haut à droite
+    try {
+      const { code } = await (await fetch('/code')).json();
+      if (code) {
+        const el = document.createElement('div');
+        el.id = 'party-code';
+        el.innerHTML = `Code de la partie<b>${code}</b>`;
+        el.style.cssText = 'position:fixed;top:12px;right:14px;z-index:5;background:rgba(10,12,18,.75);border:2px solid #f2a516;border-radius:10px;padding:6px 14px;color:#ccc;font:13px system-ui;text-align:center;pointer-events:none';
+        el.querySelector('b').style.cssText = 'display:block;color:#f2a516;font-size:26px;letter-spacing:6px';
+        document.body.appendChild(el);
+      }
+    } catch {
+      /* pas de code (invité, ou jeu lancé sans serveur) */
+    }
     toast(net.isHost ? 'Partie ouverte : un ami peut te rejoindre avec le même lien !' : 'Tu as rejoint la partie de ton ami !');
   });
 

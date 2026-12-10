@@ -14,7 +14,17 @@ if errorlevel 1 (
   exit /b 1
 )
 
-rem Le "tunnel" donne une adresse internet temporaire vers le jeu de ce PC (gratuit, sans compte)
+echo.
+echo === Lancement du serveur de partie ===
+start "Serveur de partie (ne pas fermer)" cmd /k "cd /d C:\JEUX\Jeux && npm start --workspace server"
+timeout /t 3 >nul
+start "" http://localhost:8080
+
+rem --- Adresse FIXE (ngrok) si elle a ete reglee une fois, sinon adresse temporaire (cloudflared)
+set "ADRESSE="
+if exist "C:\JEUX\adresse-fixe.txt" set /p ADRESSE=<"C:\JEUX\adresse-fixe.txt"
+if defined ADRESSE goto ngrok
+
 where cloudflared >nul 2>nul
 if errorlevel 1 (
   echo.
@@ -22,20 +32,32 @@ if errorlevel 1 (
   winget install --id Cloudflare.cloudflared -e --accept-source-agreements --accept-package-agreements
   set "PATH=%PATH%;C:\Program Files (x86)\cloudflared;C:\Program Files\cloudflared"
 )
-
-echo.
-echo === Lancement du serveur de partie ===
-start "Serveur de partie (ne pas fermer)" cmd /k "cd /d C:\JEUX\Jeux && npm start --workspace server"
-timeout /t 3 >nul
-start "" http://localhost:8080
-
 echo.
 echo ==================================================================
-echo  Dans quelques secondes, une adresse qui finit par
-echo  .trycloudflare.com va s'afficher ci-dessous (dans un cadre).
-echo  Copie-la et envoie-la a ton ami : il l'ouvre dans son navigateur.
-echo  Pour arreter la partie : ferme cette fenetre et celle du serveur.
+echo  Une adresse qui finit par .trycloudflare.com va s'afficher
+echo  ci-dessous. Envoie-la a ton ami avec le CODE affiche en haut a
+echo  droite de ton jeu. Pour arreter : ferme les fenetres noires.
 echo ==================================================================
 echo.
 cloudflared tunnel --url http://localhost:8080
+pause
+exit /b 0
+
+:ngrok
+where ngrok >nul 2>nul
+if errorlevel 1 (
+  echo === Installation de ngrok (une seule fois) ===
+  winget install --id Ngrok.Ngrok -e --accept-source-agreements --accept-package-agreements
+  echo Ferme cette fenetre et relance Jouer-a-2.bat pour terminer.
+  pause
+  exit /b 0
+)
+echo.
+echo ==================================================================
+echo  Ton ami va sur :  https://%ADRESSE%
+echo  et tape le CODE affiche en haut a droite de ton jeu.
+echo  Pour arreter : ferme les fenetres noires.
+echo ==================================================================
+echo.
+ngrok http --url=%ADRESSE% 8080
 pause
