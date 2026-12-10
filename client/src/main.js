@@ -3,6 +3,11 @@ import { createWorld, getGroundHeight } from './world.js';
 import { Player } from './player.js';
 import { loadAssets } from './assets.js';
 import { Bulldozer, RoadRoller, TowerCrane } from './vehicles.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 // --- Rendu ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -26,10 +31,32 @@ const helpEl = document.getElementById('help');
 const toastEl = document.getElementById('toast');
 const posEl = document.getElementById('pos');
 
+// --- Post-traitement : le "bloom" fait rayonner tout ce qui est très lumineux
+// (néons, phares, gyrophares, lucioles…). Réglages : force, rayon, seuil.
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+// Sécurité : un pixel "infini" ou invalide (le ciel en produit parfois) rendrait tout l'écran noir avec le bloom
+composer.addPass(
+  new ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(tDiffuse, vUv);
+        if (any(isnan(c.rgb)) || any(isinf(c.rgb))) c.rgb = vec3(0.0);
+        gl_FragColor = vec4(clamp(c.rgb, 0.0, 40.0), c.a);
+      }`,
+  })
+);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.85, 0.55, 1.0);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
 });
 
 let toastTimer = 0;
@@ -57,7 +84,7 @@ async function start() {
   const { colliders } = world;
 
   // --- Engins ---
-  const common = { listener, sounds: assets.sounds };
+  const common = { listener, sounds: assets.sounds, scene };
   const bulldozer = new Bulldozer({ ...common, gltf: assets.models.bulldozer, position: new THREE.Vector3(-9, 0, 6), heading: 2.4 });
   const roller = new RoadRoller({ ...common, gltf: assets.models.roller, position: new THREE.Vector3(9, 0, 10), heading: -2.6 });
   const crane = new TowerCrane({
@@ -222,14 +249,14 @@ async function start() {
       promptEl.classList.toggle('show', !!v);
     }
 
-    world.update(player.position);
+    world.update(player.position, clock.elapsedTime);
     const p = player.position;
     posEl.textContent = `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
-    renderer.render(scene, camera);
+    composer.render();
   });
 
   // Accès pratique depuis la console du navigateur (F12) pour déboguer
-  window.game = { scene, camera, player, vehicles, renderer, enter, exit, world };
+  window.game = { scene, camera, player, vehicles, renderer, enter, exit, world, composer, bloom };
 }
 
 const HELP = {

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { getGroundHeight, WORLD_HALF } from './world.js';
+import { makeSpot, glowMaterial, Smoke } from './effects.js';
 
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const DOWN = new THREE.Vector3(0, -1, 0);
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -38,6 +40,11 @@ class Joint {
     this.bone.quaternion.copy(this.quat0).multiply(_q.setFromAxisAngle(_v, angle));
   }
   // Déplacement (en unités du modèle) le long d'un axe du modèle
+  // Déplacement libre (vecteur en unités et axes du modèle)
+  offset(vec) {
+    _v.copy(vec).applyQuaternion(this.invParent);
+    this.bone.position.copy(this.pos0).addScaledVector(_v, 1 / this.parentScale);
+  }
   translate(axis, dist) {
     _v.copy(axis).applyQuaternion(this.invParent);
     this.bone.position.copy(this.pos0).addScaledVector(_v, dist / this.parentScale);
@@ -114,7 +121,10 @@ class VehicleSounds {
 
 /** Ce qui est commun à tous les engins. */
 class Vehicle {
-  constructor({ label, gltf, position, heading = 0, scale = 1, listener, sounds }) {
+  constructor({ label, gltf, position, heading = 0, scale = 1, listener, sounds, scene }) {
+    this.scene = scene;
+    this.beacons = [];
+    this.time = Math.random() * 10;
     this.label = label;
     this.root = new THREE.Group();
     this.root.rotation.order = 'YXZ';
@@ -210,6 +220,61 @@ class Vehicle {
     }
     this.collider.min.y = this.root.position.y - 0.5;
     this.collider.max.y = this.root.position.y + this.height;
+  }
+
+  // ---- Lumières de l'engin ----
+
+  // Phares : vraie lumière + cône visible dans la brume (positions en mètres, repère de l'engin)
+  addHeadlight(pos, target, { shadow = false, intensity = 90, withLight = true } = {}) {
+    return makeSpot(this.root, { pos, target, color: 0xfff1d6, intensity, distance: 40, angle: 0.5, shadow, cone: 0.14, coneLength: 14, withLight });
+  }
+
+  // Petits feux rouges arrière
+  addTaillights(points) {
+    const mat = glowMaterial(0xff1a12, 4);
+    const geo = new THREE.BoxGeometry(0.18, 0.1, 0.04);
+    for (const p of points) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.copy(p);
+      this.root.add(m);
+    }
+  }
+
+  // Gyrophare orange sur le toit : tourne et clignote quand le moteur tourne
+  addBeacon(pos) {
+    const g = new THREE.Group();
+    g.position.copy(pos);
+    const mat = glowMaterial(0xff7a00, 0.4);
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.18, 12), mat);
+    g.add(lamp);
+    const light = new THREE.PointLight(0xff7a00, 0, 14, 1.6);
+    light.position.set(0.3, 0, 0);
+    const spin = new THREE.Group();
+    spin.add(light);
+    g.add(spin);
+    this.root.add(g);
+    this.beacons.push({ mat, light, spin });
+  }
+
+  // Petites vibrations, gyrophares, fumée : ce qui donne vie à l'engin
+  animateCommon(dt, load = 0) {
+    this.time += dt;
+    const t = this.time;
+    for (const b of this.beacons) {
+      if (this.engineOn) {
+        b.spin.rotation.y = t * 7;
+        const flash = 0.5 + 0.5 * Math.sin(t * 14);
+        b.mat.color.setHex(0xff7a00).multiplyScalar(1 + flash * 7);
+        b.light.intensity = 10 + flash * 25;
+      } else {
+        b.mat.color.setHex(0xff7a00).multiplyScalar(0.4);
+        b.light.intensity = 0;
+      }
+    }
+    // le moteur fait trembler un peu la carrosserie
+    const shake = this.engineOn ? 0.006 + load * 0.01 : 0;
+    this.model.position.y = Math.sin(t * 47) * shake + Math.sin(t * 31) * shake * 0.5;
+    if (this.smoke) this.smoke.update(dt, this.engineOn ? 0.15 + load : 0);
   }
 
   update() {}
@@ -316,6 +381,12 @@ class Drivable extends Vehicle {
     const hR = sample(x0, 0);
     p.y = (hF + hB + hL + hR) / 4;
     this.root.rotation.set(-Math.atan2(hF - hB, z1 - z0), this.heading, Math.atan2(hL - hR, x1 - x0));
+
+    // L'engin "plonge" un peu quand il freine et se cabre quand il accélère
+    const accel = (this.speed - (this.prevSpeed ?? this.speed)) / Math.max(dt, 1e-3);
+    this.prevSpeed = this.speed;
+    this.lean = THREE.MathUtils.lerp(this.lean ?? 0, THREE.MathUtils.clamp(-accel * 0.012, -0.05, 0.05), Math.min(1, dt * 6));
+    this.model.rotation.x = this.lean;
   }
 
   // Son du moteur : plus aigu et plus fort quand on accélère
@@ -339,20 +410,34 @@ export class Bulldozer extends Drivable {
     this.tracks = this.sfx.loop('tracks_loop', { volume: 0.5, ref: 5, rate: 0.6 });
     this.hydraulic = this.sfx.loop('hydraulic_loop', { volume: 0.9, ref: 5, at: new THREE.Vector3(0, 1, 1.5) });
     this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
+
+    // Lumières : 2 phares, feux arrière, gyrophare. Fumée qui sort du pot d'échappement.
+    this.addHeadlight(new THREE.Vector3(0.55, 2.4, 0.7), new THREE.Vector3(0.8, 0, 14), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-0.55, 2.4, 0.7), new THREE.Vector3(-0.8, 0, 14), { withLight: false });
+    this.addTaillights([new THREE.Vector3(0.7, 1.3, -1.92), new THREE.Vector3(-0.7, 1.3, -1.92)]);
+    this.addBeacon(new THREE.Vector3(0, 2.68, -0.2));
+    this.smoke = new Smoke(this.root, new THREE.Vector3(0.45, 2.7, 0.3), this.scene);
+    this.bladeVel = 0;
   }
 
   update(dt, keys, colliders) {
     this.readDriveInput(keys);
     this.physics(dt, colliders);
 
-    // Lame : R = monter, F = descendre
+    // Lame : R = monter, F = descendre. Elle démarre et s'arrête en douceur (vérin hydraulique).
     const input = this.occupied ? (keys.has('KeyR') ? 1 : 0) - (keys.has('KeyF') ? 1 : 0) : 0;
-    const before = this.bladeAngle;
-    this.bladeAngle = THREE.MathUtils.clamp(this.bladeAngle + input * 0.5 * dt, -0.12, 0.45);
-    const moving = Math.abs(this.bladeAngle - before) > 1e-5;
-    if (this.bladeInput && !moving) this.sfx.shot('hydraulic_hiss', { volume: 0.5 });
-    this.bladeInput = moving ? input : 0;
+    this.bladeVel += (input * 0.55 - this.bladeVel) * Math.min(1, dt * 5);
+    const next = this.bladeAngle + this.bladeVel * dt;
+    this.bladeAngle = THREE.MathUtils.clamp(next, -0.12, 0.45);
+    if (next !== this.bladeAngle) {
+      if (Math.abs(this.bladeVel) > 0.2) this.sfx.shot('hydraulic_hiss', { volume: 0.6 }); // butée
+      this.bladeVel = 0;
+    }
+    const moving = Math.abs(this.bladeVel) > 0.03;
+    if (this.bladeInput && !input) this.sfx.shot('hydraulic_hiss', { volume: 0.4 });
+    this.bladeInput = input;
     this.blade.rotate(AXIS_X, -this.bladeAngle);
+    this.animateCommon(dt, Math.abs(this.throttle) * 0.7 + (moving ? 0.3 : 0));
 
     if (this.engineOn) {
       this.engineAudio(this.engine);
@@ -379,11 +464,18 @@ export class RoadRoller extends Drivable {
     this.engine = this.sfx.loop('engine_idle', { volume: 0.9, ref: 7, at: new THREE.Vector3(0, 1.5, -1.5), rate: 0.95 });
     this.rumble = this.sfx.loop('tracks_loop', { volume: 0.45, ref: 5, rate: 0.45 });
     this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
+
+    this.addHeadlight(new THREE.Vector3(0.5, 3.0, 1.6), new THREE.Vector3(0.7, 0, 14), { shadow: true });
+    this.addHeadlight(new THREE.Vector3(-0.5, 3.0, 1.6), new THREE.Vector3(-0.7, 0, 14), { withLight: false });
+    this.addTaillights([new THREE.Vector3(0.6, 1.5, -2.5), new THREE.Vector3(-0.6, 1.5, -2.5)]);
+    this.addBeacon(new THREE.Vector3(0, 3.33, 0.8));
+    this.smoke = new Smoke(this.root, new THREE.Vector3(0.5, 2.1, -1.6), this.scene);
   }
 
   update(dt, keys, colliders) {
     this.readDriveInput(keys);
     this.physics(dt, colliders);
+    this.animateCommon(dt, Math.abs(this.throttle) * 0.8);
 
     // Les rouleaux tournent selon la vitesse (rayon ≈ 0,59 m)
     this.drumAngle += (this.speed / (0.59 * this.scale)) * dt;
@@ -439,6 +531,39 @@ export class TowerCrane extends Vehicle {
 
     this._hookWorld = new THREE.Vector3();
     this._trolleyWorld = new THREE.Vector3();
+    this._prevTrolley = new THREE.Vector3();
+    this._prevTrolleyVel = new THREE.Vector3();
+    this.sway = new THREE.Vector3();
+    this.swayVel = new THREE.Vector3();
+    this.slewVel = this.trolleyVel = this.hookVel = 0;
+
+    // --- Lumières de la grue ---
+    // Un point du modèle (coordonnées d'origine) → repère d'un os, pour y accrocher une lumière
+    this.root.updateMatrixWorld(true);
+    const inBone = (bone, x, y, z) => bone.worldToLocal(this.model.localToWorld(new THREE.Vector3(x, y, z)));
+    // Feux rouges d'aviation : en haut de la tour et au bout de la flèche
+    this.redMat = glowMaterial(0xff1010, 6);
+    const redGeo = new THREE.SphereGeometry(0.16, 12, 8);
+    for (const [x, y, z] of [[0, 13.6, -1], [0, 7.3, 19.6], [0, 7.3, -11.8]]) {
+      const m = new THREE.Mesh(redGeo, this.redMat);
+      m.position.copy(inBone(this.boom.bone, x, y, z));
+      this.boom.bone.add(m);
+    }
+    // Projecteur sous le chariot : il éclaire le crochet et la charge
+    const tp = this.trolley.bone.getWorldPosition(new THREE.Vector3());
+    const tpm = this.model.worldToLocal(tp.clone());
+    const flood = makeSpot(this.trolley.bone, {
+      pos: inBone(this.trolley.bone, tpm.x, tpm.y - 0.6, tpm.z),
+      target: inBone(this.trolley.bone, tpm.x, 0, tpm.z),
+      color: 0xdfe9ff,
+      intensity: 220,
+      distance: 30,
+      angle: 0.42,
+      shadow: true,
+      cone: 0.1,
+      coneLength: 6,
+    });
+    flood.light.shadow.camera.far = 30;
   }
 
   // Seul le pied de la grue bloque le passage
@@ -504,34 +629,61 @@ export class TowerCrane extends Vehicle {
     const slewIn = (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) - (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0);
     const trolleyIn = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     const hookIn = (k.has('KeyR') ? 1 : 0) - (k.has('KeyF') ? 1 : 0);
+    const ease = (vel, target, rate) => vel + (target - vel) * Math.min(1, dt * rate);
 
-    // Rotation de la flèche (tout le haut de la grue tourne)
-    const slewDelta = slewIn * 0.25 * dt;
+    // Rotation de la flèche (tout le haut de la grue tourne), avec de l'inertie : c'est lourd !
+    this.slewVel = ease(this.slewVel, slewIn * 0.25, 1.8);
+    const slewDelta = this.slewVel * dt;
     this.slew += slewDelta;
     this.boom.rotate(AXIS_Y, this.slew);
     this.platform.rotate(AXIS_Y, this.slew);
 
     // Chariot le long de la flèche (unités du modèle : de -9 à +5 autour de sa place d'origine)
-    const tBefore = this.trolleyPos;
-    this.trolleyPos = THREE.MathUtils.clamp(this.trolleyPos + trolleyIn * 2.2 * dt, -9, 5);
+    this.trolleyVel = ease(this.trolleyVel, trolleyIn * 2.2, 3);
+    const tNext = this.trolleyPos + this.trolleyVel * dt;
+    this.trolleyPos = THREE.MathUtils.clamp(tNext, -9, 5);
+    if (tNext !== this.trolleyPos) this.trolleyVel = 0;
     this.trolley.translate(AXIS_Z, this.trolleyPos);
 
     // Crochet : R = monter, F = descendre
-    const hBefore = this.hookPos;
-    this.hookPos = THREE.MathUtils.clamp(this.hookPos + hookIn * 1.2 * dt, -3.05, 1.0);
-    this.hook.translate(AXIS_Y, this.hookPos);
+    this.hookVel = ease(this.hookVel, hookIn * 1.2, 4);
+    const hNext = this.hookPos + this.hookVel * dt;
+    this.hookPos = THREE.MathUtils.clamp(hNext, -3.05, 1.0);
+    if (hNext !== this.hookPos) this.hookVel = 0;
+
+    // Balancement du crochet (pendule) : il oscille quand le chariot ou la flèche bougent
+    this.root.updateMatrixWorld(true);
+    this.trolley.bone.getWorldPosition(this._trolleyWorld);
+    if (dt > 0) {
+      const vel = _v2.copy(this._trolleyWorld).sub(this._prevTrolley).divideScalar(dt);
+      const acc = vel.clone().sub(this._prevTrolleyVel).divideScalar(dt);
+      this._prevTrolleyVel.copy(vel);
+      const L = Math.max(2, (1.3 - this.hookPos) * this.scale * 1.6);
+      const g = 9.8;
+      for (const ax of ['x', 'z']) {
+        const a = (-g / L) * this.sway[ax] - THREE.MathUtils.clamp(acc[ax], -15, 15) - 0.5 * this.swayVel[ax];
+        this.swayVel[ax] += a * dt;
+        this.sway[ax] = THREE.MathUtils.clamp(this.sway[ax] + this.swayVel[ax] * dt, -2.5, 2.5);
+      }
+    }
+    this._prevTrolley.copy(this._trolleyWorld);
+    // balancement (monde) → repère d'origine du modèle
+    const off = _v2.set(this.sway.x, 0, this.sway.z).applyAxisAngle(AXIS_Y, -this.heading).divideScalar(this.scale).applyAxisAngle(AXIS_Y, -this.slew);
+    off.y = this.hookPos;
+    this.hook.offset(off);
 
     this.root.updateMatrixWorld(true);
     this.hookTip(this._hookWorld);
 
-    // Câble entre le chariot et le crochet
-    this.trolley.bone.getWorldPosition(this._trolleyWorld);
+    // Câble entre le chariot et le crochet (il suit le balancement)
     const top = this.root.worldToLocal(this._trolleyWorld.clone());
     top.y -= 0.35 * this.scale;
     const bottom = this.root.worldToLocal(this.hook.bone.getWorldPosition(new THREE.Vector3()));
     bottom.y += 0.6 * this.scale;
+    const span = bottom.clone().sub(top);
     this.cable.position.copy(top);
-    this.cable.scale.set(1, Math.max(0.01, top.y - bottom.y), 1);
+    this.cable.quaternion.setFromUnitVectors(DOWN, span.clone().normalize());
+    this.cable.scale.set(1, Math.max(0.01, span.length()), 1);
     this.trolleySound.audio.position.copy(top);
     this.winch.audio.position.copy(top);
 
@@ -542,11 +694,16 @@ export class TowerCrane extends Vehicle {
     }
     this.updateFalling(dt);
 
+    // Feux rouges d'aviation qui clignotent
+    this.time += dt;
+    const blink = Math.sin(this.time * 3) > 0.6 ? 8 : 0.3;
+    this.redMat.color.setHex(0xff1010).multiplyScalar(blink);
+
     if (this.engineOn) {
       this.engine.set(0.8, 1);
-      this.slewSound.set(slewIn ? 1 : 0, 0.9);
-      this.trolleySound.set(this.trolleyPos !== tBefore ? 1 : 0, 1);
-      this.winch.set(this.hookPos !== hBefore ? 1 : 0, hookIn > 0 ? 1.05 : 0.9);
+      this.slewSound.set(Math.min(1, Math.abs(this.slewVel) * 5), 0.8 + Math.abs(this.slewVel));
+      this.trolleySound.set(Math.min(1, Math.abs(this.trolleyVel)), 0.8 + Math.abs(this.trolleyVel) * 0.1);
+      this.winch.set(Math.min(1, Math.abs(this.hookVel) * 1.2), this.hookVel > 0 ? 1.05 : 0.9);
     }
     this.updateCollider();
   }
