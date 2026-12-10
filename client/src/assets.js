@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const MODELS = {
   construction: 'assets/models/construction.glb',
   bulldozer: 'assets/models/bulldozer.glb',
+  loader: 'assets/models/loader.glb',
   crane: 'assets/models/crane.glb',
   roller: 'assets/models/road_roller.glb',
   stacker: 'assets/models/reach_stacker.glb',

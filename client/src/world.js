@@ -13,6 +13,9 @@ const GROUND_SIZE = 420;
 // c'est le joueur qui construit ses murs. La forêt commence après FOREST_START.
 export const SITE_HALF = 32;
 const FOREST_START = 44;
+// Derrière le chantier (côté +z), une montagne ferme la carte : les ennemis ne viennent que des 3 autres côtés.
+export const MOUNTAIN_Z = 37;
+export const mountainFactor = (z) => THREE.MathUtils.smoothstep(z, MOUNTAIN_Z, MOUNTAIN_Z + 22);
 
 // "Distance carrée" depuis le centre (le plus grand des deux écarts) : donne des formes carrées
 const sq = (x, z) => Math.max(Math.abs(x), Math.abs(z));
@@ -36,7 +39,12 @@ export function getGroundHeight(x, z) {
     Math.sin(x * 0.013 + 1.7) * Math.sin(z * 0.017 + 0.3) * 4 +
     Math.sin((x + z) * 0.11) * 0.3;
   const flat = THREE.MathUtils.smoothstep(sq(x, z), SITE_HALF + 6, 70);
-  return hills * flat;
+  const m = mountainFactor(z);
+  if (m <= 0) return hills * flat;
+  // la montagne : une grande crête rocheuse, irrégulière
+  const ridge = 30 + Math.sin(x * 0.07) * 6 + Math.sin(x * 0.023 + 1) * 10 + Math.sin(z * 0.05) * 4;
+  const rough = Math.sin(x * 0.31 + z * 0.17) * 1.2 + Math.sin(x * 0.13 - z * 0.29) * 1.6 + Math.sin(x * 0.6) * Math.cos(z * 0.5) * 1.5;
+  return hills * flat * (1 - m) + m * m * (ridge + rough);
 }
 
 // --- Réglages de l'ambiance (tu peux jouer avec !) ---
@@ -280,6 +288,7 @@ export function createWorld(scene, renderer, assets) {
   const edge = new THREE.Color(0x6a5a3c); // terre et herbe sèche
   const forest = new THREE.Color(0xffffff); // sous-bois : c'est la texture de feuilles mortes qui donne la couleur
   const tmp = new THREE.Color();
+  const rock = new THREE.Color();
   const ground2 = []; // par sommet : (feuilles mortes, boue)
   // flaques de boue dans la zone de travail
   const mudBlobs = [];
@@ -297,7 +306,13 @@ export function createWorld(scene, renderer, assets) {
       const k = 1 - Math.hypot(x - mx, z - mz) / mr;
       if (k > 0) mud = Math.max(mud, Math.min(1, k * 2.2));
     }
-    const leaf = THREE.MathUtils.smoothstep(d, FOREST_START - 6, FOREST_START + 6) * (0.75 + rand() * 0.25);
+    const mf = mountainFactor(z);
+    // roche grise sur la montagne
+    if (mf > 0) {
+      const g = 0.3 + rand() * 0.07 + Math.sin(x * 0.4 + z * 0.3) * 0.05;
+      tmp.lerp(rock.setRGB(g, g * 0.96, g * 0.9), THREE.MathUtils.smoothstep(mf, 0.05, 0.4));
+    }
+    const leaf = THREE.MathUtils.smoothstep(d, FOREST_START - 6, FOREST_START + 6) * (0.75 + rand() * 0.25) * (1 - THREE.MathUtils.smoothstep(mf, 0.02, 0.3));
     const dark = 1 - mud * 0.55;
     colors.push((tmp.r + n) * dark, (tmp.g + n) * dark, (tmp.b + n) * dark * 0.95);
     ground2.push(leaf, mud);
@@ -419,10 +434,12 @@ export function createWorld(scene, renderer, assets) {
   }
 
   // Point au hasard entre deux "carrés" autour du centre (bords un peu irréguliers)
-  function bandPoint(dMin, dMax, limit = 190) {
+  // reachable : seulement là où l'on peut aller (pas sur la montagne)
+  function bandPoint(dMin, dMax, limit = 190, reachable = false) {
     for (;;) {
       const x = (rand() * 2 - 1) * limit;
       const z = (rand() * 2 - 1) * limit;
+      if (z > MOUNTAIN_Z - 3 && (reachable || z < MOUNTAIN_Z + 30)) continue; // pas d'arbre dans la falaise
       const wobble = Math.sin(x * 0.15) * 2.5 + Math.cos(z * 0.13) * 2.5;
       const d = sq(x, z) + wobble;
       if (d >= dMin && d <= dMax) return [x, z];
@@ -477,7 +494,7 @@ export function createWorld(scene, renderer, assets) {
     const glow = glowMaterial(r.color, 1.6);
     const haloMat = new THREE.MeshBasicMaterial({ map: haloTex, color: new THREE.Color(r.color).multiplyScalar(0.7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     for (let i = 0; i < r.count; i++) {
-      const [x, z] = bandPoint(FOREST_START + 6, WORLD_HALF - 6, WORLD_HALF);
+      const [x, z] = bandPoint(FOREST_START + 6, WORLD_HALF - 6, WORLD_HALF, true);
       const y = getGroundHeight(x, z);
       const g = new THREE.Group();
       g.position.set(x, y, z);
@@ -596,6 +613,17 @@ export function createWorld(scene, renderer, assets) {
     saplings[sapNames[Math.floor(rand() * sapNames.length)]].push(matrixAt(x, z, 0.9 + rand() * 0.8, rand() * Math.PI * 2));
   }
   for (const [name, list] of Object.entries(saplings)) scatter(name, list, false);
+
+  // La montagne : un mur invisible au pied de la falaise, et de gros rochers pour l'habiller
+  colliders.push(new THREE.Box3(new THREE.Vector3(-400, -5, MOUNTAIN_Z + 1.5), new THREE.Vector3(400, 80, 400)));
+  const boulders = { stone_004: [], stone_005: [], stone_007: [], stone_009: [], stone_001: [] };
+  const bNames = Object.keys(boulders);
+  for (let i = 0; i < 90; i++) {
+    const x = (rand() * 2 - 1) * 190;
+    const z = MOUNTAIN_Z + 1 + rand() * 26;
+    boulders[bNames[Math.floor(rand() * bNames.length)]].push(matrixAt(x, z, 0.35 + rand() * 0.6, rand() * Math.PI * 2, 0.6));
+  }
+  for (const [name, list] of Object.entries(boulders)) scatter(name, list, true, false);
 
   // Lucioles en bordure de forêt (la nuit seulement)
   const fireflies = makeFireflies(140, () => bandPoint(SITE_HALF + 4, 70, 75), getGroundHeight);

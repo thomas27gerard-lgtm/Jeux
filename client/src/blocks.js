@@ -52,38 +52,56 @@ function concreteTexture() {
   return t;
 }
 
-// Forme d'une pièce : un pavé aux arêtes un peu chanfreinées + des "plots" ronds dessus (comme un Lego).
-// L'origine est en bas au centre.
+// Forme d'une pièce : comme un vrai bloc de béton "Lego" de chantier.
+// Un pavé aux arêtes biseautées (chanfreins) et, dessus, des tenons en forme de pyramide coupée
+// (6 sur un bloc : 3 × 2). L'origine est en bas au centre.
 function pieceGeometry({ sx, sz, h }) {
-  const L = sx * CELL;
-  const W = sz * CELL;
+  const L = sx * CELL - 0.06;
+  const W = sz * CELL - 0.06;
   const H = h * CELL;
-  const bevel = 0.12;
-  const body = new THREE.BoxGeometry(L - 0.06, H - bevel, W - 0.06);
-  body.translate(0, (H - bevel) / 2, 0);
-  const top = new THREE.BoxGeometry(L - 0.06 - bevel * 2, bevel, W - 0.06 - bevel * 2);
-  top.translate(0, H - bevel / 2, 0);
-  // la texture se répète selon la taille de la face
-  for (const geo of [body, top]) {
-    const uv = geo.attributes.uv;
-    const n = geo.attributes.normal;
-    const p = geo.attributes.position;
-    for (let i = 0; i < uv.count; i++) {
-      const ax = Math.abs(n.getX(i)) > 0.5 ? 'x' : Math.abs(n.getY(i)) > 0.5 ? 'y' : 'z';
-      const u = ax === 'x' ? p.getZ(i) : p.getX(i);
-      const v = ax === 'y' ? p.getZ(i) : p.getY(i);
-      uv.setXY(i, u / 2.4, v / 2.4);
-    }
-  }
-  const parts = [body, top];
-  for (let i = 0; i < sx; i++) {
-    for (let j = 0; j < sz; j++) {
-      const stud = new THREE.CylinderGeometry(0.62, 0.62, 0.3, 28);
-      stud.translate((i - (sx - 1) / 2) * CELL, H + 0.15, (j - (sz - 1) / 2) * CELL);
+  const b = 0.16; // taille du biseau
+  // rectangle aux coins coupés, extrudé vers le haut avec un biseau sur les arêtes du haut et du bas
+  const shape = new THREE.Shape();
+  const hx = L / 2 - b;
+  const hz = W / 2 - b;
+  shape.moveTo(-hx, -hz);
+  shape.lineTo(hx, -hz);
+  shape.lineTo(hx, hz);
+  shape.lineTo(-hx, hz);
+  shape.lineTo(-hx, -hz);
+  const body = new THREE.ExtrudeGeometry(shape, { depth: H - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 1, curveSegments: 1 });
+  body.rotateX(-Math.PI / 2); // l'extrusion part vers le haut
+  body.translate(0, b, 0);
+  // tenons : pyramides coupées à base carrée
+  const nx = sx === 2 ? 3 : 2;
+  const nz = sz === 1 && sx === 2 ? 2 : 2;
+  const parts = [body.toNonIndexed()];
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < nz; j++) {
+      const stud = new THREE.CylinderGeometry(0.4, 0.58, 0.34, 4, 1).toNonIndexed();
+      stud.rotateY(Math.PI / 4);
+      stud.translate(((i + 0.5) / nx - 0.5) * L, H + 0.17, ((j + 0.5) / nz - 0.5) * W);
       parts.push(stud);
     }
   }
-  return mergeGeometries(parts);
+  for (const geo of parts) {
+    geo.deleteAttribute('uv');
+    geo.computeVertexNormals();
+  }
+  const g = mergeGeometries(parts);
+  // la texture de béton est projetée selon l'orientation de chaque face (une répétition tous les 2,4 m)
+  const p = g.attributes.position;
+  const n = g.attributes.normal;
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)) > Math.abs(n.getZ(i)) && Math.abs(n.getX(i)) > Math.abs(n.getY(i)) ? 'x' : Math.abs(n.getY(i)) > Math.abs(n.getZ(i)) ? 'y' : 'z';
+    const u = ax === 'x' ? p.getZ(i) : p.getX(i);
+    const v = ax === 'y' ? p.getZ(i) : p.getY(i);
+    uv[i * 2] = u / 2.4;
+    uv[i * 2 + 1] = v / 2.4;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
 }
 const typeOf = (obj) => PIECES[obj.userData.type || 'bloc'];
 
@@ -296,6 +314,22 @@ export class BlockSystem {
     return obj.position.y + typeOf(obj).h * CELL + 0.3;
   }
 
+  // Lâche une pièce tenue par un engin à sa hauteur actuelle : elle s'aligne et tombe (ou se casse si c'est trop haut)
+  drop(obj) {
+    obj.userData.carried = false;
+    this.snap(obj);
+    const land = this.landingHeight(obj, obj.userData.collider);
+    const fall = obj.position.y - land;
+    if (fall > this.maxDrop * 1.6) {
+      this.shatter(obj);
+      return 'Le bloc s’est cassé : lâché de trop haut !';
+    }
+    obj.userData.anim = { t: 0, y: land, from: obj.position.y };
+    this.updateCollider(obj);
+    if (!this.animating.includes(obj)) this.animating.push(obj);
+    return 'Bloc posé';
+  }
+
   // Une pièce se pose : petit écrasement, poussière, "boum"
   landFx(obj, strength = 0.5) {
     const [x0, x1, z0, z1] = this.footprint(obj);
@@ -339,8 +373,10 @@ export class BlockSystem {
       if (a) {
         // chute rapide (accélérée) jusqu'à sa place
         a.t += dt;
-        const k = Math.min(1, (a.t / 0.28) ** 2);
-        m.position.y = a.y + 1.6 * (1 - k);
+        const h = (a.from ?? a.y + 1.6) - a.y;
+        const dur = Math.sqrt((2 * Math.max(h, 0.3)) / 20) * 1.1; // vraie chute (g = 20)
+        const k = Math.min(1, (a.t / dur) ** 2);
+        m.position.y = a.y + h * (1 - k);
         if (k >= 1) {
           m.position.y = a.y;
           m.userData.anim = null;

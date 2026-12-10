@@ -553,6 +553,124 @@ export class Bulldozer extends Drivable {
   }
 }
 
+// ======================================================================== Chariot télescopique (remplace le bulldozer)
+// Il attrape un bloc de béton avec ses fourches (Espace) et le transporte là où on construit.
+// Godet baissé et vide, elle pousse aussi les morceaux de rocher cassés par le brise-roche.
+export class Loader extends Drivable {
+  constructor(opts) {
+    super({ ...opts, label: 'le chariot télescopique', drive: { maxSpeed: 4.5, maxReverse: 3, accel: 2.2, turnRate: 0.7 } });
+    this.boom = new Joint(this.model, 'knee_1');
+    this.bucketJ = new Joint(this.model, 'knee_3');
+    this.wheelsFront = ['wheel_frontL', 'wheel_frontR'].map((n) => new Joint(this.model, n));
+    this.wheelsRear = ['wheelL', 'wheelR'].map((n) => new Joint(this.model, n));
+    this.boomAngle = 0;
+    this.boomVel = 0;
+    this.wheelAngle = 0;
+    this.camera = { distance: 11, height: 0.45, pitch: 0.35 };
+    this.model.updateMatrixWorld(true);
+    // bout des fourches (dans le repère des fourches), pour savoir où on attrape
+    this.tipLocal = this.bucketJ.bone.worldToLocal(this.model.localToWorld(new THREE.Vector3(0, 0.4, 4.4)));
+    this.tip = new THREE.Vector3();
+    this.load = null;
+    this.blocks = null;
+    this.stones = null;
+
+    this.engine = this.sfx.loop('engine_idle', { volume: 1, ref: 7, at: new THREE.Vector3(0, 2, -1.5), rate: 0.8 });
+    this.hydraulic = this.sfx.loop('hydraulic_loop', { volume: 0.9, ref: 6, at: new THREE.Vector3(0, 2, 2) });
+    this.beep = this.sfx.loop('reverse_beep', { volume: 0.5, ref: 6 });
+    this.smoke = new Smoke(this.root, new THREE.Vector3(0.5, 3.0, -1.8), this.scene);
+  }
+
+  // la boîte de collision s'arrête avant les fourches : on peut les glisser contre un bloc
+  footprint() {
+    return [this.min.x, this.max.x, this.min.z, this.max.z - 1.9];
+  }
+
+  // pour la poussée des pierres (même règle que le bulldozer : fourches baissées et vides)
+  get bladeAngle() {
+    return this.load ? 1 : this.boomAngle;
+  }
+
+  toggleGrab() {
+    if (!this.blocks) return '';
+    if (this.load) {
+      const o = this.load;
+      this.load = null;
+      this.sfx.shot('hydraulic_hiss', { volume: 0.6 });
+      return this.blocks.drop(o);
+    }
+    if (this.boomAngle > 0.3) return 'Baisse les fourches (F) devant un bloc pour l’attraper';
+    let best = null;
+    let bestD = 3.2;
+    for (const b of this.blocks.blocks) {
+      if (b.userData.carried || b.userData.anim) continue;
+      const c = b.userData.collider;
+      // distance horizontale entre le bout des fourches et la boîte du bloc
+      const dx = Math.max(c.min.x - this.tip.x, 0, this.tip.x - c.max.x);
+      const dz = Math.max(c.min.z - this.tip.z, 0, this.tip.z - c.max.z);
+      const d = Math.hypot(dx, dz);
+      if (d < bestD && Math.abs(c.min.y - (this.tip.y - 0.5)) < 1.6) {
+        bestD = d;
+        best = b;
+      }
+    }
+    if (!best) return 'Avance les fourches tout contre un bloc pour l’attraper';
+    // on ne prend pas un bloc qui en porte un autre
+    const top = best.userData.collider.max.y;
+    const covered = this.blocks.blocks.some((o) => o !== best && Math.abs(o.userData.collider.min.y - top) < 0.1 && o.userData.collider.intersectsBox(best.userData.collider));
+    if (covered) return 'Il y a un bloc posé dessus : enlève-le d’abord';
+    this.load = best;
+    best.userData.carried = true;
+    best.userData.collider.makeEmpty();
+    best.userData.rel = best.rotation.y - this.heading;
+    this.sfx.shot('chain', { volume: 0.7, ref: 8 });
+    return 'Bloc attrapé ! R pour lever, Espace pour le poser';
+  }
+
+  update(dt, keys, colliders) {
+    this.readDriveInput(keys);
+    this.pushLoad = 0;
+    this.physics(dt, colliders);
+    const k = this.occupied ? keys : new Set();
+    // Bras : R = lever, F = baisser
+    this.boomVel += (((k.has('KeyR') ? 1 : 0) - (k.has('KeyF') ? 1 : 0)) * 0.45 - this.boomVel) * Math.min(1, dt * 5);
+    const next = this.boomAngle + this.boomVel * dt;
+    this.boomAngle = THREE.MathUtils.clamp(next, 0, 0.95);
+    if (next !== this.boomAngle) {
+      if (Math.abs(this.boomVel) > 0.2) this.sfx.shot('hydraulic_hiss', { volume: 0.6 });
+      this.boomVel = 0;
+    }
+    this.boom.rotate(AXIS_X, -this.boomAngle);
+    this.bucketJ.rotate(AXIS_X, this.boomAngle); // les fourches restent à plat
+    this.root.updateMatrixWorld(true);
+    this.bucketJ.bone.localToWorld(this.tip.copy(this.tipLocal));
+
+    // le bloc tenu suit les fourches (posé dessus)
+    if (this.load) {
+      const o = this.load;
+      const fx = Math.sin(this.heading);
+      const fz = Math.cos(this.heading);
+      o.position.set(this.tip.x + fx * 0.3, this.tip.y - 0.2, this.tip.z + fz * 0.3);
+      o.rotation.set(0, this.heading + o.userData.rel, 0);
+    }
+
+    this.wheelAngle += (this.speed / 0.71) * dt;
+    for (const w of this.wheelsFront) w.rotate2(AXIS_Y, this.steer * 0.4, AXIS_X, this.wheelAngle);
+    for (const w of this.wheelsRear) w.rotate(AXIS_X, this.wheelAngle);
+
+    const moving = Math.abs(this.boomVel) > 0.03;
+    this.animateCommon(dt, Math.abs(this.throttle) * 0.7 + (moving ? 0.3 : 0));
+    if (this.engineOn) {
+      this.engineAudio(this.engine);
+      this.hydraulic.set(moving ? 1 : 0);
+      this.beep.set(this.speed < -0.2 ? 1 : 0);
+    }
+    this.updateCollider();
+  }
+
+}
+Loader.prototype.beforeMove = Bulldozer.prototype.beforeMove;
+
 // ======================================================================== Rouleau compresseur
 export class RoadRoller extends Drivable {
   constructor(opts) {
@@ -749,6 +867,7 @@ export class TowerCrane extends Vehicle {
     }
     if (!best) return 'Descends le crochet juste au-dessus d’un bloc ou d’une palette';
     this.load = best;
+    this.loadTurn = 0;
     best.userData.carried = true;
     const box = best.userData.collider;
     best.userData.hang = best.userData.isBlock ? this.blocks.top(best) - best.position.y : box ? box.max.y - best.position.y : 1;
@@ -831,12 +950,24 @@ export class TowerCrane extends Vehicle {
     this.winch.audio.position.copy(top);
 
     // Objet accroché : il suit le crochet et tourne avec la flèche
+    // T : tourner la charge d'un quart de tour (pour bien aligner les blocs avant de les poser)
+    const tDown = k.has('KeyT');
+    if (tDown && !this._tWas && this.load) {
+      this.loadTurn = (this.loadTurn || 0) + Math.PI / 2;
+      this.sfx.shot('chain', { volume: 0.5, ref: 8 });
+    }
+    this._tWas = tDown;
     if (this.load) {
       this.load.position.set(this._hookWorld.x, this._hookWorld.y - this.load.userData.hang - 0.05, this._hookWorld.z);
       this.load.rotation.y += slewDelta;
+      // rotation douce du quart de tour demandé
+      if (this.loadTurn) {
+        const step = Math.sign(this.loadTurn) * Math.min(Math.abs(this.loadTurn), dt * 3.5);
+        this.load.rotation.y += step;
+        this.loadTurn -= step;
+      }
     }
     this.updateFalling(dt);
-    if (this.blocks) this.blocks.preview(this.load?.userData.isBlock ? this.load : null, dt);
 
     // Feux rouges d'aviation qui clignotent
     this.time += dt;

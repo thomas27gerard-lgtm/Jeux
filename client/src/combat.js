@@ -12,7 +12,7 @@ const GUN = {
   damage: 3,
   headshot: 7, // un pieu dans la tête, c'est fini
   magazine: 12, // 12 pieux dans le chargeur
-  reloadTime: 1.8,
+  reloadTime: 1.0,
   speed: 70, // vitesse du pieu (m/s)
   pierce: 1, // il peut traverser 1 ennemi et en toucher un 2e
 };
@@ -372,6 +372,7 @@ export class Combat {
     this.buildFx();
 
     this.buildButton();
+    this.buildTurrets();
     this.flow = new FlowField(colliders);
     this.parts = makeEnemyParts();
     this.enemies = [];
@@ -387,8 +388,8 @@ export class Combat {
     this.phase = 'prep';
     this.toSpawn = 0;
     this.spawnTimer = 0;
+    // 3 côtés seulement : derrière (+z), il y a la montagne
     this.gates = [
-      { out: new THREE.Vector3(0, 0, SITE_HALF + 4), in: new THREE.Vector3(0, 0, SITE_HALF - 4), dir: new THREE.Vector3(0, 0, 1) },
       { out: new THREE.Vector3(0, 0, -SITE_HALF - 4), in: new THREE.Vector3(0, 0, -SITE_HALF + 4), dir: new THREE.Vector3(0, 0, -1) },
       { out: new THREE.Vector3(SITE_HALF + 4, 0, 0), in: new THREE.Vector3(SITE_HALF - 4, 0, 0), dir: new THREE.Vector3(1, 0, 0) },
       { out: new THREE.Vector3(-SITE_HALF - 4, 0, 0), in: new THREE.Vector3(-SITE_HALF + 4, 0, 0), dir: new THREE.Vector3(-1, 0, 0) },
@@ -892,6 +893,102 @@ export class Combat {
   }
 
   // ------------------------------------------------------------------ Bouton de vague (au centre)
+  // ------------------------------------------------------------------ Tourelles automatiques
+  // Deux tourelles qui tirent toutes seules sur les boules. La grue peut les attraper
+  // (comme une palette) et les poser en haut des blocs : de là-haut, elles voient plus loin.
+  buildTurrets() {
+    this.turrets = [];
+    const metal = new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.45, metalness: 0.75 });
+    const yellow = new THREE.MeshStandardMaterial({ color: 0xf2b400, roughness: 0.55, metalness: 0.3 });
+    const eyeMat = glowMaterial(0xff3020, 4);
+    const tracerMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc060).multiplyScalar(3), transparent: true, opacity: 0.9 });
+    for (const [x, z] of [
+      [5, 8],
+      [-5, 8],
+    ]) {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 0.5, 8), metal);
+      base.position.y = 0.25;
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.25, 8), yellow);
+      ring.position.y = 0.62;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.6, 8), metal);
+      post.position.y = 1.0;
+      const head = new THREE.Group();
+      head.position.y = 1.4;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.9), yellow);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), eyeMat);
+      eye.position.set(0, 0.1, 0.46);
+      const barrels = [];
+      for (const s of [-0.18, 0.18]) {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.1, 8).rotateX(Math.PI / 2), metal);
+        b.position.set(s, -0.05, 0.85);
+        head.add(b);
+        barrels.push(b);
+      }
+      head.add(box, eye);
+      g.add(base, ring, post, head);
+      g.traverse((m) => m.isMesh && (m.castShadow = m.receiveShadow = true));
+      g.position.set(x, getGroundHeight(x, z), z);
+      this.scene.add(g);
+      g.updateMatrixWorld(true);
+      const collider = new THREE.Box3().setFromObject(g);
+      g.userData.collider = collider;
+      this.colliders.push(collider);
+      this.world?.liftables?.push(g);
+      const tracer = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 5).translate(0, 0.5, 0).rotateX(Math.PI / 2), tracerMat);
+      tracer.visible = false;
+      this.scene.add(tracer);
+      this.turrets.push({ group: g, head, barrels, tracer, cooldown: 0, side: 0, flash: 0 });
+    }
+  }
+
+  updateTurrets(dt) {
+    for (const t of this.turrets) {
+      t.cooldown -= dt;
+      t.flash -= dt;
+      t.tracer.visible = t.flash > 0;
+      for (const b of t.barrels) b.position.z += (0.85 - b.position.z) * Math.min(1, dt * 10);
+      if (t.group.userData.carried) continue; // accrochée à la grue : elle ne tire pas
+      const from = t.head.getWorldPosition(_v2);
+      // la boule la plus proche à portée (plus haut = plus loin)
+      const range = 22 + from.y * 2;
+      let best = null;
+      let bestD = range;
+      for (const e of this.enemies) {
+        if (!e.alive || e.dying) continue;
+        const d = Math.hypot(e.group.position.x - from.x, e.group.position.z - from.z);
+        if (d < bestD) {
+          bestD = d;
+          best = e;
+        }
+      }
+      if (!best) {
+        t.head.rotation.y += dt * 0.4; // elle surveille en tournant doucement
+        continue;
+      }
+      const target = _v.copy(best.group.position).setY(best.group.position.y + best.R);
+      const want = Math.atan2(target.x - from.x, target.z - from.z) - t.group.rotation.y;
+      let dh = want - t.head.rotation.y;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      t.head.rotation.y += dh * Math.min(1, dt * 8);
+      if (Math.abs(dh) > 0.15 || t.cooldown > 0) continue;
+      // feu !
+      t.cooldown = 0.45;
+      t.side = 1 - t.side;
+      const barrel = t.barrels[t.side];
+      barrel.position.z = 0.65; // recul du canon
+      const muzzle = barrel.getWorldPosition(new THREE.Vector3());
+      const dir = target.clone().sub(muzzle).normalize();
+      t.tracer.position.copy(muzzle);
+      t.tracer.scale.set(1, 1, muzzle.distanceTo(target));
+      t.tracer.lookAt(target);
+      t.flash = 0.05;
+      this.sparks.emit(muzzle, 5, 0xffc060, 3, 0.2, { dir });
+      this.play(this.snd.shot, 0.35, muzzle, 1.6 + Math.random() * 0.2);
+      this.damageEnemy(best, 1, dir, target.clone().addScaledVector(dir, -best.R));
+    }
+  }
+
   buildButton() {
     const g = new THREE.Group();
     g.position.set(0, getGroundHeight(0, 3), 3);
@@ -1038,6 +1135,7 @@ export class Combat {
     this.sparks.update(dt);
     this.splash.update(dt);
     this.updateSpikes(dt);
+    this.updateTurrets(dt);
     // les bobines chauffent à chaque tir puis refroidissent
     this.heat = Math.max(0, this.heat - dt * 1.2);
     this.coilMat.color.setHex(0xff6a10).multiplyScalar(1.2 + this.heat * 5);

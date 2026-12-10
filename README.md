@@ -61,7 +61,10 @@ C:\JEUX\Jeux   ← ce dépôt
 - Pas de clôture : c'est au joueur de construire ses murs avec les blocs de la fabrique, posés avec la grue.
 - Phase de préparation **de jour**, vague **de nuit**. La vague ne commence que quand on appuie sur le bouton rouge au centre (E).
 - Le moteur d'un engin se coupe quand on en descend. L : phares.
-- Bulldozer : lame baissée, il pousse les morceaux de rocher cassés par le brise-roche. Poussés jusqu'au cercle orange de la fabrique, ils deviennent des blocs.
+- Chariot télescopique (il remplace le bulldozer) : fourches baissées, Espace attrape un bloc ; R / F lève / baisse ; Espace le repose. Fourches baissées et vides, il pousse les morceaux de rocher jusqu’à la fabrique.
+- Grue : T tourne le bloc accroché d’un quart de tour.
+- Deux tourelles automatiques tirent sur les ennemis. La grue peut les attraper et les poser en haut des blocs.
+- Derrière le chantier, une montagne : les ennemis n’arrivent que par les 3 autres côtés.
 - Grue : Espace pour accrocher / lâcher un bloc. Elle gagne un étage par vague repoussée.
 - Porte-conteneurs (bleu) : R/F flèche, T/G télescope, Espace prendre/poser un conteneur.
 - Brise-roche : Espace (maintenu) sur les rochers violets → pierres. Camion : les ramasse, Espace pour vider dans le cercle orange (3 pierres = 1 bloc).
