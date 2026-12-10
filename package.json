@@ -3,11 +3,16 @@
   "private": true,
   "description": "Jeu FPS multijoueur avec engins de chantier (Three.js)",
   "workspaces": [
-    "client"
+    "client",
+    "server"
   ],
   "scripts": {
+    "predev": "node scripts/copy-assets.mjs",
     "dev": "npm run dev --workspace client",
     "build": "npm run build --workspace client",
-    "preview": "npm run preview --workspace client"
+    "preview": "npm run preview --workspace client",
+    "assets": "node scripts/copy-assets.mjs",
+    "serveur": "npm run build && npm start --workspace server",
+    "prebuild": "node scripts/copy-assets.mjs"
   }
 }

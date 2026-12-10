@@ -3,23 +3,35 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Jeux – Prototype FPS</title>
+    <title>Jeux – Chantier de nuit</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <div id="crosshair"></div>
     <div id="hud">Position : <span id="pos">-</span></div>
+    <div id="prompt"></div>
+    <div id="help"></div>
+    <div id="toast"></div>
+    <div id="banner"><div class="title"></div><div class="sub"></div></div>
+    <div id="vitals"><div class="hp"><div class="fill"></div></div><div class="ammo"></div></div>
+    <div id="hurt"></div>
+    <div id="toolbar"><span class="slot gun">1 · Arme</span><span class="slot tool">2 · Lampes</span><div class="pieces"></div><div class="tips">Clic gauche : poser une lampe · Clic droit sur une lampe : la ranger · R : tourner</div></div>
     <div id="overlay">
       <div class="panel">
-        <h1>Prototype FPS</h1>
-        <p class="start">Clique pour jouer</p>
+        <h1>Chantier dans la forêt</h1>
+        <p class="start">Chargement…</p>
         <ul>
           <li><b>Z Q S D</b> (ou W A S D) : se déplacer</li>
           <li><b>Souris</b> : regarder</li>
-          <li><b>Espace</b> : sauter</li>
-          <li><b>Maj</b> : courir</li>
+          <li><b>Espace</b> : sauter · <b>Maj</b> : courir</li>
+          <li><b>E</b> : monter / descendre d'un engin </li>
+          <li><b>1</b> : arme (clic gauche : tirer, <b>R</b> : recharger)</li>
+          <li><b>2</b> : outil de construction (déplacer les lampes de chantier ; les blocs se posent avec la grue)</li>
+          <li><b>E</b> sur le bouton rouge au centre : lancer la vague</li>
+          <li><b>L</b> (dans un engin) : phares</li>
           <li><b>Échap</b> : pause</li>
         </ul>
+        <p class="tip">Mets le son : les moteurs s'entendent de plus loin ou de plus près selon où tu es.</p>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>

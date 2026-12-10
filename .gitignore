@@ -2,3 +2,6 @@ node_modules/
 dist/
 .DS_Store
 *.log
+
+# Assets sous licence (copiés depuis C:\JEUX par scripts/copy-assets.mjs, jamais sur GitHub)
+client/public/assets/

@@ -14,3 +14,43 @@ canvas { display: block; }
   background: #fff; border-radius: 50%; box-shadow: 0 0 2px #000; z-index: 5; pointer-events: none;
 }
 #hud { position: fixed; left: 10px; bottom: 10px; color: #fff; font-size: 13px; text-shadow: 0 0 3px #000; z-index: 5; }
+#overlay { cursor: default; }
+#overlay.ready { cursor: pointer; }
+.panel .tip { font-size: 0.9em; opacity: 0.8; }
+#prompt, #toast {
+  position: fixed; left: 50%; transform: translateX(-50%); color: #fff; z-index: 5; pointer-events: none;
+  background: rgba(0, 0, 0, 0.55); padding: 6px 14px; border-radius: 8px; font-size: 16px;
+  opacity: 0; transition: opacity 0.2s;
+}
+#prompt { bottom: 18%; border: 1px solid #f5b400; }
+#toast { top: 18%; }
+#prompt.show, #toast.show { opacity: 1; }
+#help {
+  position: fixed; left: 10px; top: 10px; color: #fff; z-index: 5; pointer-events: none; display: none;
+  background: rgba(0, 0, 0, 0.5); padding: 10px 14px; border-radius: 8px; font-size: 14px; line-height: 1.6;
+  border-left: 3px solid #f5b400;
+}
+#help.show { display: block; }
+body.driving #crosshair { display: none; }
+
+#banner { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); text-align: center; color: #fff; z-index: 5; pointer-events: none; text-shadow: 0 0 6px #000; }
+#banner .title { font-size: 22px; font-weight: 800; letter-spacing: 2px; color: #d9a6ff; text-shadow: 0 0 10px #a040ff, 0 0 3px #000; }
+#banner .sub { font-size: 14px; opacity: 0.85; }
+#banner.wave .title { color: #ff8ad8; }
+#vitals { position: fixed; right: 16px; bottom: 16px; z-index: 5; pointer-events: none; color: #fff; text-align: right; }
+#vitals .hp { width: 220px; height: 12px; background: rgba(0,0,0,0.6); border: 1px solid #29ffd8; border-radius: 6px; overflow: hidden; }
+#vitals .fill { height: 100%; width: 100%; background: linear-gradient(90deg, #29ffd8, #7affa8); box-shadow: 0 0 8px #29ffd8; }
+#vitals .ammo { margin-top: 6px; font-size: 26px; font-weight: 800; text-shadow: 0 0 8px #29ffd8, 0 0 2px #000; }
+#vitals .ammo small { font-size: 14px; opacity: 0.7; }
+body.driving #vitals .ammo { display: none; }
+#hurt { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(200,0,40,0.75) 100%); }
+
+#toolbar { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 5; pointer-events: none; color: #fff; text-align: center; text-shadow: 0 0 3px #000; }
+#toolbar .slot { display: inline-block; margin: 0 4px; padding: 4px 10px; border-radius: 6px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.2); font-size: 13px; opacity: 0.6; }
+#toolbar:not(.build) .slot.gun, #toolbar.build .slot.tool { opacity: 1; border-color: #f5b400; }
+#toolbar .pieces { margin-top: 6px; font-size: 16px; font-weight: 700; }
+#toolbar .tips { font-size: 12px; opacity: 0.75; display: none; }
+#toolbar.build .tips { display: block; }
+body.driving #toolbar { display: none; }
+#vitals .ammo { }
+#toolbar.build ~ #vitals .ammo { display: none; }
