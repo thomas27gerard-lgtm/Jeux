@@ -14,20 +14,32 @@ npm run dev
 ```
 Puis ouvrir l'adresse affichée (http://localhost:5173).
 
-## Commandes (solo : on alterne les deux rôles)
+## Déroulement
 
-| Touche | Tireur (canon) | Éclaireur (quad) |
-|---|---|---|
-| Tab | passer au quad | passer au canon |
-| ZQSD / WASD / flèches | – | conduire (Maj = turbo) |
-| Souris | glisser = tourner la vue, molette = zoom | clic puis souris = regarder |
-| Entrée | viser les coordonnées X / Y tapées | – |
-| F | feu | – |
-| E | – | marquer au laser ce qui est au centre de l'écran |
-| H | – | phares |
-| R | – | replacer le quad sur la colline |
-| C | suivre l'obus | suivre l'obus |
-| M | agrandir la carte | agrandir la carte |
+1. Un **nid** s'est ouvert quelque part dans la forêt : la bête remonte des profondeurs (compte à rebours).
+   Un obus dans le nid avant qu'elle sorte = victoire immédiate.
+2. Si elle sort, elle fonce **en ligne droite** vers le village : il faut la toucher 3 fois.
+3. Des **volants rouges** sortent du nid et attaquent les joueurs dans la forêt : le tireur peut les abattre
+   au fusil de précision depuis la colline.
+4. Le canon n'a que les obus de son râtelier : il faut aller les chercher **à la caisse** (à côté du canon).
+
+## Commandes (solo : Tab pour passer de l'éclaireur au tireur)
+
+| Touche | Effet |
+|---|---|
+| Tab | changer de personnage |
+| E | interagir : monter/descendre du quad, s'asseoir au poste de tir, prendre un obus, le ranger dans le râtelier, prendre le fusil |
+| ZQSD / WASD | marcher ou conduire (Maj = courir / turbo, Espace = sauter) |
+| Souris | regarder (cliquer d'abord dans le jeu) |
+| Clic gauche | marquer au laser (à pied ou en quad) · tirer (fusil) |
+| Clic droit | lunette du fusil / zoom de l'écouteur |
+| L | écouteur : tourne-toi vers la forêt, le grondement est plus fort dans la bonne direction (la direction s'affiche sur la carte) |
+| H / R | phares / replacer le quad |
+| C / M | suivre l'obus / agrandir la carte |
+
+**Au poste de tir** : taper les chiffres sur le pupitre (ou cliquer en haut/bas d'un tambour), ←→ pour choisir
+le tambour, ↑↓ pour le tourner, Espace ou − pour le signe, Entrée ou clic sur la manivelle pour pointer,
+F ou clic sur le levier pour tirer. Clic droit + souris pour regarder autour.
 
 Coordonnées : **X vers l'est, Y vers le nord**, en mètres (grille de 100 m sur la carte).
 
@@ -39,6 +51,8 @@ Coordonnées : **X vers l'est, Y vers le nord**, en mètres (grille de 100 m sur
 - `sky.js` : ciel étoilé, voie lactée, lune, planète à anneaux et nuages volumétriques (raymarching).
 - `lights.js` : faisceaux lumineux, halos, champignons phosphorescents, lucioles, projecteur.
 - `cannon.js` : le canon, pièce par pièce, et sa séquence de tir (culasse, chargement, recul, douille).
+- `dial.js` : le pupitre vintage (tambours à chiffres, cadran, manivelle, levier).
+- `player.js` : les personnages à pied. `enemies.js` : les volants rouges. `landmarks.js` : lacs, cabanes, grand arbre, tour, moulin, pierres levées.
 - `quad.js`, `monster.js` : le véhicule de l'éclaireur et la bête.
 - `game.js` : état de la partie. Toutes les actions (marquer, tirer, impact) passent par ici :
   c'est le point d'entrée prévu pour le multijoueur.

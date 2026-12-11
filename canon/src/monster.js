@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { WORLD, heightAt, mulberry32 } from './world.js';
+import { WORLD, heightAt, mulberry32, isForest } from './world.js';
 import { Loop, roar } from './audio.js';
 import { spawnSmoke, spawnSparks } from './particles.js';
 
 // La bête : énorme, lente, cachée sous les arbres. Elle avance vers le village.
 export const MONSTER_HP = 3;
+export const EMERGE_TIME = 160; // secondes avant que la bête sorte du nid
 
 const skin = new THREE.MeshStandardMaterial({ color: '#2a2433', roughness: 0.9, flatShading: true });
 const moss = new THREE.MeshStandardMaterial({ color: '#3b5a3a', roughness: 1, flatShading: true });
@@ -85,21 +86,74 @@ export class Monster {
     }
     body.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 
+    this.buildNest(scene);
     this.growl = new Loop('growl', this.root.position);
     this.reset();
   }
 
+  buildNest(scene) {
+    // le nid : cratère de roches, fissures lumineuses, spores qui montent
+    const n = new THREE.Group(); scene.add(n); this.nest = n;
+    const rock = new THREE.MeshStandardMaterial({ color: '#3b3440', roughness: 1, flatShading: true });
+    const crackMat = new THREE.MeshBasicMaterial({ color: '#5affd6' });
+    this.crackMat = crackMat;
+    const mound = new THREE.Mesh(new THREE.CylinderGeometry(9, 13, 1.6, 14, 1, true), rock); mound.position.y = 0.3; n.add(mound);
+    const pit = new THREE.Mesh(new THREE.CircleGeometry(9, 20), new THREE.MeshBasicMaterial({ color: '#05060a' })); pit.rotation.x = -Math.PI / 2; pit.position.y = 0.6; n.add(pit);
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2;
+      const r = new THREE.Mesh(lumpy(1.2 + Math.random() * 1.4, 0, 40 + i, 0.3), rock);
+      r.position.set(Math.cos(a) * (9.5 + Math.random() * 2), 0.8 + Math.random(), Math.sin(a) * (9.5 + Math.random() * 2));
+      r.rotation.set(Math.random(), Math.random(), Math.random()); n.add(r);
+    }
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2, len = 4 + Math.random() * 7;
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.05, len), crackMat);
+      c.position.set(Math.cos(a) * (9 + len / 2), 0.15, Math.sin(a) * (9 + len / 2)); c.rotation.y = -a + Math.PI / 2; n.add(c);
+    }
+    // tentacules qui ondulent hors du trou
+    this.tendrils = [];
+    for (let i = 0; i < 6; i++) {
+      const t = new THREE.Group(); const a = (i / 6) * Math.PI * 2;
+      t.position.set(Math.cos(a) * 6, 0.5, Math.sin(a) * 6); n.add(t);
+      let parent = t;
+      for (let k = 0; k < 5; k++) {
+        const seg = new THREE.Mesh(new THREE.ConeGeometry(0.45 - k * 0.07, 1.6, 6), skin); seg.position.y = k === 0 ? 0.8 : 1.4; parent.add(seg); parent = seg;
+      }
+      this.tendrils.push(t);
+    }
+    this.nestLight = new THREE.PointLight('#5affd6', 120, 40, 1.8); this.nestLight.position.y = 3; n.add(this.nestLight);
+  }
+
+  // choisit l'emplacement du nid, loin du village et du canon
+  pickNest() {
+    for (let k = 0; k < 400; k++) {
+      const x = -420 + Math.random() * 840, z = -420 + Math.random() * 440;
+      const dv = Math.hypot(WORLD.village.x - x, WORLD.village.z - z);
+      const dc = Math.hypot(WORLD.cannon.x - x, WORLD.cannon.z - z);
+      if (dv > 420 && dv < 620 && dc > 260 && isForest(x, z)) return new THREE.Vector3(x, heightAt(x, z), z);
+    }
+    return new THREE.Vector3(-150, heightAt(-150, -300), -300);
+  }
+
+  get inNest() { return this.phase === 'nest'; }
+
   reset() {
-    const rng = Math.random;
     this.hp = MONSTER_HP;
     this.alive = true; this.dying = 0;
-    this.speed = 1.35; // m/s : lent… mais il ne s'arrête jamais
-    const x = -320 + rng() * 380, z = -400 + rng() * 80;
+    this.speed = 1.6; // m/s : lent… mais il ne s'arrête jamais
+    this.phase = 'nest'; this.emergeT = EMERGE_TIME;
+    this.nestPos = this.pickNest();
+    this.nest.position.copy(this.nestPos); this.nest.visible = true;
+    this.crackMat.color.set('#5affd6'); this.nestLight.intensity = 120;
+    this.tendrils.forEach((t) => (t.visible = true));
+    const x = this.nestPos.x, z = this.nestPos.z;
     this.pos = new THREE.Vector3(x, heightAt(x, z), z);
     this.heading = 0; this.walkT = 0; this.hurtT = 0; this.wanderT = 0; this.wander = 0;
     this.root.visible = true;
     this.root.position.copy(this.pos);
-    this.body.rotation.set(0, 0, 0); this.body.position.set(0, 0, 0);
+    this.body.rotation.set(0, 0, 0); this.body.position.set(0, -18, 0);
+    this.heading = Math.atan2(-(WORLD.village.x - x), -(WORLD.village.z - z));
+    this.root.rotation.y = this.heading;
     this.eyes.forEach((e) => e.material.color.set('#7dffe0'));
     this.eyeLight.intensity = 60;
     eyeGlowMat.opacity = 0.22;
@@ -107,6 +161,18 @@ export class Monster {
 
   // distance restante jusqu'au village
   distToVillage() { return Math.hypot(WORLD.village.x - this.pos.x, WORLD.village.z - this.pos.z) - WORLD.village.radius; }
+
+  // obus tombé dans le nid avant la sortie : la bête est ensevelie
+  destroyNest() {
+    if (!this.alive) return;
+    this.alive = false; this.hp = 0; this.phase = 'buried'; this.dying = 0;
+    roar(this.nestPos.clone().setY(this.nestPos.y + 3));
+    this.crackMat.color.set('#1a2422'); this.nestLight.intensity = 0;
+    this.tendrils.forEach((t) => (t.visible = false));
+    this.root.visible = false;
+    this.growl.set(0);
+    for (let i = 0; i < 4; i++) spawnSmoke(this.fx.smoke, this.nestPos.clone().add(new THREE.Vector3(0, 2, 0)), 20, { spread: 6, up: 3, size: 6, life: 8, color: '#3a3532', alpha: 0.5 });
+  }
 
   hit(damage) {
     if (!this.alive) return;
@@ -119,6 +185,31 @@ export class Monster {
   }
 
   update(dt, t) {
+    // le nid vit tant que la bête n'est pas sortie
+    if (this.nest.visible && this.phase !== 'buried') {
+      this.tendrils.forEach((td, i) => { td.rotation.x = Math.sin(t * 0.8 + i) * 0.4; td.rotation.z = Math.cos(t * 0.6 + i * 2) * 0.4; });
+      this.nestLight.intensity = 100 + 40 * Math.sin(t * 2.1);
+      if (Math.random() < dt * 6) this.fx.glow.emit({ pos: this.nestPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 14, 1, (Math.random() - 0.5) * 14)), vel: new THREE.Vector3(0, 1.5 + Math.random() * 2, 0), life: 4, size: 0.4, color: new THREE.Color('#5affd6'), alpha: 0.8, drag: 0.1 });
+    }
+    if (this.phase === 'nest') {
+      this.emergeT -= dt;
+      const rise = Math.max(0, 1 - this.emergeT / 25); // les 25 dernières secondes, elle remonte
+      this.body.position.y = -18 + rise * 18 + (rise > 0 ? Math.sin(t * 30) * 0.15 * rise : 0);
+      if (rise > 0 && Math.random() < dt * 8) spawnSmoke(this.fx.smoke, this.nestPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 12, 1, (Math.random() - 0.5) * 12)), 1, { spread: 2, up: 3, size: 3, life: 3, color: '#5e5040', alpha: 0.45 });
+      this.head.rotation.x = -0.5 * rise;
+      this.growl.move(this.nestPos.clone().setY(this.nestPos.y + 2));
+      this.growl.set(0.5 + 0.4 * Math.max(0, Math.sin(t * 0.4)) + rise * 0.4, 32 + Math.sin(t * 0.7) * 5);
+      if (this.emergeT <= 0) {
+        this.phase = 'walk';
+        this.body.position.y = 0;
+        roar(this.root.position.clone().setY(this.pos.y + 6));
+        this.fx.shake?.(0.6);
+        spawnSmoke(this.fx.smoke, this.nestPos.clone().add(new THREE.Vector3(0, 2, 0)), 60, { spread: 8, up: 5, size: 6, life: 6, color: '#5e5040', alpha: 0.5 });
+        this.tendrils.forEach((td) => (td.visible = false));
+        this.crackMat.color.set('#1f3a34');
+      }
+      return;
+    }
     if (!this.root.visible) return;
     if (this.dying > 0) {
       this.dying += dt;
@@ -132,10 +223,8 @@ export class Monster {
       if (this.dying < 3 && Math.random() < 0.6) spawnSmoke(this.fx.smoke, this.root.position.clone().add(new THREE.Vector3(0, 2, 0)), 1, { spread: 5, up: 1, size: 5, life: 4, color: '#5c5248', alpha: 0.4 });
       return;
     }
-    // direction : vers le village, avec un peu d'errance
-    this.wanderT -= dt;
-    if (this.wanderT <= 0) { this.wanderT = 6 + Math.random() * 8; this.wander = (Math.random() - 0.5) * 1.3; }
-    const goal = Math.atan2(-(WORLD.village.x - this.pos.x), -(WORLD.village.z - this.pos.z)) + this.wander;
+        // en ligne droite vers le village
+    const goal = Math.atan2(-(WORLD.village.x - this.pos.x), -(WORLD.village.z - this.pos.z));
     let d = goal - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
     this.heading += THREE.MathUtils.clamp(d, -0.15 * dt, 0.15 * dt);
     const sp = this.speed * (this.hurtT > 0 ? 0.3 : 1);

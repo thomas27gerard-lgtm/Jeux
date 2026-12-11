@@ -52,6 +52,7 @@ button.fire:not(:disabled):hover { background: #ff6b3f; }
 #sonar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #7a4dff, #ff3d7f); transition: width .1s; }
 
 #gun-hud { position: fixed; right: 12px; top: 60px; }
+#gun-hud .console { width: 230px; }
 .console {
   background: rgba(30, 22, 12, .85); border: 2px solid #e8a85a; border-radius: 10px;
   padding: 12px 14px; width: 250px;
@@ -73,3 +74,29 @@ button.fire:not(:disabled):hover { background: #ff6b3f; }
   position: fixed; left: 12px; top: 56px; width: 220px; height: 220px;
   border: 2px solid rgba(232, 168, 90, .6); border-radius: 10px; background: rgba(8, 10, 18, .6);
 }
+
+#prompt {
+  position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%);
+  background: rgba(10, 14, 26, .75); border: 1px solid #e8a85a; border-radius: 8px; padding: 6px 14px;
+  font-weight: bold; color: #ffd9a0; pointer-events: none; display: none;
+}
+#cross {
+  position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: rgba(255, 240, 220, .8); pointer-events: none; display: none; box-shadow: 0 0 4px #000;
+}
+#hurt { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle, transparent 40%, rgba(255, 20, 10, .55)); opacity: 0; transition: opacity .3s; }
+#sniper-overlay {
+  position: fixed; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at center, transparent 0 32vh, rgba(0,0,0,.96) 32.3vh);
+}
+#sniper-overlay::before, #sniper-overlay::after { content: ''; position: absolute; background: rgba(0,0,0,.85); }
+#sniper-overlay::before { left: 50%; top: 18vh; bottom: 18vh; width: 2px; margin-left: -1px; }
+#sniper-overlay::after { top: 50%; left: calc(50% - 32vh); right: calc(50% - 32vh); height: 2px; margin-top: -1px; }
+#scope-hud {
+  position: fixed; left: 50%; bottom: 140px; transform: translateX(-50%); width: 320px;
+  background: rgba(14, 22, 30, .82); border: 2px solid #6fd1ff; border-radius: 12px; padding: 10px 14px;
+}
+#scope-rows .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; }
+#scope-rows .row span { width: 120px; }
+#scope-rows .meter { flex: 1; height: 10px; background: #1c2233; border-radius: 5px; overflow: hidden; }
+#scope-rows .meter div { height: 100%; width: 0%; }

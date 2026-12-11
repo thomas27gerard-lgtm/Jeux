@@ -18,7 +18,7 @@
       l'éclaireur descend en quad dans la forêt, trouve la bête et marque ses coordonnées.
       Le tireur les encode&nbsp;et&nbsp;<b>BOUM</b>.</p>
     <button id="start">Jouer</button>
-    <p class="hint">Solo&nbsp;: <b>Tab</b> pour passer du canon au quad.</p>
+    <p class="hint">Solo&nbsp;: <b>Tab</b> pour passer d'un personnage à l'autre (l'éclaireur et le tireur).<br><b>E</b> pour interagir&nbsp;: monter sur le quad, s'asseoir au canon, prendre un obus ou le fusil.</p>
   </div>
 
   <!-- Fin de partie -->
@@ -49,23 +49,24 @@
     </div>
   </div>
 
-  <!-- Poste du tireur -->
+  <!-- Carnet du tireur (marques reçues) -->
   <div id="gun-hud" class="hidden">
     <div class="console">
-      <div class="lbl">COORDONNÉES DE TIR</div>
-      <div class="row">
-        <label>X <input id="in-x" type="number" inputmode="numeric" /></label>
-        <label>Y <input id="in-y" type="number" inputmode="numeric" /></label>
-      </div>
-      <div class="row">
-        <button id="btn-aim">Viser</button>
-        <button id="btn-fire" class="fire" disabled>FEU</button>
-      </div>
       <div id="gun-status" class="status">Canon prêt</div>
       <div class="lbl">MARQUES DE L'ÉCLAIREUR</div>
       <ul id="marks"><li class="empty">Aucune marque</li></ul>
     </div>
   </div>
+
+  <!-- Écouteur -->
+  <div id="scope-hud" class="hidden">
+    <div class="lbl">ÉCOUTEUR · cap <span id="scope-bearing">0°</span></div>
+    <div id="scope-rows"></div>
+  </div>
+  <div id="sniper-overlay" class="hidden"></div>
+  <div id="hurt"></div>
+  <div id="prompt"></div>
+  <div id="cross"></div>
 
   <canvas id="minimap" class="hidden" width="220" height="220"></canvas>
 

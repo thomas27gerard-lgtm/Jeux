@@ -3,6 +3,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { WORLD, heightAt, plateauHeight } from './world.js';
 import { spawnSmoke, spawnFire, spawnSparks, rand } from './particles.js';
 import { boom, clank, Loop } from './audio.js';
+import { DialConsole } from './dial.js';
+
+export const MAX_AMMO = 6;
 
 // LE canon. Entièrement modélisé en code (pièces nommées) pour pouvoir animer
 // chaque mécanisme : couronne dentée, pignons, volants, berceau, frein de recul,
@@ -54,7 +57,7 @@ function handwheelGeometry(r = 0.38) {
   return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
-function shellGeometry(scale = 1) {
+export function shellGeometry(scale = 1) {
   // obus : douille en laiton + ogive
   const pts = [
     [0, 0], [0.13, 0], [0.135, 0.03], [0.12, 0.05], [0.12, 0.7], [0.115, 0.72],
@@ -79,9 +82,11 @@ export class Cannon {
     this.recoil = 0; this.breech = 0; this.loadT = 0; this.trayT = 0;
     this.phase = 'ready'; this.phaseT = 0; this.loaded = true; this.hasCasing = false;
     this.casings = []; this.beaconT = 0; this.aimed = false;
+    this.ammo = 2; this.lastDist = null;
 
     this.buildBase();
     this.buildTurret();
+    this.syncRack();
     this.root.updateMatrixWorld(true);
 
     this.gearSound = new Loop('gears', this.root.position.clone().add(new THREE.Vector3(0, 2, 0)));
@@ -168,20 +173,23 @@ export class Cannon {
     this.travWheel.rotation.y = 0; t.add(this.travWheel);
 
     // pignon + volant de hausse (côté gauche)
-    this.elevPinion = mesh(gearGeometry(0.22, 10, 0.2, 0.08), M.steel, -0.55, PIVOT_H - 1.0 - 1.62 + 1.0, 1.0);
+    this.elevPinion = mesh(gearGeometry(0.22, 10, 0.2, 0.08), M.steel, -0.55, PIVOT_H - 1.55, 0.25);
     this.elevPinion.rotation.z = Math.PI / 2; t.add(this.elevPinion);
-    const ebox = mesh(new THREE.BoxGeometry(0.4, 0.6, 0.6), M.paint2, -1.5, 1.5, 1.0); t.add(ebox);
-    const eshaft = mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.0, 6), M.chrome, -1.0, 1.4, 1.0);
+    const ebox = mesh(new THREE.BoxGeometry(0.4, 0.6, 0.6), M.paint2, -2.45, 1.2, 0.2); t.add(ebox);
+    const eshaft = mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.9, 6), M.chrome, -1.5, 1.2, 0.2);
     eshaft.rotation.z = Math.PI / 2; t.add(eshaft);
-    this.elevWheel = mesh(handwheelGeometry(0.42), M.red, -1.85, 1.55, 1.0);
+    this.elevWheel = mesh(handwheelGeometry(0.42), M.red, -2.75, 1.3, 0.2);
     this.elevWheel.rotation.y = Math.PI / 2; t.add(this.elevWheel);
 
-    // siège du pointeur
-    const seatPost = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 6), M.steel, -2.1, 0.9, 1.6); t.add(seatPost);
-    t.add(mesh(new THREE.CylinderGeometry(0.3, 0.28, 0.1, 10), M.dark, -2.1, 1.38, 1.6));
-    t.add(mesh(new THREE.BoxGeometry(0.5, 0.5, 0.08), M.dark, -2.1, 1.65, 1.88));
-
-    // bouclier (deux ailes inclinées avec rivets)
+    // siège du pointeur (avec dossier, repose-pieds et accoudoir)
+    const seat = new THREE.Group(); seat.position.set(-2.1, 0.9, 2.1); t.add(seat); this.seat = seat;
+    seat.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.4, 8), M.steel, 0, 0.2, 0));
+    seat.add(mesh(new THREE.BoxGeometry(0.55, 0.08, 0.5), M.dark, 0, 0.93, 0));
+    seat.add(mesh(new THREE.BoxGeometry(0.5, 0.12, 0.45), new THREE.MeshStandardMaterial({ color: '#5a3b26', roughness: 0.8 }), 0, 1.0, 0));
+    seat.add(mesh(new THREE.BoxGeometry(0.5, 0.6, 0.08), new THREE.MeshStandardMaterial({ color: '#5a3b26', roughness: 0.8 }), 0, 1.35, 0.25));
+    seat.add(mesh(new THREE.BoxGeometry(0.06, 0.06, 0.7), M.steel, 0, 0.35, -0.45));
+    seat.add(mesh(new THREE.BoxGeometry(0.5, 0.04, 0.16), M.dark, 0, 0.35, -0.8));
+        // bouclier (deux ailes inclinées avec rivets)
     for (const sx of [-1, 1]) {
       const w = mesh(new THREE.BoxGeometry(1.5, 2.6, 0.08), M.paint, sx * 1.35, 2.3, -2.0);
       w.rotation.y = sx * 0.35; w.rotation.x = -0.08; t.add(w);
@@ -205,6 +213,7 @@ export class Cannon {
     this.beaconMat = M.amber;
 
     this.buildCradle();
+    this.dial = new DialConsole(t);
   }
 
   // --- Berceau (bascule en hauteur) et tube (recule) ---------------------------
@@ -322,6 +331,7 @@ export class Cannon {
       pitch = Math.atan((v * v - Math.sqrt(disc)) / (g * dd)); // tir tendu
     }
     if (pitch > 0.8) return { ok: false, reason: 'Hors de portée' };
+    this.lastDist = d;
     if (pitch < -0.1) pitch = -0.1;
     const yaw = Math.atan2(-dx, -dz);
     const time = (d - Math.cos(pitch) * L) / (v * Math.cos(pitch));
@@ -341,7 +351,17 @@ export class Cannon {
   }
 
   get isAiming() { return Math.abs(this.targetYaw - this.yaw) > 0.002 || Math.abs(this.targetPitch - this.pitch) > 0.002; }
-  get canFire() { return this.phase === 'ready' && !this.isAiming && this.aimed; }
+  get canFire() { return this.phase === 'ready' && !this.isAiming && this.aimed && this.ammo > 0; }
+
+  addAmmo() {
+    if (this.ammo >= MAX_AMMO) return false;
+    this.ammo++; this.syncRack(); clank(this.pivotWorld(), 1.6); return true;
+  }
+  syncRack() { this.rackShells.forEach((s, i) => (s.visible = i < this.ammo)); }
+
+  // position du siège (monde) et point de chargement (arrière de la tourelle)
+  seatWorld(out = new THREE.Vector3()) { return this.seat.localToWorld(out.set(0, 1.05, 0)); }
+  loadPointWorld(out = new THREE.Vector3()) { return this.turret.localToWorld(out.set(0, 1.0, 3.3)); }
 
   fire() {
     if (!this.canFire) return false;
@@ -413,6 +433,7 @@ export class Cannon {
     }
     this.applyPose();
     this.updateCasings(dt);
+    this.dial.update(dt, { aiming: moving, ready: this.canFire, ammo: this.ammo, dist: this.lastDist });
 
     // gyrophare : tourne et clignote pendant les manœuvres
     const busy = moving || this.phase !== 'ready';
@@ -450,9 +471,8 @@ export class Cannon {
     spawnSparks(this.fx.glow, m, 18, { speed: 30, life: 0.7 });
     this.fx.shake(1.0);
     boom(m, this.fx.listener(), { big: 1.3, delayed: false });
-    // on retire un obus du râtelier (visuel)
-    const s = this.rackShells.find((x) => x.visible); if (s) s.visible = false;
-    if (!this.rackShells.some((x) => x.visible)) setTimeout(() => this.rackShells.forEach((x) => (x.visible = true)), 1500);
+    // un obus de moins dans le râtelier
+    this.ammo = Math.max(0, this.ammo - 1); this.syncRack();
   }
 
   ejectCasing() {

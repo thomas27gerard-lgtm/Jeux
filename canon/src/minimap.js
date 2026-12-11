@@ -1,10 +1,10 @@
-import { WORLD, ROADS, heightAt, isForest, toGrid } from './world.js';
+import { WORLD, ROADS, LANDMARKS, heightAt, isForest, toGrid } from './world.js';
 
 // Carte vue de dessus avec la grille des coordonnées. La bête n'y apparaît jamais !
 export class Minimap {
   constructor(canvas) {
     this.c = canvas; this.ctx = canvas.getContext('2d');
-    this.big = false; this.marks = []; this.impacts = [];
+    this.big = false; this.marks = []; this.impacts = []; this.bearings = [];
     this.bg = document.createElement('canvas');
     this.bg.width = this.bg.height = 440;
     this.renderBackground();
@@ -14,7 +14,13 @@ export class Minimap {
     const s = this.big ? 440 : 220;
     this.c.width = this.c.height = s; this.c.style.width = this.c.style.height = s + 'px';
   }
-  clear() { this.marks = []; this.impacts = []; }
+  clear() { this.marks = []; this.impacts = []; this.bearings = []; }
+  // direction entendue à l'écouteur (ligne qui s'efface)
+  addBearing(from, dir, color) {
+    const l = Math.hypot(dir.x, dir.z) || 1;
+    this.bearings.push({ x: from.x, z: from.z, dx: dir.x / l, dz: dir.z / l, color, t: 25 });
+    if (this.bearings.length > 12) this.bearings.shift();
+  }
   setMarks(m) { this.marks = m.slice(); }
   addImpact(p) { this.impacts.push({ x: p.x, z: p.z }); if (this.impacts.length > 10) this.impacts.shift(); }
 
@@ -42,15 +48,32 @@ export class Minimap {
       ctx.beginPath(); ctx.moveTo(0, w(v)); ctx.lineTo(S, w(v)); ctx.stroke();
       if (v % 200 === 0) { ctx.fillText(String(v), w(v) + 2, S - 4); ctx.fillText(String(-v), 2, w(v) - 2); }
     }
+    // repères
+    ctx.font = 'bold 11px sans-serif';
+    for (const l of LANDMARKS) {
+      const x = w(l.x), z = w(l.z);
+      if (l.type === 'lake') { ctx.fillStyle = '#2a5a8a'; ctx.beginPath(); ctx.arc(x, z, (l.r / WORLD.size) * S, 0, Math.PI * 2); ctx.fill(); }
+      else { ctx.fillStyle = '#e8d2a0'; ctx.beginPath(); ctx.arc(x, z, 3, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = 'rgba(240,225,190,.9)'; ctx.fillText(l.name, x + 5, z - 4);
+    }
     // village
     ctx.fillStyle = '#ffb35c'; ctx.beginPath(); ctx.arc(w(WORLD.village.x), w(WORLD.village.z), 8, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#1a1208'; ctx.font = 'bold 10px sans-serif'; ctx.fillText('V', w(WORLD.village.x) - 3, w(WORLD.village.z) + 4);
   }
 
-  draw(quad, cannon) {
+  draw(chars, quad, cannon, ctrl, dt = 0) {
     const ctx = this.ctx, S = this.c.width;
     ctx.drawImage(this.bg, 0, 0, S, S);
     const w = (x) => (x / WORLD.size + 0.5) * S;
+    // lignes d'écoute
+    for (const b of this.bearings) {
+      b.t -= dt;
+      ctx.strokeStyle = b.color; ctx.globalAlpha = Math.max(0, Math.min(1, b.t / 10)) * 0.8; ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(w(b.x), w(b.z)); ctx.lineTo(w(b.x + b.dx * 900), w(b.z + b.dz * 900)); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+    this.bearings = this.bearings.filter((b) => b.t > 0);
     // canon + direction
     const cx = w(cannon.root.position.x), cz = w(cannon.root.position.z);
     ctx.strokeStyle = '#ffd38a'; ctx.lineWidth = 2;
@@ -73,10 +96,18 @@ export class Minimap {
     ctx.lineTo(qx - Math.sin(h + 2.5) * 5, qz - Math.cos(h + 2.5) * 5);
     ctx.lineTo(qx - Math.sin(h - 2.5) * 5, qz - Math.cos(h - 2.5) * 5);
     ctx.fill();
+    // personnages
+    chars.forEach((c, i) => {
+      if (c.mode !== 'foot') return;
+      ctx.fillStyle = i === ctrl ? '#ffffff' : (i === 0 ? '#6fa8ff' : '#ff9a6a');
+      ctx.beginPath(); ctx.arc(w(c.pos.x), w(c.pos.z), i === ctrl ? 4 : 3, 0, Math.PI * 2); ctx.fill();
+    });
     // repère N
     ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.fillText('N ↑', S - 30, 14);
-    const g = toGrid(quad.pos.x, quad.pos.z);
-    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 0, 110, 16);
-    ctx.fillStyle = '#8ff0ff'; ctx.font = '11px monospace'; ctx.fillText(`quad X${g.X} Y${g.Y}`, 3, 12);
+    const me = chars[ctrl];
+    const p = me.mode === 'quad' ? quad.pos : me.pos;
+    const g = toGrid(p.x, p.z);
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 0, 120, 16);
+    ctx.fillStyle = '#8ff0ff'; ctx.font = '11px monospace'; ctx.fillText(`moi X${g.X} Y${g.Y}`, 3, 12);
   }
 }
