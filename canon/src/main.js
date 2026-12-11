@@ -645,15 +645,18 @@ function exitQuad(c, release = true) {
   const left = new THREE.Vector3(-Math.cos(quad.heading), 0, Math.sin(quad.heading)).multiplyScalar(seat === 1 ? -1.6 : 1.6);
   c.pos.copy(quad.pos).add(left); c.pos.y = walkHeight(c.pos.x, c.pos.z);
   c.yaw = quad.heading; c.pitch = 0;
-  if (release && owned(c)) net.act('claim', { what: seat === 1 ? 'quadP' : 'quadD', on: false, slot: c.slot });
+  if (release && owned(c)) freeClaim(seat === 1 ? 'quadP' : 'quadD', c.slot);
 }
 function sitCannon(c) { c.mode = 'seat'; cannon.gunnerSeated = c; seatLook.yaw = 0; seatLook.pitch = -0.32; if (document.pointerLockElement) document.exitPointerLock(); }
 function standCannon(c, release = true) {
   c.mode = 'foot'; cannon.gunnerSeated = null;
   const p = cannon.turret.localToWorld(new THREE.Vector3(-3.7, 0, 2.1));
   c.pos.set(p.x, walkHeight(p.x, p.z), p.z); c.yaw = cannon.yaw; c.pitch = 0;
-  if (release && owned(c)) net.act('claim', { what: 'seat', on: false, slot: c.slot });
+  if (release && owned(c)) freeClaim('seat', c.slot);
 }
+// je quitte une place : je la libère tout de suite chez moi, et je préviens le chef de partie
+// (sinon on voit « quelqu'un est déjà là » le temps que la réponse arrive)
+function freeClaim(what, slot) { if (claims[what] === slot) claims[what] = -1; net.act('claim', { what, on: false, slot }); }
 // demande au chef de partie ; l'action se fait quand il accepte
 function request(what, then) { pending = { what, then, slot: net.solo ? mySlot : net.slot, t: performance.now() }; net.act('claim', { what, on: true, slot: mySlot }); }
 function applyClaims() {
@@ -696,7 +699,7 @@ function currentInteraction() {
   }
   if (near(RACK, 2.4)) {
     if (!busy && claims.rifle === -1) return { label: 'Prendre le fusil de précision', run: () => request('rifle', () => { setHeld(c, 'sniper'); clank(RACK, 2); }) };
-    if (c.held === 'sniper') return { label: 'Reposer le fusil', run: () => { setHeld(c, null); net.act('claim', { what: 'rifle', on: false, slot: c.slot }); } };
+    if (c.held === 'sniper') return { label: 'Reposer le fusil', run: () => { setHeld(c, null); freeClaim('rifle', c.slot); } };
   }
   if (quad.flipped && near(quad.pos, 3.2)) return { label: 'Maintiens E pour remettre le quad sur ses roues', hold: true };
   if (near(quad.pos, 2.8)) {
@@ -1106,7 +1109,7 @@ function hurtChar(c, friendly) {
     if (c.mode === 'quad') exitQuad(c);
     if (c.mode === 'seat') standCannon(c);
     c.ko = 6;
-    if (c.held === 'sniper') net.act('claim', { what: 'rifle', on: false, slot: c.slot });
+    if (c.held === 'sniper') freeClaim('rifle', c.slot);
     setHeld(c, null);
     if (c === me()) flashMsg(`${c.name} est à terre ! Retour à la colline…`, 4);
   }
