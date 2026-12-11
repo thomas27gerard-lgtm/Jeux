@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 REM Lance Le Canon sur ton PC (multijoueur sur ton réseau) : http://localhost:8787
-cd /d C:\JEUX\Jeux
+cd /d "C:\JEUX\JEUX canon\Jeux"
 git checkout claude/project-thread-bec8ia
 git pull
 cd canon

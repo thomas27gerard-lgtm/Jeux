@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
 REM Met « Le Canon » en ligne sur Fly.io (https://chantier-foret.fly.dev), à la place du jeu de chantier.
-REM Pour remettre le jeu de chantier : lance C:\JEUX\Mettre-en-ligne.bat comme avant.
+REM Pour remettre le jeu de chantier : demande à Claude (sauvegarde : C:\JEUX\fly-chantier-sauvegarde.toml).
 REM Les modèles 3D sous licence sont copiés depuis ton PC (ils ne sont pas sur GitHub).
-cd /d C:\JEUX\Jeux
+cd /d "C:\JEUX\JEUX canon\Jeux"
 git checkout claude/project-thread-bec8ia
 git pull
 cd canon
