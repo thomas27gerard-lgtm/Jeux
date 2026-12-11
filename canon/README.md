@@ -1,61 +1,47 @@
-# Le Canon (prototype)
+# Le Canon (v3)
 
-Deuxième jeu du dépôt : une colline surplombe une forêt dense et brumeuse. Quelque chose
-gronde sous les arbres. En haut, **LE canon**. Le tireur ne voit rien sous la canopée :
-l'éclaireur descend en quad, trouve la bête, la marque au télémètre laser et transmet les
-coordonnées. Le tireur les encode… BOUM. Bête abattue = village sauvé.
+Jeu coopératif (1 à 4 joueurs) dans le navigateur, en Three.js. La nuit, sous un ciel étoilé, une bête
+monte des profondeurs de la forêt brumeuse et marche vers le village. Les éclaireurs la trouvent, le QG
+calcule le tir, le canon tire. Trois manches, de plus en plus dures, avec un score à la fin.
 
-## Lancer en local (Windows)
+## Jouer
 
-```
-cd C:\JEUX\Jeux\canon
-npm install
-npm run dev
-```
-Puis ouvrir l'adresse affichée (http://localhost:5173).
+- **Sur ton PC** : double-clic sur `Jouer-en-local-canon.bat` (ouvre http://localhost:8787).
+- **En ligne** : `Mettre-en-ligne-canon.bat` met le jeu sur Fly.io. Un joueur clique « Créer une partie »,
+  envoie le lien (ou le code à 4 lettres) aux autres, qui cliquent « Rejoindre ».
+- En développement : `npm run serveur` dans un terminal, `npm run dev` dans un autre.
 
-## Déroulement
+## Le déroulé
 
-1. Un **nid** s'est ouvert quelque part dans la forêt : la bête remonte des profondeurs (compte à rebours).
-   Un obus dans le nid avant qu'elle sorte = victoire immédiate.
-2. Si elle sort, elle fonce **en ligne droite** vers le village : il faut la toucher 3 fois.
-3. Des **volants rouges** sortent du nid et attaquent les joueurs dans la forêt : le tireur peut les abattre
-   au fusil de précision depuis la colline.
-4. Le canon n'a que les obus de son râtelier : il faut aller les chercher **à la caisse** (à côté du canon).
+1. **Éclaireurs** (quad, pilote + passager) : écouteur (L) pour entendre le grondement, carte papier (M),
+   boussole (B). Pas de GPS ! Clic = marquer la cible au laser : les coordonnées partent à toute l'équipe.
+2. **QG / bunker** (à gauche du canon) : la **table de tir** donne l'azimut, la distance et, selon l'obus
+   et la charge de poudre, la hausse. « Noter dans le carnet » pour l'avoir au pupitre.
+3. **Canon** : régler AZ (degrés), HS (hausse), CH (charge 1 à 3) et l'obus, manivelle (Entrée), levier (F).
+4. **Corrections** : l'éclaireur dit « trop court », « à gauche »… (radio, touche T) et le tireur ajuste.
 
-## Commandes (solo : Tab pour passer de l'éclaireur au tireur)
+## Ennemis et munitions (affiché dans le bunker)
 
-| Touche | Effet |
+| Ennemi | Munition |
 |---|---|
-| Tab | changer de personnage |
-| E | interagir : monter/descendre du quad, s'asseoir au poste de tir, prendre un obus, le ranger dans le râtelier, prendre le fusil |
-| ZQSD / WASD | marcher ou conduire (Maj = courir / turbo, Espace = sauter) |
-| Souris | regarder (cliquer d'abord dans le jeu) |
-| Clic gauche | marquer au laser (à pied ou en quad) · tirer (fusil) |
-| Clic droit | lunette du fusil / zoom de l'écouteur |
-| L | écouteur : tourne-toi vers la forêt, le grondement est plus fort dans la bonne direction (la direction s'affiche sur la carte) |
-| H / R | phares / replacer le quad |
-| C / M | suivre l'obus / agrandir la carte |
+| La Bête (carapace) | Perforant d'abord (casse la carapace), puis 2 coups. L'explosif ricoche sur la carapace. Elle s'arrête parfois : c'est le moment. |
+| Volants rouges (au-dessus des arbres) | Shrapnel (éclate en l'air) ou fusil de précision. Attirés par la lumière. |
+| Rampants (meutes) | Explosif. Attention au tir ami à moins de 15 m ! |
+| — | Fumigène : colonne orange pour voir où tombe l'obus. Mortier (au QG) : fusées éclairantes. |
 
-**Au poste de tir** : taper les chiffres sur le pupitre (ou cliquer en haut/bas d'un tambour), ←→ pour choisir
-le tambour, ↑↓ pour le tourner, Espace ou − pour le signe, Entrée ou clic sur la manivelle pour pointer,
-F ou clic sur le levier pour tirer. Clic droit + souris pour regarder autour.
+Les obus se prennent dans les caisses devant le bunker et se rangent dans le râtelier du canon.
 
-Coordonnées : **X vers l'est, Y vers le nord**, en mètres (grille de 100 m sur la carte).
+## Touches
 
-## Organisation du code (`src/`)
+`ZQSD` bouger · `E` interagir (maintenir pour remettre le quad debout) · clic laser / tir · clic droit viser ·
+`Maj` courir / retenir son souffle au fusil · `R` recharger · `L` écouteur · `B` boussole · `M` carte ·
+`T` radio · `V` talkie-walkie (voix) · `H` phares · `C` suivre l'obus · `Échap` réglages · `Tab` (solo) changer de personnage.
 
-- `world.js` : relief, routes, zones (carte générée avec une graine fixe : identique chez tous les joueurs).
-- `environment.js` : sol, forêt (milliers d'arbres en instancing), village, lanternes, feu de camp.
-- `fog.js` : brouillard en hauteur (épais au ras du sol, mer de brume vue de la colline).
-- `sky.js` : ciel étoilé, voie lactée, lune, planète à anneaux et nuages volumétriques (raymarching).
-- `lights.js` : faisceaux lumineux, halos, champignons phosphorescents, lucioles, projecteur.
-- `cannon.js` : le canon, pièce par pièce, et sa séquence de tir (culasse, chargement, recul, douille).
-- `dial.js` : le pupitre vintage (tambours à chiffres, cadran, manivelle, levier).
-- `player.js` : les personnages à pied. `enemies.js` : les volants rouges. `landmarks.js` : lacs, cabanes, grand arbre, tour, moulin, pierres levées.
-- `quad.js`, `monster.js` : le véhicule de l'éclaireur et la bête.
-- `game.js` : état de la partie. Toutes les actions (marquer, tirer, impact) passent par ici :
-  c'est le point d'entrée prévu pour le multijoueur.
-- `audio.js` : tous les sons sont synthétisés (aucun fichier).
+## Fichiers
 
-Aucun asset sous licence n'est inclus : tout est modélisé en code.
+- `server/server.js` : serveur de parties (codes, 4 joueurs, reconnexion, l'hôte change si quelqu'un part).
+- `src/net.js`, `src/voice.js` : réseau et chat vocal (WebRTC, son 3D, filtre radio).
+- `src/bunker.js`, `src/ballistics.js` : QG, table de tir et balistique commune.
+- `src/enemies.js`, `src/monster.js` : volants, rampants, la Bête.
+- `public/textures/` : textures Poly Haven (CC0, libres).
+- `public/assets-licence/` : modèles 3D sous licence, **jamais envoyés sur GitHub** (copiés depuis ton PC).

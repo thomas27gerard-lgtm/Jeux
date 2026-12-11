@@ -30,43 +30,48 @@ function labelTexture(txt, w = 256, h = 64, size = 36) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-const DIGIT_MATS = [...Array(10)].map((_, i) => new THREE.MeshBasicMaterial({ map: digitTexture(String(i)) }));
-const SIGN_MATS = ['+', '−'].map((s) => new THREE.MeshBasicMaterial({ map: digitTexture(s, { bg: '#d9c9a3', fg: '#7a1a10' }) }));
+const MAT_CACHE = {};
+function faceMat(txt, red = false) {
+  const k = txt + red;
+  if (!MAT_CACHE[k]) MAT_CACHE[k] = new THREE.MeshBasicMaterial({ map: digitTexture(txt, red ? { bg: '#d9c9a3', fg: '#7a1a10' } : txt.length > 1 ? { bg: '#efe6cf', fg: '#1a3a5a' } : undefined) });
+  return MAT_CACHE[k];
+}
+const KINDS = {
+  digit: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'],
+  sign: ['+', '−'],
+  charge: ['1', '2', '3'],
+  shell: ['AP', 'HE', 'SH', 'FU'],
+};
 
-// Tambour à n faces (10 chiffres ou 2 signes, répétés pour faire 10 faces)
+// Tambour mécanique : les valeurs sont répétées pour faire au moins 8 faces
 class Drum {
-  constructor(kind, R = 0.07) {
-    this.kind = kind; this.value = 0; this.angle = 0;
+  constructor(kind, R = 0.07, width = 0.075) {
+    this.kind = kind; this.values = KINDS[kind]; this.value = 0; this.angle = 0;
     this.group = new THREE.Group();
     this.roll = new THREE.Group(); this.group.add(this.roll);
-    const n = 10;
+    const len = this.values.length;
+    const n = len * Math.ceil(8 / len); this.n = n;
     const fh = 2 * R * Math.tan(Math.PI / n) * 1.02;
-    const geo = new THREE.PlaneGeometry(0.075, fh);
+    const geo = new THREE.PlaneGeometry(width, fh);
     this.faces = [];
     for (let i = 0; i < n; i++) {
       const th = (i / n) * Math.PI * 2;
-      const mat = kind === 'sign' ? SIGN_MATS[i % 2] : DIGIT_MATS[i];
-      const f = new THREE.Mesh(geo, mat);
+      const f = new THREE.Mesh(geo, faceMat(this.values[i % len], kind === 'sign'));
       f.position.set(0, R * Math.sin(th), R * Math.cos(th));
       f.rotation.x = -th;
       f.userData.drum = this;
       this.roll.add(f); this.faces.push(f);
     }
-    // flasques latérales en laiton
     for (const sx of [-1, 1]) {
       const side = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.08, R * 1.08, 0.006, 20), darkBrass);
-      side.rotation.z = Math.PI / 2; side.position.x = sx * 0.04; this.roll.add(side);
+      side.rotation.z = Math.PI / 2; side.position.x = sx * (width / 2 + 0.003); this.roll.add(side);
     }
   }
-  get faceCount() { return 10; }
-  set(v) {
-    const n = this.kind === 'sign' ? 2 : 10;
-    this.value = ((v % n) + n) % n;
-  }
+  set(v) { const n = this.values.length; this.value = ((v % n) + n) % n; }
   step(d) { this.set(this.value + d); }
-  // index de face à afficher (le signe se répète sur 10 faces)
+  get label() { return this.values[this.value]; }
   update(dt) {
-    const target = (this.value / 10) * Math.PI * 2;
+    const target = (this.value / this.n) * Math.PI * 2;
     let diff = target - this.angle;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     this.angle += diff * Math.min(1, dt * 12);
@@ -95,27 +100,40 @@ export class DialConsole {
     // support
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.8, 8), steel); post.position.set(0, -0.9, -0.55); post.rotation.x = 0.75; g.add(post);
 
-    // deux rangées de tambours : X et Y (signe + 3 chiffres)
+    // rangées : AZIMUT (ddd.d), HAUSSE (±dd.d), CHARGE et OBUS
     this.rows = [];
     this.drums = [];
-    ['X', 'Y'].forEach((name, r) => {
-      const y = r === 0 ? 0.1 : -0.1;
-      const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.08), new THREE.MeshBasicMaterial({ map: labelTexture(name, 64, 64, 44) }));
-      lab.position.set(-0.36, y, 0.002); g.add(lab);
-      // fenêtre (cadre en laiton)
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.09, 0.02), darkBrass); frame.position.set(-0.06, y, -0.02); g.add(frame);
-      const drums = [new Drum('sign'), new Drum('digit'), new Drum('digit'), new Drum('digit')];
-      drums.forEach((d, i) => {
-        d.group.position.set(-0.2 + i * 0.09, y, -0.06);
+    const ROWS = [
+      { name: 'AZ', y: 0.15, kinds: ['digit', 'digit', 'digit', 'digit'], dot: 3 },
+      { name: 'HS', y: 0.02, kinds: ['sign', 'digit', 'digit', 'digit'], dot: 3 },
+      { name: 'CH', y: -0.11, kinds: ['charge', 'shell'], wide: [0, 1] },
+    ];
+    ROWS.forEach((row, r) => {
+      const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.06), new THREE.MeshBasicMaterial({ map: labelTexture(row.name, 96, 64, 40) }));
+      lab.position.set(-0.36, row.y, 0.002); g.add(lab);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.09, 0.02), darkBrass); frame.position.set(-0.06, row.y, -0.02); g.add(frame);
+      const drums = [];
+      let x = -0.21;
+      row.kinds.forEach((k, i) => {
+        const wide = k === 'shell';
+        const d = new Drum(k, 0.07, wide ? 0.12 : 0.075);
+        if (i === row.dot) x += 0.022; // virgule
+        d.group.position.set(x + (wide ? 0.08 : 0), row.y, -0.06);
+        x += wide ? 0.2 : 0.085;
         d.row = r; d.idx = i;
-        g.add(d.group); this.drums.push(d);
+        g.add(d.group); this.drums.push(d); drums.push(d);
       });
+      if (row.dot) {
+        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.008, 8), new THREE.MeshBasicMaterial({ color: '#e8d2a0' }));
+        dot.position.set(-0.21 + 0.085 * 3 - 0.003, row.y - 0.03, 0.004); g.add(dot);
+      }
       this.rows.push(drums);
     });
-    // curseur (petite flèche sous le tambour sélectionné)
+    this.rows[2][0].set(1); // charge 2 par défaut
+    this.rows[2][1].set(1); // obus explosif
     this.cursor = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.025, 3), new THREE.MeshBasicMaterial({ color: '#ffcf6b' }));
     this.cursor.rotation.z = Math.PI; g.add(this.cursor);
-    this.sel = { row: 0, idx: 1 };
+    this.sel = { row: 0, idx: 0 };
 
     // cadran de distance (aiguille)
     const gauge = new THREE.Group(); gauge.position.set(0.27, 0.02, 0.0); g.add(gauge);
@@ -182,32 +200,31 @@ export class DialConsole {
   }
 
   // lecture des valeurs encodées
-  value(row) {
-    const d = this.rows[row];
-    const n = d[1].value * 100 + d[2].value * 10 + d[3].value;
-    return d[0].value === 1 ? -n : n;
-  }
-  setValue(row, v) {
-    const d = this.rows[row];
-    const a = Math.min(999, Math.abs(Math.round(v)));
-    d[0].set(v < 0 ? 1 : 0); d[1].set(Math.floor(a / 100)); d[2].set(Math.floor(a / 10) % 10); d[3].set(a % 10);
-  }
+  get az() { const d = this.rows[0]; return d[0].value * 100 + d[1].value * 10 + d[2].value + d[3].value / 10; }
+  get el() { const d = this.rows[1]; const n = d[1].value * 10 + d[2].value + d[3].value / 10; return d[0].value === 1 ? -n : n; }
+  get charge() { return this.rows[2][0].value + 1; }
+  get shell() { return this.rows[2][1].label; }
+  setAz(v) { const a = Math.round(((v % 360) + 360) % 360 * 10); const d = this.rows[0]; d[0].set(Math.floor(a / 1000)); d[1].set(Math.floor(a / 100) % 10); d[2].set(Math.floor(a / 10) % 10); d[3].set(a % 10); }
+  setEl(v) { const a = Math.min(999, Math.round(Math.abs(v) * 10)); const d = this.rows[1]; d[0].set(v < 0 ? 1 : 0); d[1].set(Math.floor(a / 100)); d[2].set(Math.floor(a / 10) % 10); d[3].set(a % 10); }
+  setShell(id) { const i = KINDS.shell.indexOf(id); if (i >= 0) this.rows[2][1].set(i); }
 
-  select(row, idx) { this.sel.row = (row + 2) % 2; this.sel.idx = Math.max(0, Math.min(3, idx)); }
+  select(row, idx) { this.sel.row = (row + this.rows.length) % this.rows.length; this.sel.idx = Math.max(0, Math.min(this.rows[this.sel.row].length - 1, idx)); }
   moveSel(d) {
-    let i = this.sel.idx + d, r = this.sel.row;
-    if (i > 3) { i = 0; r = (r + 1) % 2; }
-    if (i < 0) { i = 3; r = (r + 1) % 2; }
+    let r = this.sel.row, i = this.sel.idx + d;
+    if (i >= this.rows[r].length) { r = (r + 1) % this.rows.length; i = 0; }
+    if (i < 0) { r = (r - 1 + this.rows.length) % this.rows.length; i = this.rows[r].length - 1; }
     this.select(r, i);
   }
   stepSel(d) { this.rows[this.sel.row][this.sel.idx].step(d); }
   typeDigit(n) {
-    const drum = this.rows[this.sel.row][this.sel.idx];
-    if (drum.kind === 'sign') { this.moveSel(1); }
-    this.rows[this.sel.row][this.sel.idx].set(n);
+    let drum = this.rows[this.sel.row][this.sel.idx];
+    if (drum.kind === 'sign') { this.moveSel(1); drum = this.rows[this.sel.row][this.sel.idx]; }
+    if (drum.kind === 'digit') drum.set(n);
+    else if (drum.kind === 'charge') { if (n >= 1 && n <= 3) drum.set(n - 1); }
+    else if (drum.kind === 'shell') { if (n >= 1 && n <= 4) drum.set(n - 1); }
     this.moveSel(1);
   }
-  toggleSign() { this.rows[this.sel.row][0].step(1); }
+  toggleSign() { this.rows[1][0].step(1); }
 
   // clic souris sur un tambour : moitié haute = +1, moitié basse = -1
   click(hit) {
@@ -224,6 +241,7 @@ export class DialConsole {
   pullLever() { this.leverPull = 1; }
 
   update(dt, { aiming, ready, ammo, dist }) {
+    void 0;
     this.drums.forEach((d) => d.update(dt));
     const sd = this.rows[this.sel.row][this.sel.idx];
     this.cursor.position.set(sd.group.position.x, sd.group.position.y - 0.065, 0.01);

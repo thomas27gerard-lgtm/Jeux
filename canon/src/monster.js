@@ -4,7 +4,7 @@ import { Loop, roar } from './audio.js';
 import { spawnSmoke, spawnSparks } from './particles.js';
 
 // La bête : énorme, lente, cachée sous les arbres. Elle avance vers le village.
-export const MONSTER_HP = 3;
+export const MONSTER_HP = 2; // + la carapace à briser d'abord
 export const EMERGE_TIME = 160; // secondes avant que la bête sorte du nid
 
 const skin = new THREE.MeshStandardMaterial({ color: '#2a2433', roughness: 0.9, flatShading: true });
@@ -51,6 +51,14 @@ export class Monster {
     for (let i = 0; i < 6; i++) {
       const s = new THREE.Mesh(new THREE.ConeGeometry(0.35, 2.2, 5), bone);
       s.position.set(0, 8.8 - i * 0.25, 2.6 - i * 1.1); s.rotation.x = -0.5; body.add(s);
+    }
+    // carapace : plaques sombres et luisantes sur le dos (cassée par un obus perforant)
+    this.armor = new THREE.Group(); body.add(this.armor);
+    const plateMat = new THREE.MeshStandardMaterial({ color: '#2c3036', metalness: 0.5, roughness: 0.35, flatShading: true });
+    for (let i = 0; i < 7; i++) for (const sx of [-1, 1]) {
+      const pl = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 0), plateMat);
+      pl.scale.set(1.3, 0.35, 1.1); pl.position.set(sx * (1.4 + Math.sin(i) * 0.3), 7.4 + Math.sin(i * 0.9) * 0.4, 3.2 - i * 1.25);
+      pl.rotation.set(0.2, i, sx * 0.55); this.armor.add(pl);
     }
     // tête basse
     const head = new THREE.Group(); head.position.set(0, 4.6, -5.6); body.add(head); this.head = head;
@@ -137,12 +145,14 @@ export class Monster {
 
   get inNest() { return this.phase === 'nest'; }
 
-  reset() {
+  reset(opts = {}) {
     this.hp = MONSTER_HP;
     this.alive = true; this.dying = 0;
-    this.speed = 1.6; // m/s : lent… mais il ne s'arrête jamais
-    this.phase = 'nest'; this.emergeT = EMERGE_TIME;
-    this.nestPos = this.pickNest();
+    this.speed = opts.speed || 1.6; // m/s : lent… mais il s'arrête parfois pour fouiller le sol
+    this.phase = 'nest'; this.emergeT = opts.emerge || EMERGE_TIME;
+    this.armored = true; this.armor.visible = true;
+    this.pauseT = 0; this.nextPause = 40 + Math.random() * 20; this.stepAcc = 0; this.stepSide = 1;
+    this.nestPos = opts.nest ? new THREE.Vector3(opts.nest.x, heightAt(opts.nest.x, opts.nest.z), opts.nest.z) : this.pickNest();
     this.nest.position.copy(this.nestPos); this.nest.visible = true;
     this.crackMat.color.set('#5affd6'); this.nestLight.intensity = 120;
     this.tendrils.forEach((t) => (t.visible = true));
@@ -172,6 +182,34 @@ export class Monster {
     this.root.visible = false;
     this.growl.set(0);
     for (let i = 0; i < 4; i++) spawnSmoke(this.fx.smoke, this.nestPos.clone().add(new THREE.Vector3(0, 2, 0)), 20, { spread: 6, up: 3, size: 6, life: 8, color: '#3a3532', alpha: 0.5 });
+  }
+
+  // obus perforant : la carapace vole en éclats
+  breakArmor() {
+    if (!this.armored) return;
+    this.armored = false; this.armor.visible = false; this.hurtT = 1.5;
+    roar(this.root.position.clone().setY(this.pos.y + 6));
+    const p = this.root.position.clone().setY(this.pos.y + 7);
+    spawnSparks(this.fx.glow, p, 60, { color: '#d8e0ff', speed: 22, life: 1.4 });
+    spawnSmoke(this.fx.smoke, p, 30, { spread: 3, up: 3, size: 3, life: 4, color: '#3a3d44', alpha: 0.5 });
+  }
+
+  snapshot() {
+    return { ph: this.phase, x: +this.pos.x.toFixed(1), z: +this.pos.z.toFixed(1), h: +this.heading.toFixed(3), hp: this.hp, ar: this.armored ? 1 : 0, e: +this.emergeT.toFixed(1), al: this.alive ? 1 : 0, dy: this.dying > 0 ? 1 : 0, pa: +this.pauseT.toFixed(1), nx: +this.nestPos.x.toFixed(1), nz: +this.nestPos.z.toFixed(1), sp: this.speed };
+  }
+  // CLIENT : applique l'état de l'hôte
+  applySnapshot(m) {
+    if (Math.abs(m.nx - this.nestPos.x) > 0.5 || Math.abs(m.nz - this.nestPos.z) > 0.5 || (this.phase === 'buried' && m.ph === 'nest') || (!this.alive && m.al)) {
+      this.reset({ nest: { x: m.nx, z: m.nz }, speed: m.sp, emerge: m.e });
+    }
+    if (this.phase === 'nest' && m.ph === 'walk') { this.emergeT = 0; }
+    if (m.ph === 'buried' && this.phase !== 'buried') this.destroyNest();
+    this.net = m; this.speed = m.sp; this.pauseT = m.pa;
+    if (this.phase === 'nest') this.emergeT = m.e;
+    if (this.armored && !m.ar) this.breakArmor();
+    if (m.hp < this.hp && this.alive) { this.hp = m.hp + 1; this.hit(1); }
+    this.hp = m.hp;
+    if (!m.al && this.alive && m.dy) { this.alive = false; this.dying = 0.0001; }
   }
 
   hit(damage) {
@@ -224,12 +262,35 @@ export class Monster {
       return;
     }
         // en ligne droite vers le village
-    const goal = Math.atan2(-(WORLD.village.x - this.pos.x), -(WORLD.village.z - this.pos.z));
-    let d = goal - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
-    this.heading += THREE.MathUtils.clamp(d, -0.15 * dt, 0.15 * dt);
-    const sp = this.speed * (this.hurtT > 0 ? 0.3 : 1);
-    this.pos.x += -Math.sin(this.heading) * sp * dt;
-    this.pos.z += -Math.cos(this.heading) * sp * dt;
+    if (!this.remote) {
+      const goal = Math.atan2(-(WORLD.village.x - this.pos.x), -(WORLD.village.z - this.pos.z));
+      let d = goal - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.heading += THREE.MathUtils.clamp(d, -0.15 * dt, 0.15 * dt);
+    }
+    // pauses régulières : elle fouille le sol (le moment idéal pour tirer)
+    if (!this.remote) {
+      if (this.pauseT > 0) this.pauseT -= dt;
+      else { this.nextPause -= dt; if (this.nextPause <= 0) { this.pauseT = 12; this.nextPause = 40 + Math.random() * 20; } }
+    } else this.pauseT = Math.max(0, this.pauseT - dt);
+    const paused = this.pauseT > 0;
+    const sp = paused ? 0 : this.speed * (this.hurtT > 0 ? 0.3 : 1);
+    if (this.remote && this.net) {
+      // suit la position de l'hôte (en anticipant un peu)
+      const tx = this.net.x, tz = this.net.z;
+      this.pos.x += (tx - this.pos.x) * Math.min(1, dt * 2); this.pos.z += (tz - this.pos.z) * Math.min(1, dt * 2);
+      let dh = this.net.h - this.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); this.heading += dh * Math.min(1, dt * 3);
+      this.net.x += -Math.sin(this.net.h) * sp * dt; this.net.z += -Math.cos(this.net.h) * sp * dt;
+    } else {
+      this.pos.x += -Math.sin(this.heading) * sp * dt;
+      this.pos.z += -Math.cos(this.heading) * sp * dt;
+    }
+    // empreintes
+    this.stepAcc += sp * dt;
+    if (this.stepAcc > 2.8) { this.stepAcc = 0; this.stepSide *= -1; this.onStep?.(this.pos, this.heading, this.stepSide); }
+    if (paused && Math.random() < dt * 4) {
+      const p = new THREE.Vector3(0, 0.5, -7); this.root.localToWorld(p);
+      spawnSmoke(this.fx.smoke, p, 2, { spread: 1.5, up: 1.2, size: 2, life: 2.5, color: '#5e5040', alpha: 0.4 });
+    }
     this.pos.y = heightAt(this.pos.x, this.pos.z);
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.heading;
@@ -241,7 +302,7 @@ export class Monster {
     this.body.position.y = Math.abs(Math.sin(w)) * 0.35;
     this.body.rotation.z = Math.sin(w) * 0.04;
     this.head.rotation.y = Math.sin(t * 0.3) * 0.35;
-    this.head.rotation.x = Math.sin(t * 0.5) * 0.08 + (this.hurtT > 0 ? -0.4 : 0);
+    this.head.rotation.x = Math.sin(t * 0.5) * 0.08 + (this.hurtT > 0 ? -0.4 : 0) + (paused ? 0.45 + Math.sin(t * 6) * 0.1 : 0);
     this.jaw.position.y = -1.1 - (Math.sin(t * 0.8) * 0.5 + 0.5) * 0.25 - (this.hurtT > 0 ? 0.5 : 0);
     this.hurtT = Math.max(0, this.hurtT - dt);
     // yeux qui pulsent

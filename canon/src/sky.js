@@ -14,6 +14,10 @@ export function createSky() {
     uMoonDir: { value: MOON_DIR.clone() },
     uCam: { value: new THREE.Vector3() },
     uCloudQuality: { value: 1 },
+    uAurora: { value: 0 },
+    uMeteorA: { value: new THREE.Vector3(0, 1, 0) },
+    uMeteorB: { value: new THREE.Vector3(0, 1, 0) },
+    uMeteorT: { value: -1 },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms,
@@ -31,7 +35,8 @@ export function createSky() {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec3 uHorizon, uZenith, uPlanetDir, uMoonDir, uCam;
-      uniform float uCloudQuality;
+      uniform float uCloudQuality, uAurora, uMeteorT;
+      uniform vec3 uMeteorA, uMeteorB;
       varying vec3 vDir;
 
       float hash( vec3 p ) {
@@ -144,6 +149,29 @@ export function createSky() {
           ring *= 0.6 + 0.4 * sin( r * 40.0 );
           bool behind = pd < R && dot( rel, pup ) > 0.0;
           if ( !behind ) col = mix( col, vec3( 0.95, 0.8, 0.62 ), ring * 0.7 );
+        }
+        // étoile filante : une traînée entre A et B
+        if ( uMeteorT >= 0.0 && uMeteorT <= 1.0 ) {
+          vec3 head = normalize( mix( uMeteorA, uMeteorB, uMeteorT ) );
+          vec3 tail = normalize( mix( uMeteorA, uMeteorB, max( 0.0, uMeteorT - 0.22 ) ) );
+          vec3 seg = head - tail; float sl = max( dot( seg, seg ), 1e-6 );
+          float k = clamp( dot( d - tail, seg ) / sl, 0.0, 1.0 );
+          float dist = length( d - ( tail + seg * k ) );
+          float fade = sin( uMeteorT * 3.14159 );
+          col += vec3( 0.85, 0.95, 1.0 ) * smoothstep( 0.0016, 0.0, dist ) * k * k * fade * 2.5;
+        }
+        // aurore (victoire) : rideaux verts et violets qui ondulent
+        if ( uAurora > 0.001 && d.y > 0.02 ) {
+          float a = atan( d.x, -d.z );
+          float curtain = 0.0;
+          for ( int i = 0; i < 3; i++ ) {
+            float fi = float( i );
+            float wave = sin( a * ( 3.0 + fi ) + uTime * ( 0.15 + fi * 0.07 ) + sin( a * 7.0 + uTime * 0.3 ) * 0.6 );
+            float hgt = 0.28 + 0.1 * fi + 0.06 * wave;
+            curtain += smoothstep( hgt - 0.2, hgt, d.y ) * smoothstep( hgt + 0.25, hgt, d.y ) * ( 0.6 + 0.4 * sin( a * 40.0 + fi * 3.0 + uTime * 0.8 ) );
+          }
+          vec3 ac = mix( vec3( 0.2, 1.0, 0.55 ), vec3( 0.65, 0.3, 1.0 ), smoothstep( 0.3, 0.6, d.y ) );
+          col += ac * curtain * 0.35 * uAurora;
         }
         // lune
         float md = dot( d, uMoonDir );

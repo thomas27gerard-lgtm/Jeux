@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD, heightAt, plateauHeight } from './world.js';
+import { WORLD, heightAt, plateauHeight, surfaceHeight } from './world.js';
 
 // Un personnage : il marche, monte sur le quad, s'assoit sur le canon,
 // porte un obus, le fusil ou l'écouteur. En solo on passe de l'un à l'autre (Tab) ;
@@ -10,7 +10,7 @@ const EYE = 1.65;
 export function walkHeight(x, z) {
   const C = WORLD.cannon;
   const d = Math.hypot(x - C.x, z - C.z);
-  const g = heightAt(x, z);
+  const g = surfaceHeight(x, z);
   if (d < 7.0) return Math.max(g, plateauHeight() + 0.4); // dalle béton
   return g;
 }
@@ -52,13 +52,13 @@ export class Character {
     if (mesh) this.heldMesh.add(mesh);
   }
 
-  update(dt, input, active, colliders) {
+  update(dt, input, active, colliders, slow = 1) {
     if (this.mode !== 'foot') return;
     let mx = 0, mz = 0;
     if (active && this.ko <= 0) {
       const f = (input.forward ? 1 : 0) - (input.back ? 1 : 0);
       const s = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-      const sp = (input.boost ? 8 : 4.6) * (this.held === 'shell' ? 0.7 : 1);
+      const sp = (input.boost ? 8 : 4.6) * (this.held === 'shell' ? 0.7 : 1) * slow;
       const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
       mx = (-sin * f + cos * s); mz = (-cos * f - sin * s);
       const len = Math.hypot(mx, mz) || 1;
@@ -84,7 +84,7 @@ export class Character {
     const sw = moving ? Math.sin(this.walkT) * 0.6 : 0;
     l.rotation.x = sw; r.rotation.x = -sw;
     const [al, ar] = this.model.userData.arms;
-    const carrying = this.held === 'shell' || this.held === 'sniper' || this.held === 'scope';
+    const carrying = !!this.held;
     al.rotation.x = carrying ? -1.2 : -sw * 0.8; ar.rotation.x = carrying ? -1.2 : sw * 0.8;
   }
 

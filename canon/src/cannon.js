@@ -4,6 +4,7 @@ import { WORLD, heightAt, plateauHeight } from './world.js';
 import { spawnSmoke, spawnFire, spawnSparks, rand } from './particles.js';
 import { boom, clank, Loop } from './audio.js';
 import { DialConsole } from './dial.js';
+import { CHARGES, SHELLS, BARREL_LEN as BL, seeded, gauss, rad } from './ballistics.js';
 
 export const MAX_AMMO = 6;
 
@@ -31,6 +32,8 @@ const M = {
   wood: new THREE.MeshLambertMaterial({ color: '#6b4a30', flatShading: true }),
 };
 
+const heatMat = new THREE.MeshStandardMaterial({ color: '#4f5a55', metalness: 0.6, roughness: 0.45, flatShading: true, emissive: new THREE.Color('#ff4a10'), emissiveIntensity: 0 });
+
 function mesh(geo, mat, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; return m;
 }
@@ -55,6 +58,19 @@ function handwheelGeometry(r = 0.38) {
   const hub = new THREE.CylinderGeometry(0.07, 0.07, 0.12, 8); hub.rotateX(Math.PI / 2); parts.push(hub);
   const knob = new THREE.CylinderGeometry(0.035, 0.035, 0.18, 6); knob.rotateX(Math.PI / 2); knob.translate(r, 0, 0.1); parts.push(knob);
   return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+}
+
+export const SHELL_MATS = {};
+for (const [id, sh] of Object.entries(SHELLS)) SHELL_MATS[id] = new THREE.MeshStandardMaterial({ color: sh.color, metalness: 0.6, roughness: 0.45, flatShading: true });
+export const BAND_MATS = {};
+for (const [id, sh] of Object.entries(SHELLS)) BAND_MATS[id] = new THREE.MeshBasicMaterial({ color: sh.band });
+// obus typé : corps coloré + bague de couleur
+export function typedShell(type, scale = 1) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(shellGeometry(scale), SHELL_MATS[type] || M.brass); g.add(body);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.135 * scale, 0.135 * scale, 0.09 * scale, 12), BAND_MATS[type] || M.amber);
+  band.position.y = 0.32 * scale; g.add(band);
+  return g;
 }
 
 export function shellGeometry(scale = 1) {
@@ -82,7 +98,7 @@ export class Cannon {
     this.recoil = 0; this.breech = 0; this.loadT = 0; this.trayT = 0;
     this.phase = 'ready'; this.phaseT = 0; this.loaded = true; this.hasCasing = false;
     this.casings = []; this.beaconT = 0; this.aimed = false;
-    this.ammo = 2; this.lastDist = null;
+    this.rack = ['HE', 'AP']; this.lastDist = null; this.shot = null; this.heat = 0;
 
     this.buildBase();
     this.buildTurret();
@@ -201,12 +217,8 @@ export class Cannon {
     }
     // râtelier d'obus à l'arrière
     const rack = mesh(new THREE.BoxGeometry(2.0, 0.1, 0.6), M.dark, 0, 0.95, 3.0); t.add(rack);
-    const sh = shellGeometry(1.1);
     this.rackShells = [];
-    for (let i = 0; i < 6; i++) {
-      const s = new THREE.Mesh(sh, M.brass); s.rotation.x = -Math.PI / 2; s.position.set(-0.8 + i * 0.32, 1.0, 3.0);
-      t.add(s); this.rackShells.push(s);
-    }
+    this.rackGroup = new THREE.Group(); t.add(this.rackGroup);
     // gyrophare orange sur mât
     t.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.0, 6), M.steel, 0, 3.4, 2.4));
     this.beacon = mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.25, 10), M.amber, 0, 4.5, 2.4); t.add(this.beacon);
@@ -261,7 +273,7 @@ export class Cannon {
     ].map(([r, y]) => new THREE.Vector2(r, y));
     const tubeGeo = new THREE.LatheGeometry(prof, 20);
     tubeGeo.rotateX(-Math.PI / 2); tubeGeo.translate(0, 0, 1.6 - 0.2);
-    b.add(mesh(tubeGeo, M.steel));
+    b.add(mesh(tubeGeo, heatMat));
     // bagues de renfort
     for (const [z, r] of [[-1.2, 0.41], [-2.6, 0.38], [-4.1, 0.35]]) {
       const band = mesh(new THREE.CylinderGeometry(r, r, 0.18, 18), M.dark); band.rotation.x = Math.PI / 2; band.position.z = z; b.add(band);
@@ -351,20 +363,38 @@ export class Cannon {
   }
 
   get isAiming() { return Math.abs(this.targetYaw - this.yaw) > 0.002 || Math.abs(this.targetPitch - this.pitch) > 0.002; }
-  get canFire() { return this.phase === 'ready' && !this.isAiming && this.aimed && this.ammo > 0; }
+  get ammo() { return this.rack.length; }
+  get canFire() { return this.phase === 'ready' && !this.isAiming && this.rack.length > 0; }
 
-  addAmmo() {
-    if (this.ammo >= MAX_AMMO) return false;
-    this.ammo++; this.syncRack(); clank(this.pivotWorld(), 1.6); return true;
+  addAmmo(type = 'HE') {
+    if (this.rack.length >= MAX_AMMO) return false;
+    this.rack.push(type); this.syncRack(); clank(this.pivotWorld(), 1.6); return true;
   }
-  syncRack() { this.rackShells.forEach((s, i) => (s.visible = i < this.ammo)); }
+  setRack(list) { if (list.join() !== this.rack.join()) { this.rack = list.slice(); this.syncRack(); } }
+  syncRack() {
+    this.rackGroup.clear();
+    this.rack.forEach((type, i) => { const s = typedShell(type, 1.1); s.rotation.x = -Math.PI / 2; s.position.set(-0.8 + i * 0.32, 1.0, 3.0); this.rackGroup.add(s); });
+  }
+  // pointage direct en degrés (azimut depuis le nord, hausse)
+  aimDegrees(az, el) {
+    let dy = -rad(az) - this.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    this.targetYaw = this.yaw + dy; this.targetPitch = rad(el); this.aimed = true;
+  }
+  get azimuth() { let a = -this.yaw * 180 / Math.PI; a = ((a % 360) + 360) % 360; return a; }
+  get elevation() { return this.pitch * 180 / Math.PI; }
 
   // position du siège (monde) et point de chargement (arrière de la tourelle)
   seatWorld(out = new THREE.Vector3()) { return this.seat.localToWorld(out.set(0, 1.05, 0)); }
   loadPointWorld(out = new THREE.Vector3()) { return this.turret.localToWorld(out.set(0, 1.0, 3.3)); }
 
-  fire() {
-    if (!this.canFire) return false;
+  // spec : { type, charge, seed, yaw, pitch } (identique chez tous les joueurs)
+  fire(spec) {
+    if (this.phase !== 'ready') return false;
+    this.shot = spec;
+    if (spec.yaw != null) { this.yaw = this.targetYaw = spec.yaw; this.pitch = this.targetPitch = spec.pitch; }
+    const i = this.rack.indexOf(spec.type); if (i >= 0) { this.rack.splice(i, 1); this.syncRack(); }
+    this.loadShell.material = SHELL_MATS[spec.type] || M.brass;
     this.setPhase('open');
     return true;
   }
@@ -433,7 +463,9 @@ export class Cannon {
     }
     this.applyPose();
     this.updateCasings(dt);
-    this.dial.update(dt, { aiming: moving, ready: this.canFire, ammo: this.ammo, dist: this.lastDist });
+    this.dial.update(dt, { aiming: moving, ready: this.canFire, ammo: this.rack.length, dist: this.lastDist, rack: this.rack });
+    this.heat = Math.max(0, this.heat - dt * 0.12);
+    heatMat.emissiveIntensity = this.heat * 2.2;
 
     // gyrophare : tourne et clignote pendant les manœuvres
     const busy = moving || this.phase !== 'ready';
@@ -448,9 +480,16 @@ export class Cannon {
     this.setPhase('recoil');
     this.hasCasing = true;
     const m = this.muzzleWorld();
-    const dir = this.dirWorld();
-    const vel = dir.clone().multiplyScalar(MUZZLE_SPEED);
-    this.fx.spawnShell(m.clone().addScaledVector(dir, 0.6), vel);
+    const spec = this.shot || { type: 'HE', charge: 2, seed: 1 };
+    // dispersion reproductible (même graine chez tous les joueurs)
+    const rng = seeded(spec.seed);
+    const yaw = this.yaw + rad(0.12) * gauss(rng), pitch = this.pitch + rad(0.08) * gauss(rng);
+    const v = CHARGES[spec.charge] * SHELLS[spec.type].speed * (1 + 0.004 * gauss(rng));
+    const dir = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+    const start = this.pivotWorld().addScaledVector(dir, BL + 0.6);
+    this.fx.spawnShell(start, dir.clone().multiplyScalar(v), spec);
+    this.heat = 1;
+    this.fx.onShot?.(m, dir, spec.charge);
     // flash, flammes, fumée vers l'avant et par les fentes du frein de bouche
     this.muzzleLight.position.copy(m).addScaledVector(dir, 2);
     this.muzzleLight.intensity = 6000;
@@ -471,8 +510,6 @@ export class Cannon {
     spawnSparks(this.fx.glow, m, 18, { speed: 30, life: 0.7 });
     this.fx.shake(1.0);
     boom(m, this.fx.listener(), { big: 1.3, delayed: false });
-    // un obus de moins dans le râtelier
-    this.ammo = Math.max(0, this.ammo - 1); this.syncRack();
   }
 
   ejectCasing() {

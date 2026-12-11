@@ -109,6 +109,52 @@ export function regionName(x, z) {
   return `${dirs[k]} ${deName(lm.name)}`;
 }
 
+// --- Rivière, ponts, troncs couchés ---------------------------------------------
+export const RIVER = [[-490, 40], [-400, 12], [-320, -40], [-255, -105], [-150, -165], [-60, -125], [20, -62], [150, -22], [230, 8], [330, -22], [490, -45]];
+export const RIVER_W = 9; // largeur (m)
+const RSEGS = [];
+for (let i = 0; i < RIVER.length - 1; i++) RSEGS.push([...RIVER[i], ...RIVER[i + 1]]);
+
+export function riverInfo(x, z) {
+  let best = Infinity, bx = 0, bz = 0;
+  for (const [ax, az, cx, cz] of RSEGS) {
+    const dx = cx - ax, dz = cz - az;
+    let t = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz);
+    t = Math.max(0, Math.min(1, t));
+    const px = ax + dx * t, pz = az + dz * t;
+    const d = (px - x) ** 2 + (pz - z) ** 2;
+    if (d < best) { best = d; bx = px; bz = pz; }
+  }
+  return { dist: Math.sqrt(best), cx: bx, cz: bz };
+}
+
+// intersections route / rivière → ponts
+function segInter(a, b, c, d) {
+  const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]];
+  const den = r[0] * s[1] - r[1] * s[0];
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den;
+  const u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return { x: a[0] + r[0] * t, z: a[1] + r[1] * t, dir: Math.atan2(r[0], r[1]) };
+}
+export const BRIDGES = [];
+{
+  for (const road of ROADS) for (let i = 0; i < road.length - 1; i++)
+    for (let j = 0; j < RIVER.length - 1; j++) {
+      const p = segInter(road[i], road[i + 1], RIVER[j], RIVER[j + 1]);
+      if (p) BRIDGES.push({ ...p, len: 18, w: 5 });
+    }
+}
+
+// troncs couchés en travers de certaines routes (il faut les contourner)
+export const LOGS = [
+  { x: 15, z: -230, rot: Math.atan2(50, -100) + Math.PI / 2, len: 10 },
+  { x: -310, z: -190, rot: Math.atan2(-20, -140) + Math.PI / 2, len: 10 },
+  { x: 315, z: -175, rot: Math.atan2(-30, -150) + Math.PI / 2, len: 10 },
+  { x: -75, z: -20, rot: Math.atan2(90, 80) + Math.PI / 2, len: 10 },
+];
+
 // --- Relief -----------------------------------------------------------------
 function rawHeight(x, z) {
   // ondulations douces du sol de la forêt
@@ -157,7 +203,49 @@ export function heightAt(x, z) {
       h = l.y0 + (h - l.y0) * smooth(Math.max(0, (d - l.r * 0.7) / 30));
     }
   }
+  // lit de la rivière (gué peu profond)
+  const ri = riverInfo(x, z);
+  if (ri.dist < RIVER_W + 10) {
+    const wl = riverLevel(ri.cx, ri.cz);
+    const k = smooth(Math.min(1, Math.max(0, (ri.dist - RIVER_W * 0.5) / 10)));
+    const bed = wl - 1.1 * (1 - Math.min(1, ri.dist / (RIVER_W * 0.6)) * 0.5);
+    h = Math.min(h, bed + (Math.max(h, wl + 0.4) - bed) * k);
+  }
   return h;
+}
+
+const _rl = new Map();
+export function riverLevel(cx, cz) {
+  const k = Math.round(cx / 4) + ',' + Math.round(cz / 4);
+  if (!_rl.has(k)) _rl.set(k, rawHeight(cx, cz) - 0.9);
+  return _rl.get(k);
+}
+
+// hauteur d'un pont si on est dessus (sinon null)
+export function bridgeAt(x, z) {
+  for (const b of BRIDGES) {
+    const dx = x - b.x, dz = z - b.z;
+    const along = dx * Math.sin(b.dir) + dz * Math.cos(b.dir);
+    const side = dx * Math.cos(b.dir) - dz * Math.sin(b.dir);
+    if (Math.abs(along) < b.len / 2 && Math.abs(side) < b.w / 2) return b;
+  }
+  return null;
+}
+export function bridgeDeck(b) { return Math.max(rawHeight(b.x, b.z) + 0.3, riverLevel(b.x, b.z) + 1.4); }
+
+// surface où l'on roule / marche (sol, ou tablier d'un pont)
+export function surfaceHeight(x, z) {
+  const b = bridgeAt(x, z);
+  const h = heightAt(x, z);
+  return b ? Math.max(h, bridgeDeck(b)) : h;
+}
+
+// dans l'eau ? (ralentit le quad et les piétons)
+export function inWater(x, z) {
+  const ri = riverInfo(x, z);
+  if (ri.dist < RIVER_W * 0.6 && !bridgeAt(x, z)) return true;
+  for (const l of LANDMARKS) if (l.type === 'lake' && Math.hypot(x - l.x, z - l.z) < l.r + 4) return true;
+  return false;
 }
 
 export function plateauHeight() { return PLATEAU_H; }
@@ -175,5 +263,6 @@ export function isForest(x, z) {
   if (Math.hypot(x - V.x, z - V.z) < V.radius + 12) return false;
   if (distToRoad(x, z) < 7) return false;
   for (const l of LANDMARKS) if (Math.hypot(x - l.x, z - l.z) < l.r + (l.type === 'lake' ? 6 : 0)) return false;
+  if (riverInfo(x, z).dist < RIVER_W * 0.5 + 4) return false;
   return true;
 }

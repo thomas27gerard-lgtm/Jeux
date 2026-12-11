@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { WORLD, ROADS, heightAt, distToRoad, isForest, mulberry32, fbm, plateauHeight } from './world.js';
 
 // Shader de vent partagé (les arbres se balancent doucement)
-export const windUniforms = { uTime: { value: 0 } };
+export const windUniforms = { uTime: { value: 0 }, uGust: { value: new THREE.Vector4(0, 0, 0, -10) } }; // x,z source · y force · w temps
 
 function colorize(geo, color) {
   const c = new THREE.Color(color);
@@ -84,8 +84,8 @@ function roundTreeGeometry() {
 function windMaterial() {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = windUniforms.uTime;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
+    sh.uniforms.uTime = windUniforms.uTime; sh.uniforms.uGust = windUniforms.uGust;
+    sh.vertexShader = 'uniform float uTime; uniform vec4 uGust;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
        #ifdef USE_INSTANCING
@@ -93,6 +93,13 @@ function windMaterial() {
          float sway = max( transformed.y - 6.0, 0.0 ) * 0.016;
          transformed.x += sin( uTime * 0.9 + ph ) * sway;
          transformed.z += cos( uTime * 0.7 + ph * 1.3 ) * sway * 0.6;
+         // souffle du canon : une vague qui couche les arbres en s'éloignant
+         vec2 gd = instanceMatrix[3].xz - uGust.xz; float gr = length( gd );
+         float front = ( uTime - uGust.w ) * 340.0;
+         float g = exp( -pow( ( gr - front ) / 40.0, 2.0 ) ) * uGust.y * 40.0 / ( 40.0 + gr * 0.15 );
+         vec2 gdir = gd / max( gr, 1.0 );
+         transformed.x += gdir.x * g * sway * 3.0 * ( 1.0 / max( 0.5, length( instanceMatrix[0].xyz ) ) );
+         transformed.z += gdir.y * g * sway * 3.0 * ( 1.0 / max( 0.5, length( instanceMatrix[0].xyz ) ) );
        #endif`,
     );
   };
@@ -142,7 +149,7 @@ export function createForest() {
       im.setMatrixAt(i, m4);
       c.setHSL(0.36 + ((r * 13) % 1) * 0.12, 0.25, 0.42 + ((r * 53) % 1) * 0.25);
       im.setColorAt(i, c.multiplyScalar(2.2));
-      trunks.push([x, z, 0.7 * s]);
+      trunks.push([x, z, 0.7 * s, im, i]);
     });
     im.instanceMatrix.needsUpdate = true;
     im.computeBoundingSphere();
