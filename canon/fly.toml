@@ -1,5 +1,5 @@
 # Le Canon en ligne (Fly.io, serveurs à Paris)
-app = "canon-foret-nuit"
+app = "chantier-foret"
 primary_region = "cdg"
 
 [http_service]
