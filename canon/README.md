@@ -13,7 +13,7 @@ calcule le tir, le canon tire. Trois manches, de plus en plus dures, avec un sco
 
 ## Le déroulé
 
-1. **Éclaireurs** (quad, pilote + passager) : écouteur (L) pour entendre le grondement, carte papier (M),
+1. **Dans la forêt** (quad, pilote + passager ; pas de rôle, tout le monde peut tout faire) : écouteur (L) pour entendre le grondement, carte papier (M),
    boussole (B). Pas de GPS ! Clic = marquer la cible au laser : les coordonnées partent à toute l'équipe.
 2. **QG / bunker** (à gauche du canon) : la **table de tir** donne l'azimut, la distance et, selon l'obus
    et la charge de poudre, la hausse. « Noter dans le carnet » pour l'avoir au pupitre.

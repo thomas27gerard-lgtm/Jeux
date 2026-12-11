@@ -133,16 +133,16 @@ const table = new FiringTable(paper, cannon, (sol) => noteSolution(sol));
 // ---------------------------------------------------------------------------
 // Les 4 personnages (un par joueur ; en solo on passe de l'un à l'autre avec Tab)
 const SLOTS = [
-  { name: 'Éclaireur', color: '#3a6ea5', icon: '🧭' },
-  { name: 'Copilote', color: '#4a9a5a', icon: '🔭' },
-  { name: 'Tireur', color: '#a5553a', icon: '🎯' },
-  { name: 'Artificier', color: '#b59a3a', icon: '🧨' },
+  { name: 'Joueur bleu', color: '#3a6ea5', icon: '🔵' },
+  { name: 'Joueur vert', color: '#4a9a5a', icon: '🟢' },
+  { name: 'Joueur rouge', color: '#a5553a', icon: '🔴' },
+  { name: 'Joueur jaune', color: '#b59a3a', icon: '🟡' },
 ];
 const START = [
-  () => ({ x: quad.pos.x + 2, z: quad.pos.z }),
-  () => ({ x: quad.pos.x - 2, z: quad.pos.z + 1 }),
+  () => ({ x: C.x - 2, z: C.z + 11 }),
   () => ({ x: C.x + 2, z: C.z + 11 }),
-  () => ({ x: bunker.pos.x + 6, z: bunker.pos.z }),
+  () => ({ x: C.x + 6, z: C.z + 10 }),
+  () => ({ x: C.x - 6, z: C.z + 9 }),
 ];
 const chars = SLOTS.map((s, i) => { const p = START[i](); const c = new Character(scene, { name: s.name, color: s.color, x: p.x, z: p.z, yaw: 0 }); c.slot = i; c.heldType = null; c.litT = 0; c.ptt = false; return c; });
 
@@ -401,8 +401,17 @@ function hostUpdate(dt) {
   if (playing && ((monster.alive && !monster.inNest && monster.distToVillage() <= 0) || G.vhp <= 0)) {
     G.status = 'lost'; net.broadcast('end', { win: false, g: gameSummary() });
   }
-  // libère ce que tient un joueur parti
-  for (const k of Object.keys(claims)) if (claims[k] >= 0 && !occupied(claims[k])) { claims[k] = -1; sendClaims(); }
+  // libère ce que tient un joueur parti, ou une place « fantôme » (le joueur n'y est plus)
+  for (const k of Object.keys(claims)) {
+    const s = claims[k];
+    if (s < 0) { staleT[k] = 0; continue; }
+    if (!occupied(s)) { claims[k] = -1; staleT[k] = 0; sendClaims(); continue; }
+    const c = chars[s]; const mode = owned(c) ? c.mode : c.net?.md;
+    const held = owned(c) ? c.held : c.net?.hd;
+    const ok = k === 'seat' ? mode === 'seat' : k === 'rifle' ? held === 'sniper' : mode === 'quad';
+    staleT[k] = ok ? 0 : (staleT[k] || 0) + dt;
+    if (staleT[k] > 3) { claims[k] = -1; staleT[k] = 0; sendClaims(); }
+  }
 }
 
 function sendClaims() { net.broadcast('claims', { c: { ...claims } }); }
@@ -440,6 +449,7 @@ net.on('act', (m) => {
   }
 });
 let hostFlareT = 0;
+const staleT = {};
 
 // ---------------------------------------------------------------------------
 // Événements reçus (tout le monde)
@@ -645,7 +655,7 @@ function standCannon(c, release = true) {
   if (release && owned(c)) net.act('claim', { what: 'seat', on: false, slot: c.slot });
 }
 // demande au chef de partie ; l'action se fait quand il accepte
-function request(what, then) { pending = { what, then, slot: mySlot, t: performance.now() }; net.act('claim', { what, on: true, slot: mySlot }); }
+function request(what, then) { pending = { what, then, slot: net.solo ? mySlot : net.slot, t: performance.now() }; net.act('claim', { what, on: true, slot: mySlot }); }
 function applyClaims() {
   if (pending && claims[pending.what] === pending.slot) { const p = pending; pending = null; p.then(); applyModeUI(); }
   else if (pending && claims[pending.what] !== -1 && claims[pending.what] !== pending.slot) { pending = null; flashMsg('Quelqu’un a été plus rapide !', 2); }
@@ -698,6 +708,7 @@ function currentInteraction() {
     if (busy) return { label: 'Pose d’abord ce que tu portes', run: () => beep(220, 0.15) };
     return { label: 'S’asseoir au poste de tir', run: () => request('seat', () => sitCannon(c)) };
   }
+  if (claims.seat >= 0 && claims.seat !== c.slot && near(cannon.seatWorld(), 2.4)) return { label: `Poste de tir occupé par ${SLOTS[claims.seat].name}`, run: () => beep(220, 0.15) };
   return null;
 }
 
@@ -1350,6 +1361,7 @@ function tick() {
   updateFog(t);
   skyLife.update(dt, G.t);
 
+  if (net.online && started) mySlot = net.slot; // en ligne, mon personnage = ma place sur le serveur
   const playing = started && (G.status === 'playing' || G.status === 'inter');
   const c = me();
   // le quad : piloté par moi, ou par un autre joueur (on suit sa position)
