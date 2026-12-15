@@ -195,10 +195,21 @@ export function createSearchlight(scene, halos) {
   spot.position.set(0, 0, -0.6); head.add(spot);
   const tgt = new THREE.Object3D(); tgt.position.set(0, 0, -50); head.add(tgt); spot.target = tgt;
   halos.add(new THREE.Vector3(x, plateauHeight() + 3.9, z - 0.6), '#eef3ff', 5, 0);
+  const lensMat = lens.material;
   return {
-    update(t) {
-      yawG.rotation.y = Math.sin(t * 0.12) * 0.9;
-      head.rotation.x = -0.16 + Math.sin(t * 0.21) * 0.05;
+    pos: g.position.clone(),
+    // poste du pilote : derrière le projecteur, côté sud
+    operator: new THREE.Vector3(x, plateauHeight(), z + 1.6),
+    head,
+    eye(out = new THREE.Vector3()) { return head.localToWorld(out.set(0, 0.8, 1.3)); },
+    // ctl : { yaw, pitch, on } quand un joueur le pilote, sinon balayage automatique
+    update(t, ctl) {
+      if (ctl) { yawG.rotation.y = ctl.yaw; head.rotation.x = ctl.pitch; }
+      else { yawG.rotation.y = Math.sin(t * 0.12) * 0.9; head.rotation.x = -0.16 + Math.sin(t * 0.21) * 0.05; }
+      const on = !ctl || ctl.on;
+      spot.visible = on; beam.visible = on; lensMat.color.set(on ? '#fffbe6' : '#333');
     },
+    // point éclairé au sol (pour attirer les volants)
+    target(out = new THREE.Vector3()) { return head.localToWorld(out.set(0, 0, -180)); },
   };
 }

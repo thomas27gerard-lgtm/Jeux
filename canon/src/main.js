@@ -154,7 +154,8 @@ const occupied = (i) => net.solo || net.roster.some((p) => p.slot === i && p.onl
 const owned = (c) => net.solo || c.slot === net.slot;
 
 // demandes au « chef » de partie (l'hôte) : qui conduit le quad, qui est au canon, qui a le fusil
-const claims = { quadD: -1, quadP: -1, seat: -1, rifle: -1 };
+const claims = { quadD: -1, quadP: -1, seat: -1, rifle: -1, light: -1 };
+const lightCtl = { yaw: 0, pitch: -0.16, on: true };
 let pending = null;
 
 function buildRifleRack() {
@@ -390,7 +391,7 @@ function hostUpdate(dt) {
   if (playing || monster.dying > 0) monster.update(dt, G.t);
   const origin = playing && monster.alive ? (monster.inNest ? monster.nestPos : monster.pos) : null;
   const targets = chars.filter((c) => occupied(c.slot) && c.ko <= 0 && inForest(c)).map((c) => ({ slot: c.slot, pos: posOf(c), lit: c.litT > 0 || (c.mode === 'quad' && quad.headlights) }));
-  flyers.update(dt, { origin, targets, lures: flares.lures, rate: R.flyRate, max: R.flyMax, onHit: (slot, p) => net.broadcast('hurt', { s: slot, x: p.x, y: p.y, z: p.z }) });
+  flyers.update(dt, { origin, targets, lures: claims.light >= 0 && lightCtl.on ? [...flares.lures, searchlight.target()] : flares.lures, rate: R.flyRate, max: R.flyMax, onHit: (slot, p) => net.broadcast('hurt', { s: slot, x: p.x, y: p.y, z: p.z }) });
   crawlers.update(dt, {
     origin: playing && monster.alive && !monster.inNest ? monster.pos : (playing && G.round > 0 && monster.alive ? monster.nestPos : null),
     targets: chars.filter((c) => occupied(c.slot) && c.ko <= 0).map((c) => ({ slot: c.slot, pos: posOf(c) })),
@@ -408,7 +409,7 @@ function hostUpdate(dt) {
     if (!occupied(s)) { claims[k] = -1; staleT[k] = 0; sendClaims(); continue; }
     const c = chars[s]; const mode = owned(c) ? c.mode : c.net?.md;
     const held = owned(c) ? c.held : c.net?.hd;
-    const ok = k === 'seat' ? mode === 'seat' : k === 'rifle' ? held === 'sniper' : mode === 'quad';
+    const ok = k === 'seat' ? mode === 'seat' : k === 'light' ? mode === 'light' : k === 'rifle' ? held === 'sniper' : mode === 'quad';
     staleT[k] = ok ? 0 : (staleT[k] || 0) + dt;
     if (staleT[k] > 3) { claims[k] = -1; staleT[k] = 0; sendClaims(); }
   }
@@ -424,7 +425,7 @@ net.on('act', (m) => {
     case 'claim': {
       if (m.on && (claims[m.what] === -1 || claims[m.what] === s)) {
         if (m.what === 'quadD' && (quad.flipped)) break;
-        for (const k of Object.keys(claims)) if (claims[k] === s && k !== m.what && (m.what === 'quadD' || m.what === 'quadP' || m.what === 'seat')) { if (k !== 'rifle') claims[k] = -1; }
+        for (const k of Object.keys(claims)) if (claims[k] === s && k !== m.what && (m.what === 'quadD' || m.what === 'quadP' || m.what === 'seat' || m.what === 'light')) { if (k !== 'rifle') claims[k] = -1; }
         claims[m.what] = s;
       } else if (!m.on && claims[m.what] === s) claims[m.what] = -1;
       sendClaims();
@@ -544,6 +545,7 @@ net.on('p', (m) => {
   const c = chars[m.s]; if (!c || owned(c)) return;
   c.net = m;
   if (m.q && claims.quadD === m.s) quad.applyNet(m.q);
+  if (m.sl && claims.light === m.s) { lightCtl.yaw = m.sl[0]; lightCtl.pitch = m.sl[1]; lightCtl.on = !!m.sl[2]; }
 });
 
 function quadState() { return [+quad.pos.x.toFixed(2), +quad.pos.y.toFixed(2), +quad.pos.z.toFixed(2), +quad.heading.toFixed(3), +quad.speed.toFixed(2), +quad.pitch.toFixed(3), +quad.roll.toFixed(3), quad.headlights ? 1 : 0, quad.flipped ? 1 : 0, +quad.steer.toFixed(2)]; }
@@ -557,6 +559,7 @@ function netSend(dt) {
     const c = me(); const p = c.pos;
     const msg = { t: 'p', s: mySlot, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yw: +c.yaw.toFixed(3), pt: +c.pitch.toFixed(3), md: c.mode, qs: c.quadSeat || 0, hd: c.held, ht: c.heldType, hp: c.hp, ko: +c.ko.toFixed(1), lit: c.litT > 0 ? 1 : 0 };
     if (claims.quadD === mySlot) msg.q = quadState();
+    if (c.mode === 'light') msg.sl = [+lightCtl.yaw.toFixed(3), +lightCtl.pitch.toFixed(3), lightCtl.on ? 1 : 0];
     net.send(msg);
     net.touchSaved();
   }
@@ -657,6 +660,15 @@ function standCannon(c, release = true) {
 // je quitte une place : je la libère tout de suite chez moi, et je préviens le chef de partie
 // (sinon on voit « quelqu'un est déjà là » le temps que la réponse arrive)
 function freeClaim(what, slot) { if (claims[what] === slot) claims[what] = -1; net.act('claim', { what, on: false, slot }); }
+function useLight(c) {
+  c.mode = 'light'; c.pos.copy(searchlight.operator); c.pos.y = walkHeight(c.pos.x, c.pos.z);
+  lightCtl.on = true;
+  if (c === me()) { const e = new THREE.Euler().setFromQuaternion(searchlight.head.getWorldQuaternion(new THREE.Quaternion()), 'YXZ'); lightCtl.yaw = e.y; lightCtl.pitch = e.x; }
+}
+function leaveLight(c, release = true) {
+  c.mode = 'foot'; c.pos.copy(searchlight.operator).add(new THREE.Vector3(0, 0, 1)); c.pos.y = walkHeight(c.pos.x, c.pos.z); c.pitch = 0;
+  if (release && owned(c)) net.act('claim', { what: 'light', on: false, slot: c.slot });
+}
 // demande au chef de partie ; l'action se fait quand il accepte
 function request(what, then) { pending = { what, then, slot: net.solo ? mySlot : net.slot, t: performance.now() }; net.act('claim', { what, on: true, slot: mySlot }); }
 function applyClaims() {
@@ -667,6 +679,7 @@ function applyClaims() {
     if (!owned(c)) continue;
     if (c.mode === 'quad' && claims[c.quadSeat === 1 ? 'quadP' : 'quadD'] !== c.slot) exitQuad(c, false);
     if (c.mode === 'seat' && claims.seat !== c.slot) standCannon(c, false);
+    if (c.mode === 'light' && claims.light !== c.slot) leaveLight(c, false);
     if (c.held === 'sniper' && claims.rifle !== c.slot) setHeld(c, null);
   }
   quad.driver = claims.quadD >= 0 ? chars[claims.quadD] : null;
@@ -679,6 +692,7 @@ function currentInteraction() {
   if (c.ko > 0) return null;
   if (c.mode === 'quad') return { label: 'Descendre du quad', run: () => exitQuad(c) };
   if (c.mode === 'seat') return { label: 'Se lever', run: () => standCannon(c) };
+  if (c.mode === 'light') return { label: 'Lâcher le projecteur', run: () => leaveLight(c) };
   const p = c.pos;
   const near = (v, r) => Math.hypot(v.x - p.x, v.z - p.z) < r;
   const busy = c.held === 'shell' || c.held === 'sniper';
@@ -710,6 +724,11 @@ function currentInteraction() {
   if (claims.seat === -1 && near(cannon.seatWorld(), 2.4)) {
     if (busy) return { label: 'Pose d’abord ce que tu portes', run: () => beep(220, 0.15) };
     return { label: 'S’asseoir au poste de tir', run: () => request('seat', () => sitCannon(c)) };
+  }
+  if (near(searchlight.operator, 2.4)) {
+    if (busy) return { label: 'Pose d’abord ce que tu portes', run: () => beep(220, 0.15) };
+    if (claims.light === -1) return { label: 'Piloter le projecteur', run: () => request('light', () => useLight(c)) };
+    if (claims.light !== c.slot) return { label: `Projecteur piloté par ${SLOTS[claims.light].name}`, run: () => beep(220, 0.15) };
   }
   if (claims.seat >= 0 && claims.seat !== c.slot && near(cannon.seatWorld(), 2.4)) return { label: `Poste de tir occupé par ${SLOTS[claims.seat].name}`, run: () => beep(220, 0.15) };
   return null;
@@ -951,7 +970,7 @@ addEventListener('keyup', (e) => {
 function toggleMap(on = !mapOpen) { mapOpen = on; ui.paper.classList.toggle('hidden', !on); if (on) paper.draw(ui.paperMap); }
 
 function readInput() {
-  const block = me().mode === 'seat' || anyOverlay() || radioOpen && false;
+  const block = me().mode === 'seat' || me().mode === 'light' || anyOverlay() || radioOpen && false;
   input.forward = !block && (keys.KeyW || keys.ArrowUp);
   input.back = !block && (keys.KeyS || keys.ArrowDown);
   input.left = !block && (keys.KeyA || keys.ArrowLeft);
@@ -982,6 +1001,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
   if (e.button === 2) { zoom = true; return; }
   if (e.button === 0) {
+    if (c.mode === 'light') { lightCtl.on = !lightCtl.on; clank(searchlight.pos, 1.5); return; }
     if (c.mode === 'quad') laserMark();
     else if (c.held === 'sniper') shootRifle();
     else if (!c.held || c.held === 'scope' || c.held === 'compass') laserMark();
@@ -998,6 +1018,11 @@ addEventListener('mousemove', (e) => {
   }
   if (document.pointerLockElement !== canvas) return;
   const sens = (zoom ? (c.held === 'sniper' ? 0.00035 : 0.0008) : 0.0024) * settings.sens;
+  if (c.mode === 'light') {
+    lightCtl.yaw -= e.movementX * sens * 0.6;
+    lightCtl.pitch = THREE.MathUtils.clamp(lightCtl.pitch - e.movementY * sens * 0.6 * inv, -0.6, 0.5);
+    return;
+  }
   if (c.mode === 'quad') {
     lookQuad.yaw -= e.movementX * sens;
     lookQuad.pitch = THREE.MathUtils.clamp(lookQuad.pitch + e.movementY * 0.002 * settings.sens * inv, -0.35, 1.1);
@@ -1054,11 +1079,12 @@ function switchChar() {
 
 function applyModeUI() {
   const c = me(); const S = SLOTS[c.slot];
-  ui.role.textContent = `${S.icon} ${c.name.toUpperCase()} — ${{ foot: 'à pied', quad: c.quadSeat === 1 ? 'passager du quad' : 'pilote du quad', seat: 'au poste de tir' }[c.mode]}${net.online ? ` · partie ${net.code}${net.isHost ? ' (hôte)' : ''}` : ''}`;
+  ui.role.textContent = `${S.icon} ${c.name.toUpperCase()} — ${{ foot: 'à pied', light: 'au projecteur', quad: c.quadSeat === 1 ? 'passager du quad' : 'pilote du quad', seat: 'au poste de tir' }[c.mode]}${net.online ? ` · partie ${net.code}${net.isHost ? ' (hôte)' : ''}` : ''}`;
   ui.gunHud.classList.toggle('hidden', c.mode !== 'seat');
   ui.quadHud.classList.toggle('hidden', c.mode !== 'quad');
   const common = `${net.solo ? '<b>Tab</b> autre personnage · ' : '<b>V</b> talkie · '}<b>E</b> interagir · <b>M</b> carte · <b>T</b> radio · <b>Échap</b> réglages`;
   ui.help.innerHTML = {
+    light: `${common}<br>Projecteur : souris pour orienter le faisceau · <b>clic</b> allumer / éteindre · <b>clic droit</b> zoom · <b>E</b> lâcher<br>Attention : la lumière attire les volants (pratique pour les éloigner des éclaireurs !)`,
     seat: `${common}<br>Pupitre : tape les chiffres (ou clic sur un tambour) · ←→ choisir · ↑↓ tourner · <b>Espace</b> signe de la hausse · <b>N</b> azimut du carnet<br><b>Entrée</b> ou manivelle : pointer · <b>F</b> ou levier : FEU · clic droit + souris : regarder`,
     quad: c.quadSeat === 1 ? `${common}<br>Passager : souris regarder · <b>clic</b> marquer au laser · <b>L</b> écouteur` : `${common}<br><b>ZQSD</b> conduire · <b>Maj</b> turbo · <b>clic</b> laser · <b>H</b> phares (attirent les volants !)`,
     foot: `${common}<br><b>ZQSD</b> marcher · <b>Maj</b> courir · <b>L</b> écouteur · <b>B</b> boussole · <b>clic</b> ${c.held === 'sniper' ? 'tirer · <b>clic droit</b> viser · <b>Maj</b> retenir son souffle · <b>R</b> recharger' : 'marquer au laser'}`,
@@ -1158,6 +1184,12 @@ function updateCamera(dt) {
     camera.rotation.order = 'YXZ';
     camera.rotation.set(seatLook.pitch, cannon.yaw + seatLook.yaw, 0);
     fov = 64;
+    c.model.visible = false;
+  } else if (c.mode === 'light') {
+    camera.position.copy(searchlight.eye());
+    camera.rotation.order = 'YXZ';
+    camera.rotation.set(lightCtl.pitch, lightCtl.yaw, 0);
+    fov = zoom ? 30 : 60;
     c.model.visible = false;
   } else if (c.mode === 'quad') {
     lookQuad.idle += dt;
@@ -1398,6 +1430,8 @@ function tick() {
     } else if (ch.mode === 'seat') {
       const s = cannon.seatWorld();
       ch.pos.copy(s); ch.sitAt(s.clone().add(new THREE.Vector3(0, 0.55, 0)), cannon.yaw);
+    } else if (ch.mode === 'light') {
+      ch.yaw = lightCtl.yaw; ch.placeModel(false);
     }
     ch.model.visible = occupied(ch.slot) && (ch !== c || c.mode === 'quad' || cine > 0);
     if (ch.ko > 0 && ch.mode === 'foot') { ch.model.rotation.x = -Math.PI / 2 * Math.min(1, (6 - ch.ko) * 2); ch.model.position.y = ch.pos.y + 0.3; }
@@ -1410,7 +1444,7 @@ function tick() {
   updateShells(dt);
   updateBullets(dt);
   if (c.held === 'sniper') updateRifle(dt, c);
-  campfire.update(t); searchlight.update(t); landmarks.update(t, dt, smoke);
+  campfire.update(t); searchlight.update(t, claims.light >= 0 ? lightCtl : null); landmarks.update(t, dt, smoke);
   craters.update(dt, smoke); tracks.update(dt); flares.update(dt, smoke); smokeCols.update(dt, smoke); shockwaves.update(dt);
   rackGroup.userData.rifle.visible = claims.rifle === -1;
   smoke.update(dt); glow.update(dt);
@@ -1476,6 +1510,7 @@ function updateRemoteChar(c, dt) {
     c.sitAt(quad.root.localToWorld(new THREE.Vector3(0, 1.3, m.qs === 1 ? 0.95 : 0.3)), quad.heading);
     return;
   }
+  if (m.md === 'light') { c.mode = 'light'; c.pos.set(m.x, m.y, m.z); c.yaw = m.yw; c.placeModel(false); return; }
   if (m.md === 'seat') { c.mode = 'seat'; const s = cannon.seatWorld(); c.pos.copy(s); c.sitAt(s.clone().add(new THREE.Vector3(0, 0.55, 0)), cannon.yaw); return; }
   c.mode = 'foot';
   const k = Math.min(1, dt * 10);
