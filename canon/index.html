@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Le Canon</title>
+  <meta name="claude:search" content="Jeu 3D coopératif dans le navigateur (jusqu'à 4 joueurs) : un canon géant sur une colline tire sur une bête cachée dans une forêt brumeuse la nuit. Les éclaireurs en quad marquent la cible, la table de tir du bunker donne l'azimut et la hausse, le tireur règle le pupitre et tire." />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Écran titre + salle d'attente -->
+  <div id="title" class="panel center">
+    <h1>LE CANON</h1>
+    <p class="sub">Quelque chose gronde sous les arbres…</p>
+    <div id="lobby-home">
+      <label class="name">Ton nom <input id="pname" maxlength="16" placeholder="Joueur"></label>
+      <div class="btns">
+        <button id="solo">Jouer seul</button>
+        <button id="create">Créer une partie</button>
+      </div>
+      <div class="join"><input id="jcode" maxlength="4" placeholder="CODE"> <button id="join">Rejoindre</button></div>
+      <p id="lobby-err" class="err"></p>
+    </div>
+    <div id="lobby-room" class="hidden">
+      <p>Code de la partie : <b id="room-code" class="code"></b></p>
+      <p class="small">Lien à envoyer : <input id="room-link" readonly> <button id="copy-link">Copier</button></p>
+      <div id="slots"></div>
+      <p class="small">Choisis ta couleur. <b>Pas de rôle</b> : tout le monde peut tout faire (canon, quad, fusil, QG).</p>
+      <button id="enter">Entrer dans la forêt</button>
+    </div>
+    <p class="hint">Tout le monde peut tout faire. Dans la forêt : quad, laser (clic), écouteur (L), carte (M), boussole (B), radio (T).<br>
+      Au QG : la <b>table de tir</b> donne azimut + hausse. Au canon : <b>E</b> sur le siège, règle le pupitre, <b>Entrée</b> pour pointer, <b>F</b> pour tirer.</p>
+  </div>
+
+  <!-- Fin de manche / fin de partie -->
+  <div id="end" class="panel center hidden">
+    <h1 id="end-title"></h1>
+    <p id="end-text"></p>
+    <table id="score-table"></table>
+    <button id="restart">Rejouer</button>
+  </div>
+
+  <!-- HUD commun -->
+  <div id="hud" class="hidden">
+    <div id="role" class="tag"></div>
+    <div id="timer" class="tag"></div>
+    <div id="hp" class="tag"></div>
+    <div id="msg"></div>
+    <div id="help" class="tag small"></div>
+    <div id="radio-log"></div>
+    <div id="net-status" class="tag hidden"></div>
+    <button id="gear" title="Réglages">⚙</button>
+  </div>
+
+  <!-- Boussole (B) -->
+  <div id="compass" class="hidden"><div id="compass-strip"></div><div class="needle"></div></div>
+  <!-- Menu radio (T) -->
+  <div id="radio-menu" class="hidden"></div>
+  <!-- Carte papier (M) -->
+  <div id="paper" class="hidden"><canvas id="paper-map" width="720" height="720"></canvas><div class="small">Pas de GPS : repère-toi avec les routes, la rivière, les repères et la boussole.</div></div>
+
+  <!-- Quad : grondement seulement (plus de GPS) -->
+  <div id="quad-hud" class="hidden">
+    <div class="sonar">
+      <div class="lbl">GRONDEMENT</div>
+      <div class="bar"><div id="sonar-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- Carnet du tireur -->
+  <div id="gun-hud" class="hidden">
+    <div class="console">
+      <div id="gun-status" class="status">Canon prêt</div>
+      <div class="lbl">CARNET (table de tir)</div>
+      <div id="notebook" class="nb">Rien de noté. Va lire la table de tir au QG.</div>
+      <div class="lbl">MARQUES DES ÉCLAIREURS</div>
+      <ul id="marks"><li class="empty">Aucune marque</li></ul>
+    </div>
+  </div>
+
+  <!-- Écouteur -->
+  <div id="scope-hud" class="hidden">
+    <div class="lbl">ÉCOUTEUR · cap <span id="scope-bearing">0°</span></div>
+    <div id="scope-rows"></div>
+  </div>
+  <div id="sniper-overlay" class="hidden"><div id="breath"></div></div>
+  <div id="ammo-hud" class="tag hidden"></div>
+  <div id="hurt"></div>
+  <div id="prompt"></div>
+  <div id="cross"></div>
+  <div id="cine-bars" class="hidden"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

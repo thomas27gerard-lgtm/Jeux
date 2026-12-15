@@ -1,0 +1,143 @@
+// Serveur du Canon : sert le jeu (dossier dist/) et relaie les messages entre
+// les joueurs d'une même partie (code à 4 lettres, 4 joueurs max).
+// Le navigateur de l'« hôte » fait tourner la simulation (bête, ennemis, obus) ;
+// si l'hôte part, un autre joueur prend le relais automatiquement.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DIST = path.join(__dirname, '..', 'dist');
+const PORT = process.env.PORT || 8787;
+const MAX_PLAYERS = 4;
+const RECONNECT_MS = 60000;
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.fbx': 'application/octet-stream', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.svg': 'image/svg+xml' };
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/sante') { res.end('ok'); return; }
+  let p = path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
+  let file = path.join(DIST, p);
+  if (!file.startsWith(DIST)) { res.writeHead(403); res.end(); return; }
+  fs.stat(file, (err, st) => {
+    if (err || st.isDirectory()) file = path.join(DIST, 'index.html');
+    fs.readFile(file, (e, data) => {
+      if (e) { res.writeHead(404); res.end('Introuvable'); return; }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=3600' });
+      res.end(data);
+    });
+  });
+});
+
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 });
+const rooms = new Map(); // code -> { players: Map(id -> player), hostId }
+let nextId = 1;
+
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+function newCode() {
+  for (;;) {
+    let c = ''; for (let i = 0; i < 4; i++) c += LETTERS[Math.floor(Math.random() * LETTERS.length)];
+    if (!rooms.has(c)) return c;
+  }
+}
+const send = (ws, msg) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); };
+
+function roster(room) {
+  return [...room.players.values()].map((p) => ({ id: p.id, name: p.name, slot: p.slot, online: !!p.ws }));
+}
+function broadcast(room, msg, exceptId = null) {
+  const s = JSON.stringify(msg);
+  for (const p of room.players.values()) if (p.id !== exceptId && p.ws && p.ws.readyState === 1) p.ws.send(s);
+}
+function pickHost(room) {
+  const online = [...room.players.values()].filter((p) => p.ws);
+  if (!online.length) return;
+  if (!room.players.get(room.hostId)?.ws) {
+    room.hostId = online[0].id;
+    broadcast(room, { t: 'host', id: room.hostId });
+  }
+}
+function freeSlot(room, wanted) {
+  const used = new Set([...room.players.values()].map((p) => p.slot));
+  if (wanted != null && !used.has(wanted)) return wanted;
+  for (let i = 0; i < MAX_PLAYERS; i++) if (!used.has(i)) return i;
+  return -1;
+}
+
+wss.on('connection', (ws) => {
+  let me = null, room = null, code = null;
+  ws.isAlive = true;
+  ws.on('pong', () => (ws.isAlive = true));
+
+  ws.on('message', (raw) => {
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!me) {
+      // première étape : créer, rejoindre ou se reconnecter
+      if (m.t === 'create') {
+        code = newCode(); room = { players: new Map(), hostId: null, created: Date.now() }; rooms.set(code, room);
+      } else if (m.t === 'join' || m.t === 'rejoin') {
+        code = String(m.code || '').toUpperCase().slice(0, 4);
+        room = rooms.get(code);
+        if (!room) { send(ws, { t: 'error', msg: 'Partie introuvable. Vérifie le code.' }); return; }
+        if (m.t === 'rejoin' && m.token) {
+          const old = [...room.players.values()].find((p) => p.token === m.token);
+          if (old) {
+            if (old.ws && old.ws !== ws) try { old.ws.close(); } catch {}
+            clearTimeout(old.dropTimer); old.ws = ws; me = old;
+            send(ws, { t: 'welcome', code, id: me.id, token: me.token, slot: me.slot, hostId: room.hostId, roster: roster(room) });
+            broadcast(room, { t: 'roster', roster: roster(room) });
+            pickHost(room);
+            if (room.hostId !== me.id) send(room.players.get(room.hostId)?.ws, { t: 'need-sync', id: me.id });
+            return;
+          }
+        }
+        if ([...room.players.values()].length >= MAX_PLAYERS) { send(ws, { t: 'error', msg: 'La partie est pleine (4 joueurs).' }); return; }
+      } else return;
+      const slot = freeSlot(room, m.slot);
+      me = { id: nextId++, token: Math.random().toString(36).slice(2) + Date.now().toString(36), name: String(m.name || 'Joueur').slice(0, 16), slot, ws };
+      room.players.set(me.id, me);
+      if (!room.hostId) room.hostId = me.id;
+      send(ws, { t: 'welcome', code, id: me.id, token: me.token, slot: me.slot, hostId: room.hostId, roster: roster(room) });
+      broadcast(room, { t: 'roster', roster: roster(room) }, me.id);
+      if (room.hostId !== me.id) send(room.players.get(room.hostId)?.ws, { t: 'need-sync', id: me.id });
+      return;
+    }
+    // ensuite : relais
+    if (m.t === 'ping') { send(ws, { t: 'pong', at: m.at }); return; }
+    m.from = me.id;
+    if (m.t === 'slot') { // changer de personnage
+      const s = freeSlot(room, m.slot);
+      if (s === m.slot) { me.slot = s; broadcast(room, { t: 'roster', roster: roster(room) }); }
+      return;
+    }
+    if (m.to != null) { send(room.players.get(m.to)?.ws, m); return; } // message privé (voix, hôte → joueur)
+    if (m.t === 'act' || m.t === 'p') { // vers l'hôte (et les autres pour 'p')
+      if (m.t === 'act') { send(room.players.get(room.hostId)?.ws, m); return; }
+    }
+    broadcast(room, m, me.id);
+  });
+
+  ws.on('close', () => {
+    if (!me || !room) return;
+    if (me.ws !== ws) return;
+    me.ws = null;
+    broadcast(room, { t: 'roster', roster: roster(room) });
+    pickHost(room);
+    me.dropTimer = setTimeout(() => {
+      room.players.delete(me.id);
+      broadcast(room, { t: 'left', id: me.id, roster: roster(room) });
+      if (room.players.size === 0) rooms.delete(code);
+    }, RECONNECT_MS);
+  });
+});
+
+// détecte les connexions mortes
+setInterval(() => {
+  for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; ws.ping(); }
+  for (const [c, r] of rooms) if (r.players.size === 0 && Date.now() - r.created > 3600e3) rooms.delete(c);
+}, 15000);
+
+server.listen(PORT, () => console.log(`Le Canon : serveur prêt sur http://localhost:${PORT}`));

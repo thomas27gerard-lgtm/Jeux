@@ -1,0 +1,2 @@
+Textures : Poly Haven (https://polyhaven.com), licence CC0 (domaine public).
+Réduites en 512 px ; les cartes de relief sont recalculées depuis les cartes de hauteur.
