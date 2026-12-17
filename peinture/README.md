@@ -11,7 +11,7 @@ Une manche dure **2 minutes** sur une petite place : l'équipe qui a recouvert l
   tu lui donnes le code à 4 lettres (ou le lien), il clique « Rejoindre ».
 - **Seul** : « S'entraîner contre un robot ».
 - En développement : `npm run serveur` dans un terminal, `npm run dev` dans un autre.
-- En ligne (Fly.io) : `Mettre-en-ligne-barbouille.bat` crée le site https://barbouille-jeu.fly.dev (une fois) et y envoie la dernière version.
+- En ligne (Fly.io) : `Mettre-en-ligne-barbouille.bat` met le jeu sur https://chantier-foret.fly.dev (à la place du Canon).
 - Aperçu solo (contre le robot) : https://claude.ai/artifact/RPUgRTkYA5HmxzwrXGcy3k
 
 ## Les règles

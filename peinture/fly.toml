@@ -1,5 +1,5 @@
-# Barbouille en ligne (Fly.io, serveurs à Paris) — pas encore créé, voir README
-app = "barbouille-jeu"
+# Barbouille en ligne (Fly.io, serveurs à Paris) — remplace le Canon sur chantier-foret.fly.dev (choix de Thomas)
+app = "chantier-foret"
 primary_region = "cdg"
 
 [http_service]
