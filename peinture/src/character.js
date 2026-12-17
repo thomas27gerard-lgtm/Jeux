@@ -181,7 +181,7 @@ export class Character {
     this.avatar.bump(-4 - k * 8);
     const col = this.groundTeam ? this.game.teamColor(this.groundTeam - 1) : new THREE.Color(0xbbbbbb);
     this.game.fx.emit(this.pos.clone().setY(this.pos.y + 0.05), col, Math.round(4 + k * 14), { speed: 2 + k * 4, up: 2 + k * 3, size: 0.06 });
-    if (this.isMe) { A.sfxLand(0.5 + k); this.game.shake(k * 0.25); }
+    if (this.isMe) { A.sfxLand(0.5 + k); if (k > 0.5) this.game.shake(k * 0.12); }
     if (this.spawning) {
       this.spawning = false;
       this.game.splatAndSend(this.pos.clone(), 2.2, this.team, Math.random(), 1, this);
@@ -206,7 +206,7 @@ export class Character {
             dir.normalize();
             g.fire(this, { kind: 0, o: muzzle, v: dir.multiplyScalar(27), seed: Math.random() });
             this.avatar.kick(); this.avatar.bump(-0.8);
-            if (this.isMe) { A.sfxShoot(); g.shake(0.03); }
+            if (this.isMe) A.sfxShoot();
             g.fx.emit(muzzle, this.avatar.color, 2, { speed: 2, up: 1, size: 0.05, life: 0.25 });
           } else this.noInk();
         }
@@ -274,7 +274,7 @@ export class Character {
     return {
       x: r(this.pos.x), y: r(this.pos.y), z: r(this.pos.z), vx: r(this.vel.x), vy: r(this.vel.y), vz: r(this.vel.z),
       ry: r(this.yaw), pt: r(this.pitch), f: this.form === 'dive' ? (this.submerged ? 2 : 1) : 0, cl: this.climbing ? 1 : 0,
-      w: this.weapon === 'roller' ? 1 : 0, ink: r(this.ink), hp: Math.round(this.hp), al: this.alive ? 1 : 0,
+      w: this.weapon === 'roller' ? 1 : 0, ink: r(this.ink), hp: Math.round(this.hp), al: this.alive ? 1 : 0, ts: Math.round(performance.now()),
     };
   }
 }
@@ -292,12 +292,20 @@ export class RemoteCharacter {
     this.lastMsg = 0; this.has = false;
     this.stats = { splats: 0, deaths: 0, painted: 0 };
   }
+  // On garde les dernières positions reçues et on affiche le joueur 100 ms « dans le passé »,
+  // en glissant entre deux positions connues : mouvement fluide même si le réseau est irrégulier.
   receive(s) {
-    this.target.set(s.x, s.y, s.z); this.vel.set(s.vx, s.vy, s.vz);
-    if (!this.has || this.pos.distanceTo(this.target) > 6) this.pos.copy(this.target);
+    const now = performance.now();
+    const ts = s.ts ?? now;
+    const off = now - ts;
+    this.offset = this.offset == null ? off : Math.min(this.offset + 0.02, off); // décalage d'horloge (le plus petit = le plus juste)
+    if (!this.snaps) this.snaps = [];
+    if (this.snaps.length && ts <= this.snaps[this.snaps.length - 1].ts) return; // paquet en retard
+    this.snaps.push({ ts, x: s.x, y: s.y, z: s.z, ry: s.ry });
+    if (this.snaps.length > 30) this.snaps.shift();
+    this.vel.set(s.vx, s.vy, s.vz);
+    if (!this.has) this.pos.set(s.x, s.y, s.z);
     this.has = true;
-    let dy = s.ry - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    this.yawTarget = this.yaw + dy;
     this.pitch = s.pt;
     const nf = s.f ? 'dive' : 'stand';
     if (nf !== this.form && this.alive) {
@@ -306,14 +314,33 @@ export class RemoteCharacter {
     }
     this.form = nf; this.submerged = s.f === 2; this.climbing = !!s.cl;
     this.weapon = s.w ? 'roller' : 'pistol'; this.ink = s.ink; this.hp = s.hp;
+    if (!this.alive && s.al) { const l = this.snaps[this.snaps.length - 1]; this.pos.set(l.x, l.y, l.z); }
     this.alive = !!s.al;
-    this.lastMsg = performance.now();
+    this.lastMsg = now;
   }
   update(dt) {
-    // extrapolation légère puis rattrapage
-    this.target.addScaledVector(this.vel, dt);
-    this.pos.lerp(this.target, 1 - Math.exp(-dt * 14));
-    if (this.yawTarget != null) this.yaw += (this.yawTarget - this.yaw) * (1 - Math.exp(-dt * 16));
+    const sn = this.snaps;
+    if (sn && sn.length) {
+      const t = performance.now() - this.offset - 110;
+      let a = sn[0], b = sn[sn.length - 1];
+      if (t >= b.ts) {
+        // plus de données : petite extrapolation (max 150 ms) puis arrêt
+        // vitesse réelle tirée des deux dernières positions (pas la vitesse voulue, qui « pousse » dans les murs)
+        const p = sn.length > 1 ? sn[sn.length - 2] : b;
+        const dtt = Math.max(1, b.ts - p.ts) / 1000;
+        const e = Math.min(0.12, (t - b.ts) / 1000);
+        this.pos.set(b.x + ((b.x - p.x) / dtt) * e, b.y, b.z + ((b.z - p.z) / dtt) * e);
+        this.yaw = b.ry;
+      } else if (t <= a.ts) {
+        this.pos.set(a.x, a.y, a.z); this.yaw = a.ry;
+      } else {
+        for (let i = sn.length - 2; i >= 0; i--) if (sn[i].ts <= t) { a = sn[i]; b = sn[i + 1]; break; }
+        const k = (t - a.ts) / Math.max(1, b.ts - a.ts);
+        this.pos.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
+        let dy = b.ry - a.ry; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        this.yaw = a.ry + dy * k;
+      }
+    }
     this.speed = Math.hypot(this.vel.x, this.vel.z);
     this.onGround = Math.abs(this.vel.y) < 0.5;
     this.avatar.root.position.copy(this.pos);

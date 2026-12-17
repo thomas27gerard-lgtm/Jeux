@@ -377,7 +377,7 @@ export class Game {
       if (c.remote) { c.update(dt); continue; }
       if (!c.alive) {
         c.respawnT -= dt;
-        if (c.respawnT <= 0 && this.state !== 'end') { this.respawnChar(c); if (c.frozen === false) c.frozen = false; if (c.isMe) { input.resetYaw?.(c.yaw); this.deathCam = null; } }
+        if (c.respawnT <= 0 && this.state !== 'end') { this.respawnChar(c); if (c.isMe) { input.resetYaw?.(c.yaw); this.deathCam = null; } }
         c.update(dt, {});
         continue;
       }
@@ -429,8 +429,9 @@ export class Game {
     cam.position.copy(want);
     // tremblement
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.8);
-    const s = this.shakeAmt * this.shakeAmt;
-    cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s;
+    // tremblement doux (ondulation), seulement pour les gros chocs
+    const s = this.shakeAmt * this.shakeAmt * 0.6, tt = this.time;
+    cam.position.x += Math.sin(tt * 31) * s; cam.position.y += Math.sin(tt * 27 + 1.3) * s;
     const look = this.camPivot.clone().addScaledVector(dir, 20).addScaledVector(right, 0.8);
     cam.up.set(0, 1, 0);
     cam.lookAt(look);
@@ -466,9 +467,7 @@ export class Game {
     const r = this.renderer;
     r.setScissorTest(false);
     r.setViewport(0, 0, innerWidth, innerHeight);
-    // ombres recalculées une image sur deux
-    this.frame++;
-    r.shadowMap.needsUpdate = this.frame % 2 === 0;
+    r.shadowMap.needsUpdate = true;
     r.render(this.scene, this.camera);
     r.shadowMap.needsUpdate = false;
     // minimap (en bas à droite)

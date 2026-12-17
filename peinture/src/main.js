@@ -137,14 +137,15 @@ function tick(dt, draw = true) {
 }
 requestAnimationFrame(frame);
 // qualité automatique : si le PC n'arrive pas à suivre, on baisse la résolution
-let qT = 0, qN = 0, qSum = 0;
+let qT = 0, qN = 0, qSum = 0, slow = 0;
 function autoQuality(dt) {
   if (!game) return;
   qT += dt; qN++; qSum += dt;
-  if (qT < 2) return;
+  if (qT < 3) return;
   const fps = qN / qSum;
-  if (fps < 50 && pixelRatio > 0.6) { pixelRatio = Math.max(0.6, pixelRatio - 0.15); renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight); }
-  else if (fps > 58 && pixelRatio < Math.min(devicePixelRatio, 1.25) - 0.01) { pixelRatio = Math.min(Math.min(devicePixelRatio, 1.25), pixelRatio + 0.1); renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight); }
+  // on ne fait que baisser (jamais remonter) pour éviter que l'image change sans arrêt
+  if (fps < 45) slow++; else slow = 0;
+  if (slow >= 2 && pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight); slow = 0; }
   qT = 0; qN = 0; qSum = 0;
 }
 // pour les tests automatiques : avancer le temps image par image
