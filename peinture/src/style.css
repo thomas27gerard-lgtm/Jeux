@@ -1,0 +1,90 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #9fe3ff; font-family: 'Trebuchet MS', system-ui, sans-serif; color: #fff; user-select: none; }
+canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.hidden { display: none !important; }
+button { font: inherit; font-weight: 800; border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer; background: #fff; color: #222; box-shadow: 0 4px 0 rgba(0,0,0,.25); transition: transform .08s; }
+button:hover { transform: translateY(-2px) rotate(-1deg); }
+button:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.25); }
+input { font: inherit; padding: 9px 12px; border-radius: 12px; border: 3px solid #222; }
+
+.panel { position: fixed; background: rgba(20, 22, 40, .82); padding: 28px 34px; border-radius: 26px; backdrop-filter: blur(6px); }
+.center { left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; max-width: 92vw; }
+#title h1 { font-size: 70px; margin: 0; letter-spacing: 2px; transform: rotate(-3deg); text-shadow: 0 6px 0 rgba(0,0,0,.35); }
+.o { color: #ff6a13; } .b { color: #5b82ff; }
+.sub { opacity: .9; margin: 8px 0 18px; }
+.btns { display: flex; gap: 10px; justify-content: center; margin: 14px 0; flex-wrap: wrap; }
+#solo { background: #ff6a13; color: #fff; }
+#create { background: #3a66ff; color: #fff; }
+.join input { width: 110px; text-transform: uppercase; text-align: center; letter-spacing: 4px; }
+.name input { width: 180px; margin-left: 6px; }
+.err { color: #ff8080; min-height: 1.2em; }
+.code { font-size: 34px; letter-spacing: 6px; color: #ffe14d; }
+.small { font-size: 14px; opacity: .85; }
+#room-link { width: 260px; font-size: 13px; }
+#roster { display: flex; gap: 8px; justify-content: center; margin: 12px 0; flex-wrap: wrap; }
+#roster div { padding: 6px 12px; border-radius: 10px; font-weight: 800; background: rgba(255,255,255,.1); border: 3px solid currentColor; }
+.keys { margin-top: 18px; font-size: 14px; opacity: .85; line-height: 1.6; }
+.keys b { background: rgba(255,255,255,.15); padding: 1px 6px; border-radius: 6px; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#hud button { pointer-events: auto; }
+#top { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; }
+#timer { font-size: 40px; font-weight: 900; text-shadow: 0 3px 0 rgba(0,0,0,.45); letter-spacing: 1px; }
+#timer.urgent { color: #ffe14d; animation: pulse .5s infinite alternate; }
+@keyframes pulse { to { transform: scale(1.15); } }
+#bar { width: 340px; height: 16px; border-radius: 99px; background: rgba(0,0,0,.35); border: 3px solid rgba(255,255,255,.85); position: relative; overflow: hidden; margin-top: 4px; }
+#bar-a, #bar-b { position: absolute; top: 0; bottom: 0; transition: width .4s; }
+#bar-a { left: 0; background: #ff6a13; }
+#bar-b { right: 0; background: #3a66ff; }
+
+#wait { position: absolute; top: 110px; left: 50%; transform: translateX(-50%); background: rgba(20,22,40,.8); padding: 10px 18px; border-radius: 16px; display: flex; gap: 14px; align-items: center; font-weight: 700; }
+#wait-code { color: #ffe14d; letter-spacing: 3px; }
+#start-round { background: #ffe14d; }
+
+#cross { position: absolute; left: 50%; top: 50%; width: 70px; height: 70px; transform: translate(-50%, -50%); --team: #ff6a13; }
+#cross .dot { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.5); transition: transform .1s; }
+#cross.enemy .dot { background: var(--team); transform: scale(1.8); }
+#ink-wrap { position: absolute; inset: 0; transition: opacity .3s; }
+#ink-wrap.dim { opacity: .25; }
+.ring-bg { fill: none; stroke: rgba(0,0,0,.35); stroke-width: 6; }
+#ink-ring { fill: none; stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset .08s; }
+#hitx { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.6); font-size: 30px; font-weight: 900; opacity: 0; color: #fff; text-shadow: 0 0 6px #000; }
+#hitx.show { animation: hit .25s ease-out; }
+@keyframes hit { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1.4); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(.8); } }
+#ink-low { position: absolute; left: 50%; top: 82px; transform: translateX(-50%); font-weight: 900; color: #fff; background: #e23; padding: 2px 8px; border-radius: 8px; opacity: 0; white-space: nowrap; }
+#ink-low.show { opacity: 1; animation: pulse .3s infinite alternate; }
+
+#msg { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%); font-size: 34px; font-weight: 900; text-shadow: 0 4px 0 rgba(0,0,0,.45); opacity: 0; white-space: nowrap; }
+#msg.big { font-size: 90px; }
+#msg.show { animation: pop 1.6s ease-out forwards; }
+@keyframes pop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.3) rotate(-8deg); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.15) rotate(2deg); } 22% { transform: translate(-50%, -50%) scale(1) rotate(-2deg); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1); } }
+#feed { position: absolute; right: 16px; top: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+#feed div { background: rgba(20,22,40,.75); padding: 5px 12px; border-radius: 10px; border-left: 6px solid; font-weight: 700; animation: slidein .25s; }
+@keyframes slidein { from { transform: translateX(40px); opacity: 0; } }
+#vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(200, 0, 40, .75) 100%); opacity: 0; transition: opacity .2s; }
+#splats { position: absolute; inset: 0; overflow: hidden; }
+.screen-splat { position: absolute; opacity: .9; animation: drip 1.3s ease-in forwards; filter: drop-shadow(0 0 4px rgba(0,0,0,.25)); }
+@keyframes drip { 0% { transform: scale(.2); opacity: .95; } 10% { transform: scale(1.05); } 70% { opacity: .8; } 100% { transform: translateY(60px) scale(1, 1.2); opacity: 0; } }
+#bottom-left { position: absolute; left: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; }
+#weapon { display: flex; gap: 6px; }
+#weapon b { background: rgba(20,22,40,.6); padding: 6px 12px; border-radius: 10px; opacity: .6; }
+#weapon b.on { opacity: 1; background: rgba(20,22,40,.9); box-shadow: inset 0 -4px 0 #ffe14d; }
+#bomb { background: rgba(20,22,40,.6); padding: 6px 12px; border-radius: 10px; opacity: .45; font-weight: 800; width: fit-content; }
+#bomb.ready { opacity: 1; box-shadow: inset 0 -4px 0 #ffe14d; }
+#respawn { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font-size: 26px; font-weight: 900; text-shadow: 0 3px 0 rgba(0,0,0,.5); }
+#mm { position: absolute; display: none; border-radius: 10px; outline: 4px solid rgba(255,255,255,.85); }
+#click-to-play { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); background: rgba(20,22,40,.8); padding: 12px 22px; border-radius: 14px; font-weight: 800; font-size: 20px; }
+#music-btn { position: absolute; left: 18px; top: 16px; padding: 6px 12px; background: rgba(255,255,255,.85); }
+
+#results { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(640px, 94vw); text-align: center; background: rgba(20, 22, 40, .86); border-radius: 28px; padding: 24px 30px; animation: rise .5s ease-out; }
+@keyframes rise { from { transform: translate(-50%, -30%) scale(.8); opacity: 0; } }
+#res-title { font-size: 64px; margin: 0; transform: rotate(-2deg); text-shadow: 0 5px 0 rgba(0,0,0,.35); }
+.res-bar { position: relative; height: 34px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; margin: 18px 0 6px; border: 3px solid #fff; }
+#res-a, #res-b { position: absolute; top: 0; bottom: 0; }
+#res-a { left: 0; background: #ff6a13; } #res-b { right: 0; background: #3a66ff; }
+.res-nums { display: flex; justify-content: space-between; font-size: 30px; font-weight: 900; }
+#res-table { margin: 14px auto; border-collapse: collapse; font-weight: 700; }
+#res-table td, #res-table th { padding: 3px 12px; }
+#res-table th { font-size: 13px; opacity: .7; }
+#replay { background: #ffe14d; margin-top: 6px; }
+#results:not(.done) #replay { visibility: hidden; }

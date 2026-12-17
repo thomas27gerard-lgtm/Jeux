@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Barbouille !</title>
+  <meta name="claude:search" content="Jeu 3D de peinture dans le navigateur : deux équipes, orange et bleue, recouvrent une petite place de leur encre en 2 minutes. On tire, on roule et on plonge dans sa couleur pour nager et grimper aux murs. Jeu de tir coloré façon territoire, ici en solo contre un robot." />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Écran titre -->
+  <div id="title" class="panel center">
+    <h1><span class="o">BARBOU</span><span class="b">ILLE !</span></h1>
+    <p class="sub">2 minutes. Une petite place. L'équipe qui a tout peint de sa couleur gagne.</p>
+    <div id="lobby-home">
+      <label class="name">Ton nom <input id="pname" maxlength="16" placeholder="Joueur"></label>
+      <div class="btns">
+        <button id="solo">S'entraîner contre un robot</button>
+        <button id="create">Créer une partie</button>
+      </div>
+      <div class="join"><input id="jcode" maxlength="4" placeholder="CODE"> <button id="join">Rejoindre</button></div>
+      <p id="lobby-err" class="err"></p>
+    </div>
+    <div id="lobby-room" class="hidden">
+      <p>Code de la partie : <b id="room-code" class="code"></b></p>
+      <p class="small">Lien à envoyer : <input id="room-link" readonly> <button id="copy-link">Copier</button></p>
+      <div id="roster"></div>
+      <button id="enter">Entrer sur la place</button>
+    </div>
+    <div class="keys">
+      <div><b>ZQSD</b> bouger · <b>souris</b> viser · <b>Espace</b> sauter</div>
+      <div><b>Clic gauche</b> peindre · <b>Clic droit</b> ou <b>E</b> bombe · <b>1</b>/<b>2</b> pistolet / rouleau</div>
+      <div><b>Maj</b> (maintenir) plonger dans l'encre : dans <i>ta</i> couleur tu nages vite, tu recharges et tu grimpes aux murs peints.</div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="top">
+      <div id="timer">2:00</div>
+      <div id="bar"><div id="bar-a"></div><div id="bar-b"></div></div>
+    </div>
+    <div id="wait" class="hidden">
+      <span id="wait-txt"></span>
+      <span id="wait-code"></span>
+      <button id="start-round">Lancer la manche</button>
+    </div>
+    <div id="cross">
+      <svg id="ink-wrap" width="70" height="70" viewBox="0 0 70 70">
+        <circle cx="35" cy="35" r="26" class="ring-bg"/>
+        <circle id="ink-ring" cx="35" cy="35" r="26" transform="rotate(-90 35 35)"/>
+      </svg>
+      <div class="dot"></div>
+      <div id="hitx">✕</div>
+      <div id="ink-low">ENCRE !</div>
+    </div>
+    <div id="msg"></div>
+    <div id="feed"></div>
+    <div id="vignette"></div>
+    <div id="splats"></div>
+    <div id="bottom-left">
+      <div id="weapon"></div>
+      <div id="bomb">Bombe (E)</div>
+    </div>
+    <div id="respawn" class="hidden"></div>
+    <canvas id="mm"></canvas>
+    <div id="click-to-play" class="hidden">Clique pour jouer</div>
+    <button id="music-btn" title="Musique (M)">♪</button>
+  </div>
+
+  <!-- Résultats -->
+  <div id="results" class="hidden">
+    <h1 id="res-title"></h1>
+    <p id="res-sub"></p>
+    <div class="res-bar">
+      <div id="res-a"></div><div id="res-b"></div>
+    </div>
+    <div class="res-nums"><span id="res-na" class="o"></span><span id="res-nb" class="b"></span></div>
+    <table id="res-table"></table>
+    <button id="replay">Rejouer</button>
+    <p id="res-wait" class="small">L’hôte peut relancer une manche.</p>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
