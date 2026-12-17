@@ -22,9 +22,8 @@ export class Paint {
 
     this.rt = new THREE.WebGLRenderTarget(S, S, {
       type: THREE.UnsignedByteType, depthBuffer: false,
-      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
     });
-    this.rt.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
     // grilles CPU
     this.counts = [0, 0, 0];
@@ -239,8 +238,11 @@ export class Paint {
       for (const p of this.pending) (p.at <= now ? this.queue : keep).push(p.at <= now ? p.item : p);
       this.pending = keep;
     }
+    // l'éclat de l'encre fraîche s'estompe par paliers (moins de travail pour la carte graphique)
     const fresh = now - this.lastSplat < 2500;
-    if (!this.queue.length && !fresh) return;
+    this.fadeAcc = (this.fadeAcc || 0) + dt;
+    const doFade = fresh && this.fadeAcc > 0.12;
+    if (!this.queue.length && !doFade) return;
     let n = 0;
     const items = this.queue.splice(0, MAX_SPLATS);
     for (const it of items) {
@@ -251,8 +253,8 @@ export class Paint {
     }
     this.splatGeo.instanceCount = n;
     for (const a of [this.aCenter, this.aRect, this.aInfo]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
-    this.fadeMat.uniforms.uFade.value = Math.exp(-dt * 1.6);
-    this.fadeMesh.visible = fresh;
+    this.fadeMesh.visible = doFade;
+    if (doFade) { this.fadeMat.uniforms.uFade.value = Math.exp(-this.fadeAcc * 1.6); this.fadeAcc = 0; }
     const r = this.renderer;
     const prev = r.getRenderTarget();
     const ac = r.autoClear;

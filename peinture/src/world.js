@@ -6,7 +6,7 @@ export function setupWorld(scene, renderer) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   // ciel en dégradé
   const sky = new THREE.Mesh(
@@ -20,16 +20,16 @@ export function setupWorld(scene, renderer) {
     }),
   );
   scene.add(sky);
-  scene.fog = new THREE.Fog('#bfeaff', 70, 260);
+  scene.fog = new THREE.Fog('#bfeaff', 90, 280);
 
   const hemi = new THREE.HemisphereLight('#cfeeff', '#f4d9b8', 1.25);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff3dc', 2.6);
-  sun.position.set(18, 34, 12);
+  sun.position.set(24, 46, 16);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -34; sc.right = 34; sc.top = 34; sc.bottom = -34; sc.near = 1; sc.far = 90;
+  sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 130;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
   scene.add(sun);
 
@@ -49,7 +49,7 @@ export function setupWorld(scene, renderer) {
   const mats = pal.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
   for (let i = 0; i < 70; i++) {
     const a = rnd() * Math.PI * 2;
-    const r = 52 + rnd() * 60;
+    const r = 66 + rnd() * 60;
     const x = Math.cos(a) * r * 1.0, z = Math.sin(a) * r * 1.25;
     const h = 6 + rnd() * 26, w = 5 + rnd() * 8, d = 5 + rnd() * 8;
     const m = new THREE.Mesh(geo, mats[Math.floor(rnd() * mats.length)]);

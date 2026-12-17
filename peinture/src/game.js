@@ -22,6 +22,11 @@ export class Game {
     this.surfaceMat = this.paint.makeSurfaceMaterial();
     this.trimMat = new THREE.MeshStandardMaterial({ color: '#5d6170', roughness: 0.6, metalness: 0.2 });
     this.scene.add(this.level.buildMeshes(this.surfaceMat, this.trimMat));
+    // la minicarte ne dessine que le sol peint (calque 1)
+    this.level.paintMesh.layers.enable(1);
+    this.world.sun.layers.enable(1); this.world.hemi.layers.enable(1);
+    renderer.shadowMap.autoUpdate = false;
+    this.frame = 0;
     this.fx = new Particles(this.scene);
     this.projView = new ProjectileView(this.scene);
     this.projectiles = [];
@@ -167,7 +172,7 @@ export class Game {
           p.pos.copy(hit.point).addScaledVector(hit.normal, 0.2);
           p.fuse = 0.75; keep.push(p); continue;
         }
-        const R = p.kind === 3 ? 0.38 : p.kind === 2 ? 1.0 : (hit.normal.y > 0.5 ? 1.0 : 0.85);
+        const R = p.kind === 3 ? 0.42 : p.kind === 2 ? 1.1 : (hit.normal.y > 0.5 ? 1.15 : 0.9);
         this.paint.splat(hit.point, R, p.team, p.seed, { shape: p.kind === 3 ? 0 : 1, log: true });
         if (p.kind !== 3) {
           this.fx.emit(hit.point.clone().addScaledVector(hit.normal, 0.05), p.color, 5, { speed: 3.5, up: 2, size: 0.06, normal: hit.normal, life: 0.45 });
@@ -400,7 +405,7 @@ export class Game {
       // vue du dessus pour le décompte
       const k = Math.min(1, (this.endT - 1.2) / 2);
       const e = k * k * (3 - 2 * k);
-      const target = new THREE.Vector3(0, 62, me.team === 0 ? 20 : -20);
+      const target = new THREE.Vector3(0, 82, me.team === 0 ? 26 : -26);
       cam.position.lerp(target, e * 0.12 + 0.01);
       cam.up.set(0, 1, 0);
       cam.lookAt(0, 0, me.team === 0 ? 2 : -2);
@@ -461,7 +466,11 @@ export class Game {
     const r = this.renderer;
     r.setScissorTest(false);
     r.setViewport(0, 0, innerWidth, innerHeight);
+    // ombres recalculées une image sur deux
+    this.frame++;
+    r.shadowMap.needsUpdate = this.frame % 2 === 0;
     r.render(this.scene, this.camera);
+    r.shadowMap.needsUpdate = false;
     // minimap (en bas à droite)
     if (this.state !== 'end') {
       const h = Math.round(Math.min(260, innerHeight * 0.32)), w = Math.round(h * (HALF_X + 1) / (HALF_Z + 1));
@@ -469,7 +478,7 @@ export class Game {
       r.setScissorTest(true);
       r.setScissor(x, y, w, h); r.setViewport(x, y, w, h);
       const fog = this.scene.fog; this.scene.fog = null;
-      this.mapCam.layers.enableAll();
+      this.mapCam.layers.set(1);
       r.render(this.scene, this.mapCam);
       this.scene.fog = fog;
       r.setScissorTest(false);

@@ -3,8 +3,9 @@
 // la peinture est stockée face par face (voir paint.js).
 import * as THREE from 'three';
 
-export const HALF_X = 21; // intérieur : x ∈ [-21, 21]
-export const HALF_Z = 29; //            z ∈ [-29, 29]
+export const K = 1.33; // agrandissement de la carte (positions et tailles au sol, pas les hauteurs)
+export const HALF_X = 28; // intérieur : x ∈ [-28, 28]
+export const HALF_Z = 38.5; //          z ∈ [-38.5, 38.5]
 export const STEP = 0.45; // marche franchissable sans sauter
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -24,6 +25,9 @@ const SIDE_BOXES = [
   [17, 20.5, 4, 4, 1],
   [-16, 21, 3, 5, 1.8],
   [-10, 3.5, 2, 2, 2.6], // pilier
+  [18, 1.5, 2.3, 4.5, 1.6], // abris sur les côtés
+  [-4.5, 21, 1.9, 1.9, 2.2],
+  [6.8, 6.8, 1.5, 1.5, 2.6],
 ];
 const SIDE_RAMPS = [
   // x0, x1, z0, z1, axe, haut côté max ?, hauteur
@@ -48,8 +52,8 @@ export class Level {
     this.ramps = [];
     this.faces = [];
     this.spawns = [
-      [v3(-3, 1.5, 26.5), v3(3, 1.5, 26.5)],
-      [v3(3, 1.5, -26.5), v3(-3, 1.5, -26.5)],
+      [v3(-3 * K, 1.5, 26.5 * K), v3(3 * K, 1.5, 26.5 * K)],
+      [v3(3 * K, 1.5, -26.5 * K), v3(-3 * K, 1.5, -26.5 * K)],
     ];
 
     // sol
@@ -61,10 +65,11 @@ export class Level {
     this.addBox(v3(HALF_X, 0, -HALF_Z), v3(HALF_X + 1, H, HALF_Z), { kind: 'perim', inward: v3(-1, 0, 0) });
     this.addBox(v3(-HALF_X - 1, 0, -HALF_Z), v3(-HALF_X, H, HALF_Z), { kind: 'perim', inward: v3(1, 0, 0) });
 
-    const box = ([x, z, sx, sz, h, tint]) => this.addBox(v3(x - sx / 2, 0, z - sz / 2), v3(x + sx / 2, h, z + sz / 2), { kind: tint || 'top' });
+    const box = ([x0, z0, sx0, sz0, h, tint]) => { const x = x0 * K, z = z0 * K, sx = sx0 * K, sz = sz0 * K; return this.addBox(v3(x - sx / 2, 0, z - sz / 2), v3(x + sx / 2, h, z + sz / 2), { kind: tint || 'top' }); };
     SHARED_BOXES.forEach(box);
     for (const b of SIDE_BOXES) { box(b); box([-b[0], -b[1], b[2], b[3], b[4], b[5]]); }
-    for (const r of SIDE_RAMPS) {
+    for (const r0 of SIDE_RAMPS) {
+      const r = [r0[0] * K, r0[1] * K, r0[2] * K, r0[3] * K, r0[4], r0[5], r0[6]];
       this.addRamp(...r);
       const [x0, x1, z0, z1, axis, hiMax, h] = r;
       this.addRamp(-x1, -x0, -z1, -z0, axis, !hiMax, h);
