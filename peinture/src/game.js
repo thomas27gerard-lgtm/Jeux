@@ -116,10 +116,10 @@ export class Game {
     const p = {
       ownerId, team, kind, seed, auth,
       pos: o.clone(), vel: v.clone(), age: 0,
-      size: kind === 1 ? 0.24 : kind === 2 ? 0.16 : 0.13,
+      size: kind === 1 ? 0.24 : kind === 2 ? 0.16 : kind === 0 ? 0.26 : 0.13,
       color: TEAM_COLORS[team].clone(),
-      drip: kind === 0 ? 0.08 + frac(seed * 13.1) * 0.18 : 99,
-      drip2: kind === 0 ? 0.3 + frac(seed * 7.7) * 0.2 : 99,
+      drip: kind === 0 ? 0.05 + frac(seed * 13.1) * 0.1 : 99,
+      drip2: kind === 0 ? 0.18 + frac(seed * 7.7) * 0.12 : 99,
       bounced: false, fuse: -1,
     };
     this.projectiles.push(p);
@@ -129,7 +129,7 @@ export class Game {
     const keep = [];
     for (const p of this.projectiles) {
       p.age += dt;
-      const grav = p.kind === 0 ? (p.age < 0.12 ? 2 : 22) : p.kind === 1 ? 24 : 22;
+      const grav = p.kind === 0 ? (p.age < 0.3 ? 0 : 9) : p.kind === 1 ? 24 : 22;
       if (p.kind === 1 && p.fuse >= 0) {
         // bombe posée : elle clignote puis explose
         p.fuse -= dt;
@@ -138,7 +138,8 @@ export class Game {
         keep.push(p); continue;
       }
       p.vel.y -= grav * dt;
-      if (p.kind === 0) p.vel.multiplyScalar(1 - dt * 0.6);
+      // traînée de la roquette
+      if (p.kind === 0) this.fx.emit(p.pos, p.color, 2, { speed: 0.8, up: 0.3, size: 0.09, life: 0.35, gravity: 4, stretch: false });
       const next = p.pos.clone().addScaledVector(p.vel, dt);
       // gouttes qui tombent pendant le vol (peignent le chemin)
       if (p.age > p.drip) { p.drip = 99; this.spawnProjectile(p.ownerId, p.team, 3, p.pos, new THREE.Vector3(p.vel.x * 0.1, -1, p.vel.z * 0.1), p.seed + 0.5, false); }
@@ -152,7 +153,8 @@ export class Game {
         }
         if (hitC) {
           if (p.kind === 1) { p.pos.copy(next); this.explodeBomb(p); continue; }
-          this.damage(hitC, p.kind === 2 ? 40 : 30, p.ownerId);
+          this.damage(hitC, p.kind === 2 ? 40 : 55, p.ownerId);
+          if (p.kind === 0) { const g2 = this.level.groundAt(next.x, next.z, next.y); this.rocketBurst(new THREE.Vector3(next.x, Math.max(g2.y, 0), next.z), new THREE.Vector3(0, 1, 0), p, hitC); }
           this.fx.emit(next, p.color, 10, { speed: 4, up: 2, size: 0.08 });
           if (p.ownerId === this.me.id) { this.hud.hitMarker(); A.sfxHitMarker(); }
           continue;
@@ -172,7 +174,8 @@ export class Game {
           p.pos.copy(hit.point).addScaledVector(hit.normal, 0.2);
           p.fuse = 0.75; keep.push(p); continue;
         }
-        const R = p.kind === 3 ? 0.42 : p.kind === 2 ? 1.1 : (hit.normal.y > 0.5 ? 1.15 : 0.9);
+        if (p.kind === 0) { this.rocketBurst(hit.point, hit.normal, p, null); continue; }
+        const R = p.kind === 3 ? 0.42 : p.kind === 2 ? 1.1 : 0.9;
         this.paint.splat(hit.point, R, p.team, p.seed, { shape: p.kind === 3 ? 0 : 1, log: true });
         if (p.kind !== 3) {
           this.fx.emit(hit.point.clone().addScaledVector(hit.normal, 0.05), p.color, 5, { speed: 3.5, up: 2, size: 0.06, normal: hit.normal, life: 0.45 });
@@ -186,6 +189,29 @@ export class Game {
     }
     this.projectiles = keep;
     this.projView.draw(this.projectiles);
+  }
+
+  // impact de roquette : grosse tache, gerbe de gouttes, petits dégâts autour
+  rocketBurst(P, N, p, direct) {
+    this.paint.splat(P, N.y > 0.5 ? 2.3 : 1.9, p.team, p.seed, { shape: 1 });
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + p.seed * 9;
+      const d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).addScaledVector(N, 1.2).normalize().multiplyScalar(5 + frac(p.seed * (i + 2) * 7.3) * 3);
+      this.spawnProjectile(p.ownerId, p.team, 3, P.clone().addScaledVector(N, 0.3), d, frac(p.seed * (i + 5) * 3.7), false);
+    }
+    this.fx.emit(P.clone().addScaledVector(N, 0.1), p.color, 24, { speed: 7, up: 4, size: 0.11, normal: N, life: 0.6 });
+    const dist = P.distanceTo(this.me.pos);
+    A.sfxRocketHit(dist);
+    if (dist < 7) this.shake((7 - dist) * 0.025);
+    if (p.auth) {
+      for (const c of this.chars.values()) {
+        if (c === direct || c.team === p.team || !c.alive || c.invuln > 0) continue;
+        if (c.center().distanceTo(P) < 2.0) {
+          this.damage(c, 30, p.ownerId);
+          if (p.ownerId === this.me.id) { this.hud.hitMarker(); A.sfxHitMarker(); }
+        }
+      }
+    }
   }
 
   explodeBomb(p) {
@@ -412,7 +438,8 @@ export class Game {
       cam.fov += (55 - cam.fov) * 0.05; cam.updateProjectionMatrix();
       return;
     }
-    const yaw = input.yaw, pitch = input.pitch;
+    this.recoil = Math.max(0, (this.recoil || 0) - dt * 7);
+    const yaw = input.yaw, pitch = input.pitch + this.recoil * this.recoil * 0.035;
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     const right = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
     const base = me.alive ? me.pos : (this.deathCam || me.pos);

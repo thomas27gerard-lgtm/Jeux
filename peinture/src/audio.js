@@ -54,8 +54,15 @@ function tone(freq, dur, { type = 'sine', gain = 0.3, to = null, at = 0, attack 
 const vol = (dist) => Math.max(0, 1 - dist / 40);
 
 export const sfxShoot = () => {
-  noise(0.07, { freq: 1800 + Math.random() * 600, q: 2.5, gain: 0.22, sweep: 700 });
-  tone(420 + Math.random() * 80, 0.06, { type: 'triangle', gain: 0.08, to: 180 });
+  // départ de roquette : boum sourd + souffle
+  tone(150 + Math.random() * 20, 0.18, { gain: 0.35, to: 55 });
+  noise(0.28, { type: 'bandpass', freq: 2400, q: 0.8, gain: 0.22, sweep: 500 });
+  noise(0.08, { type: 'lowpass', freq: 900, gain: 0.25 });
+};
+export const sfxRocketHit = (dist = 0) => {
+  const v = Math.max(0.12, vol(dist));
+  noise(0.35, { type: 'lowpass', freq: 2200, gain: 0.4 * v, sweep: 120, attack: 0.003 });
+  tone(120, 0.25, { gain: 0.3 * v, to: 45 });
 };
 export const sfxSplat = (dist = 0, big = 1) => {
   const v = vol(dist); if (v <= 0.02) return;

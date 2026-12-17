@@ -198,16 +198,17 @@ export class Character {
       if (input.fire) {
         this.firing = true;
         if (this.fireCd <= 0) {
-          if (this.ink >= 0.011) {
-            this.ink -= 0.011; this.fireCd = 0.105; this.lastFire = g.time;
+          if (this.ink >= 0.07) {
+            // « roquette » d'encre : peu de tirs, mais rapides et qui éclatent fort
+            this.ink -= 0.07; this.fireCd = 0.42; this.lastFire = g.time;
             const muzzle = this.muzzle();
             const dir = aim ? new THREE.Vector3().subVectors(aim, muzzle).normalize() : this.aimDir();
-            dir.x += (Math.random() - 0.5) * 0.05; dir.y += (Math.random() - 0.5) * 0.03 + 0.015; dir.z += (Math.random() - 0.5) * 0.05;
+            dir.x += (Math.random() - 0.5) * 0.012; dir.y += (Math.random() - 0.5) * 0.008; dir.z += (Math.random() - 0.5) * 0.012;
             dir.normalize();
-            g.fire(this, { kind: 0, o: muzzle, v: dir.multiplyScalar(27), seed: Math.random() });
-            this.avatar.kick(); this.avatar.bump(-0.8);
-            if (this.isMe) A.sfxShoot();
-            g.fx.emit(muzzle, this.avatar.color, 2, { speed: 2, up: 1, size: 0.05, life: 0.25 });
+            g.fire(this, { kind: 0, o: muzzle, v: dir.multiplyScalar(52), seed: Math.random() });
+            this.avatar.kick(); this.avatar.bump(-2.5);
+            if (this.isMe) { A.sfxShoot(); g.recoil = 1; }
+            g.fx.emit(muzzle, this.avatar.color, 10, { speed: 4, up: 1.5, size: 0.07, life: 0.3 });
           } else this.noInk();
         }
       }
