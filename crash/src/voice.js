@@ -6,13 +6,14 @@ export const LINES = {
   bienvenue: ['Bienvenue au Centre d\'Essais. Vous êtes des mannequins. Mettez les voitures dans le trou. Votre survie n\'est pas un critère.'],
   l0: ['Essai un. Une voiture, un trou. Même un mannequin peut y arriver.'],
   l1: ['Essai deux. Deux voitures. Le trou n\'a pas grandi.'],
-  l2: ['Essai trois. Pas de marche arrière. Poussez. À deux, de préférence.'],
-  l3: ['Essai quatre. Une sans freins, une sans moteur. Ensemble, presque une voiture.'],
-  l4: ['Essai cinq. Zone interdite aux mannequins. La voiture finira le trajet seule.'],
-  l5: ['Essai six. Roues bloquées. Le chariot élévateur est à votre disposition.'],
-  l6: ['Essai sept. Coupure de courant. Ce n\'est pas une panne. C\'est une expérience.'],
-  l7: ['Essai huit. Un mur autour du trou. Il y a une grue. Je ne dis rien de plus.'],
-  l8: ['Essai neuf. Direction inversée et tremplin. Bonne chance. Surtout à la voiture.'],
+  l2: ['Essai trois. Auto-école. Un mannequin aux pédales, un mannequin au volant. Comme un vieux couple.'],
+  l3: ['Essai quatre. Pas de marche arrière. Poussez. À deux, de préférence.'],
+  l4: ['Essai cinq. Une sans freins, une sans moteur. Ensemble, presque une voiture.'],
+  l5: ['Essai six. Zone interdite aux mannequins. La voiture finira le trajet seule.'],
+  l6: ['Essai sept. Roues bloquées. Le chariot élévateur est à votre disposition.'],
+  l7: ['Essai huit. Coupure de courant. Ce n\'est pas une panne. C\'est une expérience.'],
+  l8: ['Essai neuf. Un mur autour du trou. Il y a une grue. Je ne dis rien de plus.'],
+  l9: ['Essai dix. Direction inversée et tremplin. Bonne chance. Surtout à la voiture.'],
   voiture: ['Impact enregistré. Les capteurs indiquent : beaucoup.', 'Véhicule détruit. Excellent.', 'Magnifique chute. Je la regarderai souvent.'],
   reussi: ['Essai validé. Vous progressez. C\'est inquiétant.', 'Essai réussi. Ne touchez à rien.', 'Validé. Je suis presque fière.'],
   tombe: ['Ce n\'est pas vous qu\'on voulait dans le trou.', 'Un mannequin dans le trou. Il ne compte pas.'],
@@ -28,7 +29,7 @@ export const LINES = {
 };
 
 // répliques importantes : elles passent toujours (elles coupent les autres)
-const IMPORTANT = new Set(['bienvenue', 'l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'reussi', 'temps', 'fin', 'reset']);
+const IMPORTANT = new Set(['bienvenue', 'l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9', 'reussi', 'temps', 'fin', 'reset']);
 
 let voice = null;
 function pickVoice() {

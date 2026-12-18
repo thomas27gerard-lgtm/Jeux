@@ -17,6 +17,7 @@ export const PANNES = {
   freins: 'FREINS HS',
   inverse: 'DIRECTION INVERSÉE',
   bloquee: 'ROUES BLOQUÉES',
+  ecole: 'AUTO-ÉCOLE : 2 VOLANTS',
 };
 
 // couleurs des voitures d'essai
@@ -91,7 +92,15 @@ export const LEVELS = [
     cones: [[10, -2], [10, 2], [-4, -9], [-4, 9], [-12, 0]],
   },
   {
-    name: 'Essai n°3 : Cul-de-sac',
+    name: 'Essai n°3 : Auto-école',
+    brief: 'Double commande : le conducteur a les pédales, le passager avant a le volant. Parlez-vous.',
+    time: 75,
+    cars: [{ x: 24, z: 0, yaw: L, color: 1, pannes: ['ecole'], ecole: true }],
+    boxes: [barrier(14, -5, 10, Math.PI / 2), barrier(4, 5, 10, Math.PI / 2), barrier(-6, -5, 10, Math.PI / 2), bollard(-12, -2.5), bollard(-12, 2.5)],
+    cones: [[19, 2], [19, -2], [9, 0], [9, -3], [-1, 0], [-1, 3]],
+  },
+  {
+    name: 'Essai n°4 : Cul-de-sac',
     brief: 'Pas de marche arrière. Sortez la voiture de l\'impasse en poussant à deux.',
     time: 90,
     cars: [{ x: 24, z: 12, yaw: Math.PI / 2, color: 3, pannes: ['arriere'] }],
@@ -102,7 +111,7 @@ export const LEVELS = [
     cones: [[17, 10.5], [17, 13.5], [0, 0], [-10, -8]],
   },
   {
-    name: 'Essai n°4 : Sans freins, sans moteur',
+    name: 'Essai n°5 : Sans freins, sans moteur',
     brief: 'Une voiture sans freins, une sans moteur. Les deux dans le trou.',
     time: 90,
     cars: [
@@ -117,7 +126,7 @@ export const LEVELS = [
     cones: [[18, 0], [18, 4], [7, -8], [7, 8], [-6, 0]],
   },
   {
-    name: 'Essai n°5 : Zone interdite',
+    name: 'Essai n°6 : Zone interdite',
     brief: 'Après la ligne rouge, un laser grille les mannequins. Lancez la voiture : elle doit finir dans le trou toute seule.',
     time: 75,
     cars: [{ x: 26, z: 0, yaw: L, color: 2 }],
@@ -126,7 +135,7 @@ export const LEVELS = [
     cones: [[14, -4], [14, 4]],
   },
   {
-    name: 'Essai n°6 : Roues bloquées',
+    name: 'Essai n°7 : Roues bloquées',
     brief: 'Cette voiture ne roule plus du tout. Le chariot élévateur, lui, marche.',
     time: 120,
     cars: [
@@ -137,7 +146,7 @@ export const LEVELS = [
     cones: [[0, 0], [-10, -9], [-10, 9]],
   },
   {
-    name: 'Essai n°7 : Panne de courant',
+    name: 'Essai n°8 : Panne de courant',
     brief: 'Plus de lumière. Les phares éclairent mal. Prenez les lampes (F) et guidez le conducteur.',
     time: 100,
     dark: true,
@@ -147,7 +156,7 @@ export const LEVELS = [
     cones: [[16, 12], [4, -2], [-8, 8]],
   },
   {
-    name: 'Essai n°8 : La mini-grue',
+    name: 'Essai n°9 : La mini-grue',
     brief: 'Le trou est entouré d\'un mur. Approchez la mini-grue, sortez les pieds (X), accrochez la voiture (Espace) et passez-la par-dessus.',
     time: 120,
     cars: [
@@ -158,7 +167,7 @@ export const LEVELS = [
     cones: [[8, 0], [-6, 10], [-6, -10]],
   },
   {
-    name: 'Essai n°9 : Tremplin',
+    name: 'Essai n°10 : Tremplin',
     brief: 'Direction inversée, zone interdite, et un tremplin. Prenez de l\'élan.',
     time: 90,
     cars: [{ x: 26, z: -10, yaw: L, color: 2, pannes: ['inverse'] }],

@@ -31,14 +31,15 @@ Les commandes utiles s'affichent en bas à droite de l'écran, avec des icônes.
 
 1. **Calibrage** : une voiture, un trou.
 2. **Duo** : deux voitures, il faut deux conducteurs.
-3. **Cul-de-sac** : pas de marche arrière, il faut sortir la voiture en poussant à deux.
-4. **Sans freins, sans moteur** : une voiture sans freins, une autre sans moteur.
-5. **Zone interdite** : les mannequins ne peuvent pas entrer dans la zone rouge (ils sont éjectés).
+3. **Auto-école** : voiture à double commande, le conducteur a les pédales et le passager avant a le volant.
+4. **Cul-de-sac** : pas de marche arrière, il faut sortir la voiture en poussant à deux.
+5. **Sans freins, sans moteur** : une voiture sans freins, une autre sans moteur.
+6. **Zone interdite** : les mannequins ne peuvent pas entrer dans la zone rouge (ils sont éjectés).
    Il faut lancer la voiture pour qu'elle finisse dans le trou sur son élan, comme au golf.
-6. **Roues bloquées** : la voiture ne roule plus, on la porte avec le chariot élévateur.
-7. **Panne de courant** : tout est éteint, les phares éclairent mal, il faut porter les lampes pour trouver le trou.
-8. **La mini-grue** : le trou est entouré d'un mur, on passe la voiture par-dessus avec la mini-grue.
-9. **Tremplin** : direction inversée, zone interdite et tremplin.
+7. **Roues bloquées** : la voiture ne roule plus, on la porte avec le chariot élévateur.
+8. **Panne de courant** : tout est éteint, les phares éclairent mal, il faut porter les lampes pour trouver le trou.
+9. **La mini-grue** : le trou est entouré d'un mur, on passe la voiture par-dessus avec la mini-grue.
+10. **Tremplin** : direction inversée, zone interdite et tremplin.
 
 Les pannes sont bien signalées : panneau rouge au-dessus de la voiture, feux de détresse, fumée.
 
@@ -50,7 +51,7 @@ Le chariot et la mini-grue viennent des packs achetés (dossier `C:\JEUX\JEUX to
 
 ## Fichiers
 
-- `src/levels.js` : le labo et les 9 essais (tout est décrit avec des boîtes : facile à modifier).
+- `src/levels.js` : le labo et les 10 essais (tout est décrit avec des boîtes : facile à modifier).
 - `src/physics.js` : la physique (chez l'hôte) : voitures à suspension, poussées, pannes.
 - `src/enginmesh.js`, `src/assets.js` : chariot élévateur et mini-grue (modèles 3D ou dessinés).
 - `src/carmesh.js` : la voiture affichée (roues qui braquent et tournent, suspension, volant, feux, cibles).

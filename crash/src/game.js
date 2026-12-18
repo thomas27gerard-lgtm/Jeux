@@ -88,7 +88,13 @@ export class Game {
     const from = m.from || this.net.id || 1;
     switch (m.a) {
       case 'drive':
-        if (car && car.seats[0] === from) car.input = { th: m.th, st: m.st, br: m.br, horn: m.horn, lift: m.lift || 0, tilt: m.tilt || 0 };
+        if (car?.spec.ecole && !this.solo) {
+          // auto-école : le conducteur a les pédales, le passager avant a le volant (et un frein)
+          const si = car.seats.indexOf(from), I = car.input;
+          if (si === 0) { I.th = m.th; I.horn = m.horn; I.br0 = m.br; }
+          else if (si === 1) { I.st = m.st; I.br1 = m.br; }
+          I.br = I.br0 || I.br1 ? 1 : 0;
+        } else if (car && car.seats[0] === from) car.input = { th: m.th, st: m.st, br: m.br, horn: m.horn, lift: m.lift || 0, tilt: m.tilt || 0 };
         if (car && m.hornPress) this.hornSpam();
         break;
       case 'hook': if (car?.kind === 'grue' && car.seats[0] === from && car.mode) P.toggleHook(car); break;
@@ -102,7 +108,13 @@ export class Game {
         break;
       }
       case 'exit':
-        for (const c of P.cars) { const i = c.seats.indexOf(from); if (i >= 0) { c.seats[i] = 0; if (i === 0) c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0 }; } }
+        for (const c of P.cars) {
+          const i = c.seats.indexOf(from); if (i < 0) continue;
+          c.seats[i] = 0;
+          if (c.spec.ecole && i === 0) Object.assign(c.input, { th: 0, br0: 0, horn: 0, br: c.input.br1 ? 1 : 0 });
+          else if (c.spec.ecole && i === 1) Object.assign(c.input, { st: 0, br1: 0, br: c.input.br0 ? 1 : 0 });
+          else if (i === 0) c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0 };
+        }
         break;
       case 'push': if (car && hs.s !== 'brief') P.push({ car: m.car, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz }); break;
       case 'cone': P.push({ cone: m.i, from, px: P.cones[m.i]?.body.position.x || 0, pz: P.cones[m.i]?.body.position.z || 0, dx: m.dx, dz: m.dz }); break;
@@ -414,7 +426,8 @@ export class Game {
       const c = this.cars[me.seat.car];
       me.yaw = input.yaw; me.pitch = input.pitch;
       input.yaw = Math.max(Math.PI - 2.3, Math.min(Math.PI + 2.3, input.yaw));
-      if (me.seat.idx === 0 && c) {
+      const ecole = c?.spec?.ecole && !this.solo;
+      if (c && (me.seat.idx === 0 || (ecole && me.seat.idx === 1))) {
         const engin = c.kind !== 'car';
         const d = {
           th: input.mz, st: -input.mx, br: input.brake && !(c.kind === 'grue' && c.mode) ? 1 : 0,
@@ -627,7 +640,10 @@ export class Game {
       const drv = me.seat.idx === 0;
       hud.prompt('');
       let ctl;
-      if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      const ecole = c.spec?.ecole && !this.solo;
+      if (ecole && me.seat.idx === 0) ctl = [['Z|S', 'wheel', 'Pédales (avancer / reculer)'], ['Espace', 'brake', 'Frein'], ['H', 'horn', 'Klaxon'], ['', 'wheel', 'Le volant est au passager !'], ['E', 'door', 'Sortir']];
+      else if (ecole && me.seat.idx === 1) ctl = [['Q|D', 'wheel', 'Tourner le volant'], ['Espace', 'brake', 'Frein (double commande)'], ['', 'wheel', 'Les pédales sont au conducteur !'], ['E', 'door', 'Sortir']];
+      else if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ['H', 'horn', 'Klaxon'], ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches'], ['Clic D', 'down', 'Descendre'], ['X', 'tilt', 'Basculer'], ['H', 'horn', 'Klaxon'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher la voiture' : 'Accrocher'], ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];

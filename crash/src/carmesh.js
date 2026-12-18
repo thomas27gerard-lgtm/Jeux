@@ -61,6 +61,16 @@ export class CarMesh {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.03, 0.03), S.black); wheelPivot.add(bar);
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12), mat({ color: 0xffd21a })); pad.rotation.x = Math.PI / 2; wheelPivot.add(pad);
     g.add(wheelPivot);
+    // auto-école : un 2e volant côté passager (double commande)
+    if (spec.ecole) {
+      const w2 = (this.steeringWheel2 = wheelPivot.clone());
+      w2.position.x = -0.42; g.add(w2);
+      const roof = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.26, 0.3, 2, 0.06), mat({ color: 0x1a4fd6 }));
+      roof.position.set(0, 1.18, -0.3); g.add(roof);
+      const a = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      const big = T.textTex ? new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.22), new THREE.MeshBasicMaterial({ map: T.textTex('AUTO-ÉCOLE', { w: 256, h: 64, bg: '#1a4fd6', fg: '#fff' }) })) : a;
+      for (const sz of [1, -1]) { const m = big.clone(); m.position.set(0, 1.18, -0.3 + sz * 0.152); if (sz < 0) m.rotation.y = Math.PI; g.add(m); }
+    }
     // sièges
     for (const [x, , z] of CAR.seats) {
       const back = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.62, 0.12, 2, 0.04), S.seat); back.position.set(x, 0.32, z - 0.3); back.rotation.x = -0.12; g.add(back);
@@ -151,6 +161,7 @@ export class CarMesh {
       w.spin.rotation.x = w.rot;
     }
     this.steeringWheel.rotation.z = -visSteer * 4;
+    if (this.steeringWheel2) this.steeringWheel2.rotation.z = -visSteer * 4;
     const braking = this.flags & 1, rev = this.flags & 2, horn = this.flags & 4;
     this.tailMat.emissiveIntensity = braking ? 3.2 : 0.5;
     this.revMat.emissiveIntensity = rev ? 2.5 : 0;
