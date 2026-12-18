@@ -62,10 +62,11 @@ export class Player {
       const dx = p.x - car.pos.x, dz = p.z - car.pos.z;
       // repère voiture : x à gauche, z vers l'avant
       const lx = dx * c - dz * s, lz = dx * s + dz * c;
-      const roofTop = car.pos.y + (lz > -1.1 && lz < 0.6 ? 1.06 : 0.42);
-      if (Math.abs(lx) < 0.95 && Math.abs(lz) < 2.1 && roofTop <= p.y + 0.5 && p.y > car.pos.y) { ground = Math.max(ground, roofTop); continue; }
-      if (p.y > roofTop - 0.2 || p.y + HEIGHT < car.pos.y - 0.5) continue;
-      if (Math.abs(lx) > 0.95 + R || Math.abs(lz) > 2.1 + R) continue;
+      const V = car.V, ex = V.hx + 0.05, ez = V.hz + 0.05;
+      const roofTop = car.pos.y + (car.kind === 'car' ? (lz > -1.1 && lz < 0.6 ? 1.06 : 0.42) : V.top);
+      if (Math.abs(lx) < ex && Math.abs(lz) < ez && roofTop <= p.y + 0.5 && p.y > car.pos.y) { ground = Math.max(ground, roofTop); continue; }
+      if (p.y > roofTop - 0.2 || p.y + HEIGHT < car.pos.y - 1.2) continue;
+      if (Math.abs(lx) > ex + R || Math.abs(lz) > ez + R) continue;
       // renversé ?
       const cv = car.vel, sp = Math.hypot(cv.x, cv.z);
       if (sp > 3.5 && cv.x * dx + cv.z * dz > 0 && this.mode !== 'fly') {
@@ -73,7 +74,7 @@ export class Player {
         v.set(cv.x * 1.3 + (dx / (Math.hypot(dx, dz) || 1)) * 2, 5 + sp * 0.35, cv.z * 1.3 + (dz / (Math.hypot(dx, dz) || 1)) * 2);
         w.onHit?.(car, sp);
       }
-      this.pushOut(lx, lz, 0.95, 2.1, c, s);
+      this.pushOut(lx, lz, ex, ez, c, s);
       // pousser : on marche vers la voiture
       if (this.mode === 'foot' && dir.lengthSq() > 0.1 && this.pushT <= 0) {
         const toCar = new THREE.Vector3(car.pos.x - p.x, 0, car.pos.z - p.z).normalize();

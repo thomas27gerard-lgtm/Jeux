@@ -49,8 +49,12 @@ input { font: inherit; padding: 9px 12px; border-radius: 6px; border: 3px solid 
 .warn { color: #ff6060; }
 #sub { position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%); max-width: 760px; width: 86vw; background: rgba(5,10,18,.82); border-left: 5px solid #28e0ff; padding: 10px 16px; font-size: 19px; line-height: 1.4; border-radius: 4px; }
 #sub b { color: #28e0ff; margin-right: 6px; }
-#help { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 14px; opacity: .85; text-shadow: 0 1px 3px #000; white-space: nowrap; }
-#speedo { position: absolute; right: 24px; bottom: 24px; text-align: right; text-shadow: 0 2px 4px #000; }
+#controls { position: absolute; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
+#controls .ctl { display: flex; align-items: center; gap: 8px; background: rgba(12,16,24,.62); border: 1px solid rgba(255,210,26,.25); border-radius: 8px; padding: 4px 8px 4px 6px; font-size: 13px; text-shadow: 0 1px 2px #000; }
+#controls .ctl svg { width: 22px; height: 22px; stroke: #ffd21a; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+#controls kbd { font: 700 12px/1 system-ui, sans-serif; color: #111; background: linear-gradient(#fff, #cfd3da); border-radius: 4px; padding: 4px 6px; box-shadow: 0 2px 0 #7a808a; min-width: 14px; text-align: center; }
+#prompt .warn, .warn { color: #ff7a6a; }
+#speedo { position: absolute; left: 24px; bottom: 24px; text-align: left; text-shadow: 0 2px 4px #000; }
 #kmh { font-size: 54px; font-weight: 900; font-family: monospace; }
 #kmh small { font-size: 18px; }
 #pannes { color: #ff6060; font-weight: 800; font-size: 18px; }

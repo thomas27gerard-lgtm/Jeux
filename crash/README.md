@@ -15,27 +15,44 @@ la ou les voitures dans **le grand trou** (à gauche) avant la fin du chrono.
 
 ## Commandes
 
-- À pied : **ZQSD** marcher, **Maj** courir, **Espace** sauter, **E** monter / descendre.
-  Marcher contre une voiture la **pousse** (plus on est nombreux, plus ça avance).
+Les commandes utiles s'affichent en bas à droite de l'écran, avec des icônes.
+
+- À pied : **ZQSD** marcher, **Maj** courir, **Espace** sauter, **E** monter / descendre, **F** prendre / poser une lampe.
+  Marcher contre une voiture la **pousse**, mais il faut être **au moins 2** pour qu'elle bouge.
+- **Bouton rouge** dans la salle (près de la salle de contrôle) : **E** pour recommencer l'essai si vous êtes coincés.
 - En voiture (conducteur) : **ZQSD** conduire, **Espace** frein à main, **H** ou **clic** klaxon,
   **R** remettre sur roues (+5 s de pénalité), **C** caméra extérieure.
-- Le premier qui monte conduit, les suivants sont passagers.
-- L'hôte lance les essais avec **Entrée**.
+- Chariot élévateur : **clic gauche / droit** monter / descendre les fourches, **X** basculer.
+- Mini-grue : **X** sortir les pieds. Ensuite **Q D** tourner, **Z S** lever la flèche,
+  **clic gauche / droit** remonter / descendre le crochet, **Espace** accrocher / lâcher.
+- Le premier qui monte conduit, les suivants sont passagers. L'hôte lance les essais avec **Entrée**.
 
 ## Les essais
 
 1. **Calibrage** : une voiture, un trou.
 2. **Duo** : deux voitures, il faut deux conducteurs.
-3. **Cul-de-sac** : voiture garée au fond d'une impasse, **sans marche arrière** : il faut la sortir en poussant.
-4. **Sans freins, sans moteur** : une voiture sans freins, une autre sans moteur (à pousser ou à percuter).
-5. **Tremplin** : le trou est entouré d'un muret, il faut sauter depuis le tremplin… avec la **direction inversée**.
+3. **Cul-de-sac** : pas de marche arrière, il faut sortir la voiture en poussant à deux.
+4. **Sans freins, sans moteur** : une voiture sans freins, une autre sans moteur.
+5. **Zone interdite** : les mannequins ne peuvent pas entrer dans la zone rouge (ils sont éjectés).
+   Il faut lancer la voiture pour qu'elle finisse dans le trou sur son élan, comme au golf.
+6. **Roues bloquées** : la voiture ne roule plus, on la porte avec le chariot élévateur.
+7. **Panne de courant** : tout est éteint, les phares éclairent mal, il faut porter les lampes pour trouver le trou.
+8. **La mini-grue** : le trou est entouré d'un mur, on passe la voiture par-dessus avec la mini-grue.
+9. **Tremplin** : direction inversée, zone interdite et tremplin.
 
 Les pannes sont bien signalées : panneau rouge au-dessus de la voiture, feux de détresse, fumée.
 
+## Engins 3D
+
+Le chariot et la mini-grue viennent des packs achetés (dossier `C:\JEUX\JEUX tower defense`).
+`scripts/copier-assets.mjs` copie **seulement** ces 2 modèles et 2 sons dans `public/assets/`
+(jamais envoyé sur GitHub). Sans eux, le jeu dessine des engins simples à la place.
+
 ## Fichiers
 
-- `src/levels.js` : le labo et les 5 essais (tout est décrit avec des boîtes : facile à modifier).
+- `src/levels.js` : le labo et les 9 essais (tout est décrit avec des boîtes : facile à modifier).
 - `src/physics.js` : la physique (chez l'hôte) : voitures à suspension, poussées, pannes.
+- `src/enginmesh.js`, `src/assets.js` : chariot élévateur et mini-grue (modèles 3D ou dessinés).
 - `src/carmesh.js` : la voiture affichée (roues qui braquent et tournent, suspension, volant, feux, cibles).
 - `src/player.js`, `src/dummy.js` : le mannequin (vue à la 1re personne, et ce que voient les autres).
 - `src/arena.js` : décor (caméras sur trépied qui suivent les voitures, projecteurs, écran géant, É.V.A.).

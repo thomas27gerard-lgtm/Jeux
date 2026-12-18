@@ -10,6 +10,7 @@ git fetch origin %BRANCHE%
 git checkout %BRANCHE%
 git pull
 cd crash
+call node scripts\copier-assets.mjs
 call flyctl deploy --ha=false
 call flyctl scale count 1 --yes
 echo.

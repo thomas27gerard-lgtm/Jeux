@@ -2,7 +2,7 @@
 // et les obstacles de chaque niveau.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ARENA, HOLE, baseBoxes } from './levels.js';
+import { ARENA, HOLE, baseBoxes, RESET_BUTTON } from './levels.js';
 import * as T from './textures.js';
 
 const mat = (o) => new THREE.MeshStandardMaterial(o);
@@ -20,13 +20,14 @@ export class Arena {
     this.buildWalls();
     this.buildRigs();
     this.buildScreen();
+    this.buildResetButton();
     for (const b of baseBoxes()) if (b.kind === 'wall' || b.kind === 'pit') this.colliders.push(b);
   }
 
   buildLights() {
     const s = this.scene;
     s.background = new THREE.Color(0x1b2028);
-    s.add(new THREE.HemisphereLight(0xeef4ff, 0x6a6f78, 1.25));
+    s.add((this.hemi = new THREE.HemisphereLight(0xeef4ff, 0x6a6f78, 1.25)));
     const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 2.1));
     sun.position.set(8, 30, 12);
     sun.castShadow = true;
@@ -37,6 +38,7 @@ export class Arena {
     // deux gros projecteurs sur la zone d'impact
     for (const z of [-10, 10]) {
       const sp = new THREE.SpotLight(0xfff4e0, 260, 60, 0.55, 0.5, 1.6);
+      (this.spots ||= []).push(sp);
       sp.position.set(HOLE.x + 10, 13, z); sp.target.position.set(HOLE.x, 0, HOLE.z);
       s.add(sp); s.add(sp.target);
     }
@@ -95,7 +97,7 @@ export class Arena {
     banner.position.set(H.x, 8.6, H.z); banner.rotation.y = Math.PI / 2; this.scene.add(banner);
     for (const z of [-3, 3]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 3.4, 4), mat({ color: 0x222 })); c.position.set(H.x, 11.4, H.z + z); this.scene.add(c); }
     // lumière qui monte du trou (ambiance)
-    const glow = new THREE.PointLight(0x6aa8ff, 30, 12, 1.5); glow.position.set(H.x, -3, H.z); this.scene.add(glow);
+    const glow = (this.pitGlow = new THREE.PointLight(0x6aa8ff, 30, 12, 1.5)); glow.position.set(H.x, -3, H.z); this.scene.add(glow);
   }
 
   buildWalls() {
@@ -157,7 +159,7 @@ export class Arena {
     }
     for (const z of [-hz / 2, hz / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, 0.4, 0.4), trussMat); b.position.set(0, wallH + 2.6, z); this.scene.add(b); }
     // rangées de néons au plafond
-    const neon = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const neon = (this.neonMat = new THREE.MeshBasicMaterial({ color: 0xffffff }));
     for (let x = -hx + 4; x <= hx; x += 8) for (let z = -hz + 5; z <= hz - 4; z += 6) {
       const n = new THREE.Mesh(new THREE.BoxGeometry(3, 0.1, 0.35), neon); n.position.set(x, wallH + 2.3, z); this.scene.add(n);
     }
@@ -234,6 +236,38 @@ export class Arena {
     this.screenTex.needsUpdate = true;
   }
 
+  // gros bouton rouge « recommencer l'essai », sur un pupitre près du départ
+  buildResetButton() {
+    const { x, z } = RESET_BUTTON;
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = -Math.PI / 2;
+    const ped = new THREE.Mesh(new RoundedBoxGeometry(0.8, 1.05, 0.6, 2, 0.06), mat({ map: T.hazardTex(1, 1.5), roughness: 0.6 })); ped.position.y = 0.52; g.add(ped);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.08, 0.66), mat({ color: 0x222 })); top.position.y = 1.08; g.add(top);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.06, 24), mat({ color: 0xffd21a })); ring.position.y = 1.14; g.add(ring);
+    this.resetCap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat({ color: 0xe01515, emissive: 0x900000, emissiveIntensity: 0.6, roughness: 0.3 }));
+    this.resetCap.position.y = 1.15; g.add(this.resetCap);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.5), new THREE.MeshBasicMaterial({ map: T.textTex(['RECOMMENCER', 'L\'ESSAI'], { w: 512, h: 160, bg: '#d11', fg: '#fff', border: '#ffd21a' }) }));
+    sign.position.set(0, 1.9, 0); g.add(sign);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.7, 6), mat({ color: 0x222 })); pole.position.set(0, 1.45, -0.2); g.add(pole);
+    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    this.scene.add(g);
+    this.colliders.push({ x, y: 0.55, z, hx: 0.35, hy: 0.55, hz: 0.45 });
+    this.pressT = 0;
+  }
+  pressReset() { this.pressT = 0.3; }
+
+  // salle éteinte (niveau « panne de courant »)
+  setDark(dark) {
+    if (this.dark === dark) return;
+    this.dark = dark;
+    this.hemi.intensity = dark ? 0.04 : 1.25;
+    this.sun.intensity = dark ? 0 : 2.1;
+    for (const sp of this.spots) sp.intensity = dark ? 0 : 260;
+    this.pitGlow.intensity = dark ? 6 : 30;
+    this.neonMat.color.setHex(dark ? 0x111111 : 0xffffff);
+    this.scene.background.setHex(dark ? 0x020304 : 0x1b2028);
+    for (const b of this.beacons) b.visible = !dark;
+  }
+
   // obstacles du niveau
   buildLevel(lvl) {
     for (const o of [...this.levelGroup.children]) { this.levelGroup.remove(o); o.traverse?.((m) => m.geometry?.dispose()); }
@@ -243,6 +277,28 @@ export class Arena {
     const red = mat({ color: 0xd8262a, roughness: 0.6 });
     const white = mat({ color: 0xf2f2f2, roughness: 0.6 });
     const yb = mat({ map: T.hazardTex(1, 2), roughness: 0.5 });
+    // zone interdite aux mannequins : sol hachuré rouge + rideau laser sur les bords
+    if (lvl.zone) {
+      const Z = lvl.zone, w = Z.x1 - Z.x0, d = Z.z1 - Z.z0;
+      const stripes = T.canvasTex(128, 128, (g, s) => {
+        g.clearRect(0, 0, s, s); g.fillStyle = 'rgba(255,30,30,0.28)';
+        for (let i = -2; i < 4; i++) { g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64 + 24, 0); g.lineTo(i * 64 + 24 + 128, 128); g.lineTo(i * 64 + 128, 128); g.fill(); }
+      }, { repeat: [w / 2, d / 2] });
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: stripes, transparent: true, depthWrite: false }));
+      floor.rotation.x = -Math.PI / 2; floor.position.set((Z.x0 + Z.x1) / 2, 0.02, (Z.z0 + Z.z1) / 2); this.levelGroup.add(floor);
+      const laser = new THREE.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+      const line = new THREE.MeshBasicMaterial({ color: 0xff3030 });
+      const edge = (x, z, len, rotY) => {
+        const c = new THREE.Mesh(new THREE.PlaneGeometry(len, 2.2), laser); c.position.set(x, 1.1, z); c.rotation.y = rotY; this.levelGroup.add(c);
+        const l = new THREE.Mesh(new THREE.BoxGeometry(len, 0.04, 0.25), line); l.position.set(x, 0.03, z); l.rotation.y = rotY; this.levelGroup.add(l);
+      };
+      if (Z.x1 < ARENA.hx) edge(Z.x1, (Z.z0 + Z.z1) / 2, d, Math.PI / 2);
+      if (Z.z0 > -ARENA.hz) edge((Z.x0 + Z.x1) / 2, Z.z0, w, 0);
+      if (Z.z1 < ARENA.hz) edge((Z.x0 + Z.x1) / 2, Z.z1, w, 0);
+      const txt = new THREE.Mesh(new THREE.PlaneGeometry(14, 1.6), new THREE.MeshBasicMaterial({ map: T.textTex('ZONE INTERDITE AUX MANNEQUINS', { w: 1024, h: 110, bg: '#d11', fg: '#fff' }), transparent: true, opacity: 0.9 }));
+      txt.rotation.set(-Math.PI / 2, 0, -Math.PI / 2); txt.position.set(Z.x1 - 1.6, 0.03, 0); this.levelGroup.add(txt);
+      this.colliders.push({ kind: 'zone', x: (Z.x0 + Z.x1) / 2, y: 1.5, z: (Z.z0 + Z.z1) / 2, hx: w / 2, hy: 1.5, hz: d / 2, level: true, zone: true });
+    }
     for (const b of lvl.boxes) {
       const g = new THREE.Group(); g.position.set(b.x, b.y, b.z); g.rotation.set(0, b.rotY || 0, b.rotZ || 0, 'YZX');
       if (b.kind === 'barrier') {
@@ -287,6 +343,9 @@ export class Arena {
       c.rec.visible = Math.sin(t * 5) > -0.3;
     }
     for (let i = 0; i < this.beacons.length; i++) this.beacons[i].rotation.y = t * 4 + i;
+    // bouton enfoncé
+    this.pressT = Math.max(0, (this.pressT || 0) - dt);
+    if (this.resetCap) { this.resetCap.position.y = this.pressT > 0 ? 1.1 : 1.15; this.resetCap.material.emissiveIntensity = 0.5 + Math.abs(Math.sin(t * 3)) * 0.7; }
     // ÉVA pulse quand elle parle
     const k = speaking ? 0.6 + Math.abs(Math.sin(t * 13)) * 1.6 : 0.4 + Math.sin(t * 1.5) * 0.08;
     this.eyeLens.material.emissiveIntensity = k;

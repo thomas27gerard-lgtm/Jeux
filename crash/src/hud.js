@@ -1,5 +1,26 @@
 // Interface à l'écran : chrono, essai en cours, sous-titres d'É.V.A., aides, compteur de vitesse.
 const $ = (id) => document.getElementById(id);
+// petites icônes dessinées (traits jaunes)
+const ICONS = {
+  wheel: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M3.5 10h6M14.5 10h6M12 14v7"/>',
+  brake: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><circle cx="12" cy="16.5" r=".6"/>',
+  horn: '<path d="M3 10v4h4l7 5V5L7 10z"/><path d="M17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11"/>',
+  flip: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/>',
+  camera: '<rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l2-3h4l2 3"/>',
+  door: '<path d="M14 4H6v16h8"/><path d="M11 12h10M17 8l4 4-4 4"/>',
+  up: '<path d="M12 20V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 4v15M6 13l6 6 6-6"/>',
+  tilt: '<path d="M5 19h14M7 19V8l10-3"/><path d="M15 3l3 2-2 3"/>',
+  rotate: '<path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 3v4h-4"/>',
+  boom: '<path d="M4 20h6l10-14"/><path d="M18 6v8"/>',
+  hook: '<path d="M12 3v8"/><path d="M12 11a4 4 0 1 1-4 4"/><path d="M8 15l-2-2"/>',
+  legs: '<path d="M4 9h16M7 9l-3 9M17 9l3 9M2 18h5M17 18h5"/>',
+  walk: '<circle cx="13" cy="4" r="2"/><path d="M10 21l2-7 3 3v4M12 14l-1-5 4 1 3 3M11 9l-4 3"/>',
+  run: '<path d="M4 8h7M2 12h7M5 16h6"/><path d="M13 5l7 7-7 7"/>',
+  jump: '<path d="M6 20h12"/><path d="M12 16V4M7 9l5-5 5 5"/>',
+  push: '<rect x="11" y="8" width="10" height="9" rx="1.5"/><path d="M2 12h6M5 9l3 3-3 3"/>',
+  lamp: '<path d="M9 3h6l2 7H7z"/><path d="M12 10v4"/><path d="M8 18l-2 3M16 18l2 3M12 17v4"/>',
+};
 
 export class Hud {
   constructor() {
@@ -26,7 +47,11 @@ export class Hud {
     this.toggle('sub', !!txt);
   }
   prompt(txt) { this.set('prompt', txt); this.toggle('prompt', !!txt); }
-  help(txt) { this.set('help', txt); }
+  help(txt) { this.set('controls', txt); }
+  // commandes en bas à droite : [touche, icône, texte]
+  controls(list) {
+    this.set('controls', list.map(([k, ic, t]) => `<div class="ctl">${ICONS[ic] ? `<svg viewBox="0 0 24 24">${ICONS[ic]}</svg>` : ''}<span>${t}</span>${k ? k.split('|').map((x) => `<kbd>${x}</kbd>`).join('') : ''}</div>`).join(''));
+  }
   speed(kmh, pannes) {
     this.toggle('speedo', kmh != null);
     if (kmh != null) this.set('kmh', `${Math.round(kmh)}<small> km/h</small>`);

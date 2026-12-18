@@ -3,25 +3,32 @@
 import * as A from './audio.js';
 
 export const LINES = {
-  bienvenue: ['Bienvenue au Centre d\'Essais. Vous êtes des mannequins de crash test. Votre mission : mettre la voiture dans le trou. Votre survie n\'est pas un critère d\'évaluation.'],
-  attente: ['Quand vous serez prêts, l\'hôte lance les essais. Je ne suis pas pressée. Je suis éternelle.'],
-  l0: ['Essai numéro un. Une voiture. Un trou. Même un mannequin peut y arriver. Statistiquement.'],
-  l1: ['Essai numéro deux. Deux voitures. Le trou, lui, n\'a pas grandi. Coopérez. C\'est le mot que les humains utilisent.'],
-  l2: ['Essai numéro trois. Ce véhicule s\'est garé au fond d\'une impasse. Sa marche arrière est en panne. Comme sa dignité. Poussez.'],
-  l3: ['Essai numéro quatre. Une voiture sans freins et une voiture sans moteur. Ensemble, elles forment presque une voiture.'],
-  l4: ['Essai numéro cinq. Direction inversée. Gauche, c\'est droite. Droite, c\'est gauche. Bon courage. C\'est surtout pour moi que je le dis.'],
-  voiture: ['Véhicule détruit. Excellent. Le contribuable vous remercie.', 'Impact enregistré. Les capteurs indiquent : beaucoup.', 'Dans le trou. Je le note dans votre dossier, à la rubrique : rares réussites.', 'Magnifique chute. Les caméras ont tout filmé. Je la regarderai souvent.'],
-  reussi: ['Essai réussi. Préparation du véhicule suivant. Ne touchez à rien. Surtout vous.', 'Essai validé. Vous progressez. C\'est inquiétant.'],
-  tombe: ['Un mannequin est tombé dans le trou. Il ne compte pas comme une voiture.', 'Ce n\'est pas vous qu\'on voulait dans le trou.', 'Chute de mannequin enregistrée. Remplacement en cours. Vous êtes remplaçable.'],
-  ecrase: ['Collision mannequin contre véhicule. Données précieuses. Merci de votre sacrifice.', 'Mannequin percuté. Vous êtes faits pour ça, au fond.', 'Il a été renversé. Les autres, notez bien la trajectoire.'],
-  klaxon: ['Le klaxon n\'accélère pas le processus.', 'Oui. Nous avons entendu. Tout le monde a entendu.'],
-  trente: ['Trente secondes. Je dis ça pour l\'ambiance.'],
-  dix: ['Dix secondes.'],
-  temps: ['Temps écoulé. Je note : décevant. On recommence.', 'Fin du temps imparti. Le trou est toujours vide. Comme vos têtes. On recommence.'],
-  retourne: ['Véhicule remis sur ses roues. Pénalité de cinq secondes. Je l\'ajoute avec plaisir.'],
-  pousse: ['Ce véhicule ne démarrera pas. Poussez-le. Avec vos petits bras.'],
-  fin: ['Protocole terminé. Tous les véhicules sont détruits. Vous avez été des mannequins exemplaires. Retournez dans le placard. Le protocole recommence.'],
+  bienvenue: ['Bienvenue au Centre d\'Essais. Vous êtes des mannequins. Mettez les voitures dans le trou. Votre survie n\'est pas un critère.'],
+  l0: ['Essai un. Une voiture, un trou. Même un mannequin peut y arriver.'],
+  l1: ['Essai deux. Deux voitures. Le trou n\'a pas grandi.'],
+  l2: ['Essai trois. Pas de marche arrière. Poussez. À deux, de préférence.'],
+  l3: ['Essai quatre. Une sans freins, une sans moteur. Ensemble, presque une voiture.'],
+  l4: ['Essai cinq. Zone interdite aux mannequins. La voiture finira le trajet seule.'],
+  l5: ['Essai six. Roues bloquées. Le chariot élévateur est à votre disposition.'],
+  l6: ['Essai sept. Coupure de courant. Ce n\'est pas une panne. C\'est une expérience.'],
+  l7: ['Essai huit. Un mur autour du trou. Il y a une grue. Je ne dis rien de plus.'],
+  l8: ['Essai neuf. Direction inversée et tremplin. Bonne chance. Surtout à la voiture.'],
+  voiture: ['Impact enregistré. Les capteurs indiquent : beaucoup.', 'Véhicule détruit. Excellent.', 'Magnifique chute. Je la regarderai souvent.'],
+  reussi: ['Essai validé. Vous progressez. C\'est inquiétant.', 'Essai réussi. Ne touchez à rien.', 'Validé. Je suis presque fière.'],
+  tombe: ['Ce n\'est pas vous qu\'on voulait dans le trou.', 'Un mannequin dans le trou. Il ne compte pas.'],
+  ecrase: ['Mannequin percuté. Données précieuses.', 'Collision enregistrée. Merci de votre sacrifice.'],
+  zone: ['Zone interdite. Éjection automatique.', 'Les mannequins n\'entrent pas ici. La voiture, oui.'],
+  klaxon: ['Le klaxon n\'accélère pas le processus.'],
+  trente: ['Trente secondes.'],
+  temps: ['Temps écoulé. Décevant. On recommence.', 'Fin du temps. Le trou est toujours vide. On recommence.'],
+  reset: ['Réinitialisation de l\'essai. J\'ai tout noté.', 'On efface tout. Sauf vos erreurs, qui restent dans mon dossier.'],
+  retourne: ['Véhicule remis sur ses roues. Cinq secondes de pénalité.'],
+  pousse: ['Seul, on ne pousse rien. Appelez un collègue.'],
+  fin: ['Protocole terminé. Vous avez été des mannequins exemplaires. On recommence depuis le début.'],
 };
+
+// répliques importantes : elles passent toujours (elles coupent les autres)
+const IMPORTANT = new Set(['bienvenue', 'l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'reussi', 'temps', 'fin', 'reset']);
 
 let voice = null;
 function pickVoice() {
@@ -33,26 +40,35 @@ function pickVoice() {
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 
 export class Voice {
-  constructor(hud) { this.hud = hud; this.speaking = false; this.queue = []; this.cool = {}; this.enabled = true; }
+  constructor(hud) { this.hud = hud; this.speaking = false; this.next = null; this.enabled = true; this.quietUntil = 0; this.token = 0; }
 
   // k : clé de LINES, i : numéro de la réplique (choisi par celui qui déclenche, pour que tout le monde entende la même)
+  // Une seule réplique à la fois ; les petites remarques sont ignorées si É.V.A. parle déjà
+  // ou si elle vient de parler (pour qu'elle ne soit pas trop bavarde).
   say(k, i = 0, name = '') {
     const arr = LINES[k]; if (!arr) return;
     let txt = arr[i % arr.length];
-    if (name && (k === 'tombe' || k === 'ecrase')) txt = `${name}. ${txt}`;
-    if (this.queue.length > 1) this.queue.shift(); // on ne garde que les plus récentes
-    this.queue.push(txt);
-    if (!this.speaking) this.next();
+    if (name && (k === 'tombe' || k === 'ecrase' || k === 'zone')) txt = `${name}. ${txt}`;
+    const now = performance.now();
+    if (IMPORTANT.has(k)) { this.play(txt); return; }
+    if (this.speaking || now < this.quietUntil) return;
+    this.play(txt);
   }
 
-  next() {
-    const txt = this.queue.shift();
-    if (!txt) { this.speaking = false; this.hud.subtitle(''); return; }
+  play(txt) {
+    const tok = ++this.token;
     this.speaking = true;
     A.evaBip();
     this.hud.subtitle(txt);
     let fired = false;
-    const done = () => { if (fired) return; fired = true; clearTimeout(this.timer); setTimeout(() => this.next(), 350); };
+    const done = () => {
+      if (fired || tok !== this.token) return; fired = true;
+      clearTimeout(this.timer);
+      this.speaking = false;
+      this.quietUntil = performance.now() + 9000;
+      setTimeout(() => { if (tok === this.token) this.hud.subtitle(''); }, 600);
+    };
+    clearTimeout(this.timer);
     // durée de secours si la synthèse vocale ne marche pas
     this.timer = setTimeout(done, 1500 + txt.length * 80);
     if (this.enabled && 'speechSynthesis' in window) {
@@ -60,9 +76,9 @@ export class Voice {
         speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(txt);
         u.lang = 'fr-FR'; if (voice) u.voice = voice;
-        u.rate = 1.04; u.pitch = 0.82; u.volume = 1;
+        u.rate = 1.08; u.pitch = 0.82; u.volume = 1;
         u.onend = done;
-        setTimeout(() => speechSynthesis.speak(u), 160);
+        setTimeout(() => { if (tok === this.token) speechSynthesis.speak(u); }, 160);
       } catch {}
     }
   }

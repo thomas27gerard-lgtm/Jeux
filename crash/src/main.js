@@ -5,6 +5,7 @@ import { Hud } from './hud.js';
 import { Net } from './net.js';
 import { DUMMY_CSS } from './dummy.js';
 import * as A from './audio.js';
+import { loadModels } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
@@ -54,7 +55,9 @@ $('enter').onclick = () => start(false);
 $('start').onclick = () => { startFlag = true; };
 net.on('status', (s) => { if (s === 'perdu') hud.big('Connexion perdue', '#f88', 4); });
 
-function start(solo) {
+let modelsReady = loadModels().catch(() => {});
+async function start(solo) {
+  await modelsReady;
   $('title').classList.add('hidden');
   hud.show();
   game = new Game({ renderer, hud, net, solo, myName: myName() });
@@ -65,13 +68,15 @@ function start(solo) {
 // --- Commandes ---
 const keys = new Set();
 const input = { yaw: 0, pitch: 0, mx: 0, mz: 0, sprint: false, brake: false, horn: false };
-let jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, mouseHorn = false;
+let jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
 const sens = 0.0023;
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   if (!keys.has(e.code)) {
     if (e.code === 'Space') jumpFlag = true;
-    if (e.code === 'KeyE' || e.code === 'KeyF') enterFlag = true;
+    if (e.code === 'KeyE') enterFlag = true;
+    if (e.code === 'KeyF') lampFlag = true;
+    if (e.code === 'KeyX') xFlag = true;
     if (e.code === 'Enter') startFlag = true;
     if (e.code === 'KeyC') chaseFlag = true;
     if (e.code === 'KeyR') flipFlag = true;
@@ -81,13 +86,14 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); mouseHorn = false; });
+addEventListener('blur', () => { keys.clear(); mouseL = mouseR = false; });
 canvas.addEventListener('mousedown', (e) => {
   if (!game) return;
   if (document.pointerLockElement !== canvas) { lock(); return; }
-  if (e.button === 0) { mouseHorn = true; hornFlag = true; }
+  if (e.button === 0) { mouseL = true; hornFlag = true; }
+  if (e.button === 2) mouseR = true;
 });
-addEventListener('mouseup', (e) => { if (e.button === 0) mouseHorn = false; });
+addEventListener('mouseup', (e) => { if (e.button === 0) mouseL = false; if (e.button === 2) mouseR = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas) return;
@@ -105,13 +111,18 @@ function readInput() {
   input.mx = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
   input.sprint = k('ShiftLeft') || k('ShiftRight');
   input.brake = k('Space');
-  input.horn = k('KeyH') || mouseHorn;
+  input.hornKey = k('KeyH');
+  input.horn = k('KeyH') || mouseL; // en voiture, le clic gauche klaxonne aussi
+  input.mouseL = mouseL; input.mouseR = mouseR;
+  input.xHeld = k('KeyX');
   input.jumpPressed = jumpFlag; jumpFlag = false;
   input.enterPressed = enterFlag; enterFlag = false;
   input.startPressed = startFlag; startFlag = false;
   input.chasePressed = chaseFlag; chaseFlag = false;
   input.flipPressed = flipFlag; flipFlag = false;
   input.hornPressed = hornFlag; hornFlag = false;
+  input.lampPressed = lampFlag; lampFlag = false;
+  input.xPressed = xFlag; xFlag = false;
 }
 
 // --- Boucle ---
@@ -162,7 +173,8 @@ window.__test = {
   shot() { return canvas.toDataURL('image/jpeg', 0.85); },
   input, keys, start,
   press(code) { keys.add(code); }, release(code) { keys.delete(code); },
-  flag(name) { if (name === 'enter') enterFlag = true; if (name === 'start') startFlag = true; if (name === 'chase') chaseFlag = true; if (name === 'horn') hornFlag = true; },
+  flag(name) { if (name === 'enter') enterFlag = true; if (name === 'start') startFlag = true; if (name === 'chase') chaseFlag = true; if (name === 'horn') hornFlag = true; if (name === 'lamp') lampFlag = true; if (name === 'x') xFlag = true; if (name === 'jump') jumpFlag = true; },
+  mouse(l, r) { mouseL = !!l; mouseR = !!r; },
 };
 
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); game?.resize(); });

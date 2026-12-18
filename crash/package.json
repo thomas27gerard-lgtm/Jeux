@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "description": "Crash-Trou : jeu coop (jusqu'à 4) dans le navigateur, des mannequins de crash test doivent mettre des voitures dans un trou",
   "scripts": {
-    "dev": "vite --host",
+    "dev": "node scripts/copier-assets.mjs && vite --host",
     "serveur": "node server/server.js",
     "build": "vite build",
     "build:single": "vite build --mode single",
     "preview": "vite preview --host",
-    "start": "vite build && node server/server.js"
+    "start": "node scripts/copier-assets.mjs && vite build && node server/server.js",
+    "assets": "node scripts/copier-assets.mjs"
   },
   "dependencies": {
     "cannon-es": "^0.20.0",

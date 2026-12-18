@@ -2,7 +2,7 @@
 // roues qui tournent et braquent, suspension, feux, cibles de crash test, panneau de panne.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { CAR } from './physics.js';
+import { CAR, VEH } from './physics.js';
 import { CAR_COLORS, PANNES } from './levels.js';
 import * as T from './textures.js';
 
@@ -35,6 +35,7 @@ export class CarMesh {
     const S = sharedMats();
     this.id = id;
     this.spec = spec;
+    this.kind = 'car'; this.V = VEH.car;
     this.pannes = spec.pannes || [];
     const g = (this.group = new THREE.Group());
     const color = CAR_COLORS[spec.color % CAR_COLORS.length];
@@ -133,6 +134,7 @@ export class CarMesh {
   apply(s) {
     this.pos.set(s[0], s[1], s[2]); this.quat.set(s[3], s[4], s[5], s[6]); this.vel.set(s[7], s[8], s[9]);
     this.steer = s[10]; this.susp = [s[11], s[12], s[13], s[14]]; this.speed = s[15]; this.flags = s[16]; this.th = s[17];
+    this.pushers = s[18] || 0;
   }
 
   update(dt, t, fx) {
@@ -169,12 +171,12 @@ export class CarMesh {
 
   // position d'un siège (tête du mannequin) dans le monde
   seatWorld(i, out = new THREE.Vector3()) {
-    const [x, y, z] = CAR.seats[i];
+    const [x, y, z] = this.V.seats[i];
     return out.set(x, y + 0.8, z).applyQuaternion(this.quat).add(this.pos);
   }
   // position des hanches (pour poser le mannequin)
   seatBase(i, out = new THREE.Vector3()) {
-    const [x, y, z] = CAR.seats[i];
+    const [x, y, z] = this.V.seats[i];
     return out.set(x, y, z).applyQuaternion(this.quat).add(this.pos);
   }
 

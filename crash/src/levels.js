@@ -10,11 +10,13 @@ export const HOLE = { x: -21, z: 0, hx: 4, hz: 4.6, depth: 6 };
 //  arriere : pas de marche arrière
 //  freins  : plus de freins
 //  inverse : direction inversée
+//  bloquee : roues bloquées (il faut un engin pour la soulever)
 export const PANNES = {
   moteur: 'MOTEUR HS',
   arriere: 'MARCHE ARRIÈRE HS',
   freins: 'FREINS HS',
   inverse: 'DIRECTION INVERSÉE',
+  bloquee: 'ROUES BLOQUÉES',
 };
 
 // couleurs des voitures d'essai
@@ -53,45 +55,56 @@ export function baseBoxes() {
 const barrier = (x, z, len, rotY = 0) => ({ kind: 'barrier', x, y: 0.45, z, hx: len / 2, hy: 0.45, hz: 0.3, rotY });
 const wallC = (x, z, hx, hz, h = 2.2) => ({ kind: 'concrete', x, y: h / 2, z, hx, hy: h / 2, hz });
 const bollard = (x, z) => ({ kind: 'bollard', x, y: 0.5, z, hx: 0.18, hy: 0.5, hz: 0.18 });
+// muret tout autour du trou (h = hauteur), avec une ouverture côté droit si open
+function holeWall(h, open = false) {
+  const H = HOLE, t = 0.3, g = 0.8;
+  const w = [
+    { kind: 'concrete', x: H.x, y: h / 2, z: H.z - H.hz - g, hx: H.hx + g + t, hy: h / 2, hz: t },
+    { kind: 'concrete', x: H.x, y: h / 2, z: H.z + H.hz + g, hx: H.hx + g + t, hy: h / 2, hz: t },
+    { kind: 'concrete', x: H.x - H.hx - g, y: h / 2, z: H.z, hx: t, hy: h / 2, hz: H.hz + g - t },
+  ];
+  if (!open) w.push({ kind: 'concrete', x: H.x + H.hx + g, y: h / 2, z: H.z, hx: t, hy: h / 2, hz: H.hz + g - t });
+  return w;
+}
 
-// Chaque niveau : titre, chrono (s), voitures (x, z, cap, pannes), obstacles fixes, cônes.
-// cap (yaw) : 0 = la voiture regarde vers +z ; -PI/2 = vers la gauche (le trou).
+// Chaque niveau : titre, chrono (s), véhicules (x, z, cap, pannes, kind), obstacles fixes, cônes.
+//  kind : 'car' (voiture d'essai, à mettre dans le trou), 'chariot' (chariot élévateur), 'grue' (mini-grue sur roues)
+//  zone : zone interdite aux mannequins (rectangle x0..x1, z0..z1) : la voiture doit y entrer avec son élan
+//  dark : lumières éteintes (phares qui éclairent mal, lampes à porter)
+// cap (yaw) : 0 = le véhicule regarde vers +z ; -PI/2 = vers la gauche (le trou).
 const L = -Math.PI / 2;
 export const LEVELS = [
   {
     name: 'Essai n°1 : Calibrage',
     brief: 'Une voiture, un trou. Mettez la voiture dans le trou.',
-    time: 90,
+    time: 60,
     cars: [{ x: 22, z: 0, yaw: L, color: 0 }],
     boxes: [],
     cones: [[4, -3], [4, 3], [-6, -5], [-6, 5], [-12, -6.5], [-12, 6.5]],
   },
   {
     name: 'Essai n°2 : Duo',
-    brief: 'Deux voitures. Le trou n\'a pas grandi. Les deux doivent y tomber.',
-    time: 120,
+    brief: 'Deux voitures, deux conducteurs. Les deux dans le trou.',
+    time: 75,
     cars: [{ x: 22, z: -6, yaw: L, color: 1 }, { x: 22, z: 6, yaw: L, color: 2 }],
     boxes: [barrier(2, 0, 6, Math.PI / 2), bollard(-8, -2), bollard(-8, 2)],
     cones: [[10, -2], [10, 2], [-4, -9], [-4, 9], [-12, 0]],
   },
   {
     name: 'Essai n°3 : Cul-de-sac',
-    brief: 'La voiture est coincée au fond d\'une impasse et n\'a plus de marche arrière. Sortez-la en la poussant.',
-    time: 150,
-    // garée le nez au fond de l'impasse (tournée vers la droite)
+    brief: 'Pas de marche arrière. Sortez la voiture de l\'impasse en poussant à deux.',
+    time: 90,
     cars: [{ x: 24, z: 12, yaw: Math.PI / 2, color: 3, pannes: ['arriere'] }],
     boxes: [
-      wallC(25, 9.6, 6.5, 0.4), // paroi côté centre
-      wallC(25, 14.4, 6.5, 0.4), // paroi côté mur
-      wallC(31.2, 12, 0.4, 2.8), // fond de l'impasse
+      wallC(25, 9.6, 6.5, 0.4), wallC(25, 14.4, 6.5, 0.4), wallC(31.2, 12, 0.4, 2.8),
       barrier(6, -4, 8, 0.3), barrier(-6, 6, 7, -0.4),
     ],
     cones: [[17, 10.5], [17, 13.5], [0, 0], [-10, -8]],
   },
   {
     name: 'Essai n°4 : Sans freins, sans moteur',
-    brief: 'Une voiture sans freins, une voiture sans moteur. Les deux dans le trou.',
-    time: 150,
+    brief: 'Une voiture sans freins, une sans moteur. Les deux dans le trou.',
+    time: 90,
     cars: [
       { x: 24, z: -10, yaw: L, color: 4, pannes: ['freins'] },
       { x: 2, z: 10, yaw: Math.PI, color: 0, pannes: ['moteur'] },
@@ -104,23 +117,63 @@ export const LEVELS = [
     cones: [[18, 0], [18, 4], [7, -8], [7, 8], [-6, 0]],
   },
   {
-    name: 'Essai n°5 : Tremplin',
-    brief: 'Le trou est entouré d\'un muret. Seul le tremplin y mène. Et la direction est inversée.',
-    time: 150,
-    cars: [{ x: 22, z: -12, yaw: L, color: 2, pannes: ['inverse'] }],
-    boxes: [
-      // muret autour du trou, ouvert côté droit
-      { kind: 'concrete', x: HOLE.x, y: 0.6, z: HOLE.z - HOLE.hz - 0.8, hx: HOLE.hx + 1.2, hy: 0.6, hz: 0.3 },
-      { kind: 'concrete', x: HOLE.x, y: 0.6, z: HOLE.z + HOLE.hz + 0.8, hx: HOLE.hx + 1.2, hy: 0.6, hz: 0.3 },
-      { kind: 'concrete', x: HOLE.x - HOLE.hx - 0.8, y: 0.6, z: HOLE.z, hx: 0.3, hy: 0.6, hz: HOLE.hz + 1.1 },
-      { kind: 'concrete', x: HOLE.x + HOLE.hx + 0.8, y: 0.6, z: HOLE.z, hx: 0.3, hy: 0.6, hz: HOLE.hz + 1.1 },
-      // le tremplin (boîte inclinée) qui monte vers le trou
-      { kind: 'ramp', x: HOLE.x + HOLE.hx + 4.4, y: 0.2, z: HOLE.z, hx: 3.6, hy: 0.6, hz: 2.4, rotZ: -0.22 },
-      barrier(4, -8, 8, 0.5), barrier(4, 8, 8, -0.5), bollard(-1, -5), bollard(-1, 5),
+    name: 'Essai n°5 : Zone interdite',
+    brief: 'Interdit aux mannequins après la ligne rouge. Lancez la voiture : elle doit finir dans le trou toute seule.',
+    time: 75,
+    cars: [{ x: 26, z: 0, yaw: L, color: 2 }],
+    zone: { x0: -26, x1: 6, z0: -22, z1: 22 },
+    boxes: [bollard(-4, -2.7), bollard(-4, 2.7), bollard(-11, -5.5), bollard(-11, 5.5), barrier(0, -12, 10, 0), barrier(0, 12, 10, 0)],
+    cones: [[14, -4], [14, 4]],
+  },
+  {
+    name: 'Essai n°6 : Roues bloquées',
+    brief: 'Cette voiture ne roule plus du tout. Le chariot élévateur, lui, marche.',
+    time: 120,
+    cars: [
+      { x: 6, z: -8, yaw: 0, color: 3, pannes: ['bloquee'] },
+      { kind: 'chariot', x: 24, z: -8, yaw: L },
     ],
-    cones: [[10, 0], [-6, -10], [-6, 10]],
+    boxes: [barrier(-4, 8, 10, 0.2), bollard(14, 2), bollard(14, -2)],
+    cones: [[0, 0], [-10, -9], [-10, 9]],
+  },
+  {
+    name: 'Essai n°7 : Panne de courant',
+    brief: 'Plus de lumière. Les phares éclairent mal. Prenez les lampes (F) et guidez le conducteur.',
+    time: 100,
+    dark: true,
+    cars: [{ x: 24, z: 10, yaw: L, color: 1 }],
+    lamps: [[26, 4], [26, -4], [20, -12]],
+    boxes: [barrier(10, 4, 10, Math.PI / 2), barrier(-2, -6, 10, Math.PI / 2), barrier(-2, 12, 6, Math.PI / 2), bollard(-11, -2), bollard(-11, 2)],
+    cones: [[16, 12], [4, -2], [-8, 8]],
+  },
+  {
+    name: 'Essai n°8 : La mini-grue',
+    brief: 'Le trou est entouré d\'un mur. Approchez la mini-grue, sortez les pieds (X), accrochez la voiture (Espace) et passez-la par-dessus.',
+    time: 120,
+    cars: [
+      { x: 2, z: 8, yaw: L, color: 4, pannes: ['moteur'] },
+      { kind: 'grue', x: 22, z: 6, yaw: L },
+    ],
+    boxes: [...holeWall(2.0), barrier(12, -6, 8, 0.4)],
+    cones: [[8, 0], [-6, 10], [-6, -10]],
+  },
+  {
+    name: 'Essai n°9 : Tremplin',
+    brief: 'Direction inversée, zone interdite, et un tremplin. Prenez de l\'élan.',
+    time: 90,
+    cars: [{ x: 26, z: -10, yaw: L, color: 2, pannes: ['inverse'] }],
+    zone: { x0: -26, x1: -3, z0: -22, z1: 22 },
+    boxes: [
+      ...holeWall(1.2),
+      { kind: 'ramp', x: HOLE.x + HOLE.hx + 4.4, y: 0.2, z: HOLE.z, hx: 3.6, hy: 0.6, hz: 2.4, rotZ: -0.22 },
+      barrier(8, -8, 8, 0.5), barrier(8, 8, 8, -0.5),
+    ],
+    cones: [[14, 0], [2, -4], [2, 4]],
   },
 ];
+
+// le gros bouton rouge « recommencer l'essai » (près du départ)
+export const RESET_BUTTON = { x: 31.5, z: -9 };
 
 // tous les points d'apparition des mannequins (à droite, derrière les voitures)
 export function spawnPoint(i) {
@@ -132,4 +185,8 @@ export function inHole(x, y, z) {
 }
 export function overHole(x, z, m = 0) {
   return Math.abs(x - HOLE.x) < HOLE.hx - m && Math.abs(z - HOLE.z) < HOLE.hz - m;
+}
+
+export function inZone(z, x, zz, m = 0) {
+  return !!z && x > z.x0 - m && x < z.x1 + m && zz > z.z0 - m && zz < z.z1 + m;
 }
