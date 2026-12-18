@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crash-Trou</title>
+  <meta name="claude:search" content="Jeu 3D coopératif dans le navigateur : des mannequins de crash test, dans un labo d'essais, doivent conduire et pousser des voitures (parfois en panne) jusque dans un grand trou, niveau après niveau, sous les commentaires d'une IA moqueuse." />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Écran titre -->
+  <div id="title" class="panel center">
+    <div class="tag">CENTRE D'ESSAIS DE SÉCURITÉ PASSIVE</div>
+    <h1>CRASH<span class="y">·</span>TROU</h1>
+    <p class="sub">Vous êtes des mannequins de crash test. La voiture doit finir dans le trou. Vous, de préférence, non.</p>
+    <div id="lobby-home">
+      <label class="name">Ton nom <input id="pname" maxlength="16" placeholder="Mannequin"></label>
+      <div class="btns">
+        <button id="solo">Jouer seul</button>
+        <button id="create">Créer une partie</button>
+      </div>
+      <div class="join"><input id="jcode" maxlength="4" placeholder="CODE"> <button id="join">Rejoindre</button></div>
+      <p id="lobby-err" class="err"></p>
+    </div>
+    <div id="lobby-room" class="hidden">
+      <p>Code de la partie : <b id="room-code" class="code"></b></p>
+      <p class="small">Lien à envoyer : <input id="room-link" readonly> <button id="copy-link">Copier</button></p>
+      <div id="roster"></div>
+      <button id="enter">Entrer dans le labo</button>
+    </div>
+    <div class="keys">
+      <div><b>ZQSD</b> marcher · <b>souris</b> regarder · <b>Espace</b> sauter · <b>Maj</b> courir</div>
+      <div><b>E</b> monter / descendre d'une voiture · marcher contre une voiture = la <b>pousser</b></div>
+      <div>En voiture : <b>ZQSD</b> conduire · <b>Espace</b> frein à main · <b>H</b> klaxon · <b>R</b> remettre sur roues · <b>C</b> caméra</div>
+      <div>Jusqu'à 4 mannequins. Un seul conduit, les autres sont passagers… ou poussent.</div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="top">
+      <div id="lvl"></div>
+      <div id="timer">--:--</div>
+      <div id="cars"></div>
+    </div>
+    <div id="players"></div>
+    <div id="wait" class="hidden">
+      <span id="wait-txt"></span>
+      <span id="wait-code"></span>
+      <button id="start">Commencer les essais</button>
+    </div>
+    <div id="cross"></div>
+    <div id="big"></div>
+    <div id="prompt" class="hidden"></div>
+    <div id="sub" class="hidden"><b>É.V.A.</b> <span id="sub-txt"></span></div>
+    <div id="help"></div>
+    <div id="speedo" class="hidden"><div id="kmh"></div><div id="pannes"></div></div>
+    <div id="vignette"></div>
+    <div id="flash"></div>
+    <div id="click-to-play" class="hidden">Clique pour jouer</div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

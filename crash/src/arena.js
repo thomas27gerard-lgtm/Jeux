@@ -1,0 +1,295 @@
+// Le décor du labo d'essais : sol, fosse, murs, projecteurs, caméras sur trépied, écran géant,
+// et les obstacles de chaque niveau.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { ARENA, HOLE, baseBoxes } from './levels.js';
+import * as T from './textures.js';
+
+const mat = (o) => new THREE.MeshStandardMaterial(o);
+
+export class Arena {
+  constructor(scene) {
+    this.scene = scene;
+    this.cams = []; // caméras de tournage qui suivent les voitures
+    this.levelGroup = new THREE.Group(); scene.add(this.levelGroup);
+    this.colliders = []; // boîtes pour le mannequin
+    this.walk = []; // surfaces inclinées (tremplin) pour le mannequin
+    this.target = T.targetTex();
+    this.buildLights();
+    this.buildFloor();
+    this.buildWalls();
+    this.buildRigs();
+    this.buildScreen();
+    for (const b of baseBoxes()) if (b.kind === 'wall' || b.kind === 'pit') this.colliders.push(b);
+  }
+
+  buildLights() {
+    const s = this.scene;
+    s.background = new THREE.Color(0x1b2028);
+    s.add(new THREE.HemisphereLight(0xeef4ff, 0x6a6f78, 1.25));
+    const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 2.1));
+    sun.position.set(8, 30, 12);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const c = sun.shadow.camera; c.left = -38; c.right = 38; c.top = 26; c.bottom = -26; c.near = 1; c.far = 80;
+    sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+    s.add(sun); s.add(sun.target);
+    // deux gros projecteurs sur la zone d'impact
+    for (const z of [-10, 10]) {
+      const sp = new THREE.SpotLight(0xfff4e0, 260, 60, 0.55, 0.5, 1.6);
+      sp.position.set(HOLE.x + 10, 13, z); sp.target.position.set(HOLE.x, 0, HOLE.z);
+      s.add(sp); s.add(sp.target);
+    }
+  }
+
+  buildFloor() {
+    const { hx, hz } = ARENA, H = HOLE;
+    const shape = new THREE.Shape();
+    shape.moveTo(-hx, -hz); shape.lineTo(hx, -hz); shape.lineTo(hx, hz); shape.lineTo(-hx, hz); shape.lineTo(-hx, -hz);
+    const hole = new THREE.Path();
+    // la forme est dans le plan XY puis tournée : y de la forme = -z du monde
+    hole.moveTo(H.x - H.hx, -(H.z - H.hz)); hole.lineTo(H.x - H.hx, -(H.z + H.hz)); hole.lineTo(H.x + H.hx, -(H.z + H.hz)); hole.lineTo(H.x + H.hx, -(H.z - H.hz));
+    shape.holes.push(hole);
+    const geo = new THREE.ShapeGeometry(shape);
+    const uv = geo.attributes.uv, pos = geo.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (pos.getX(i) + hx) / (2 * hx), (pos.getY(i) + hz) / (2 * hz));
+    const floor = new THREE.Mesh(geo, mat({ map: T.floorTex(hx, hz, H), roughness: 0.55, metalness: 0.05 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+    this.scene.add(floor);
+    this.floor = floor;
+    // la fosse
+    const d = H.depth;
+    const pitMat = mat({ color: 0x3b3f46, roughness: 0.9 });
+    const hz2 = mat({ map: T.hazardTex(6, 1), roughness: 0.6 });
+    const wallPit = (x, z, w, rotY) => {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), pitMat); m.position.y = -d / 2; g.add(m);
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.6), hz2); band.position.y = -0.3; band.position.z = 0.01; g.add(band);
+      m.receiveShadow = true;
+      this.scene.add(g);
+    };
+    wallPit(H.x, H.z - H.hz, H.hx * 2, 0);
+    wallPit(H.x, H.z + H.hz, H.hx * 2, Math.PI);
+    wallPit(H.x - H.hx, H.z, H.hz * 2, Math.PI / 2);
+    wallPit(H.x + H.hx, H.z, H.hz * 2, -Math.PI / 2);
+    const foam = new THREE.Mesh(new THREE.BoxGeometry(H.hx * 2, 0.6, H.hz * 2), mat({ map: T.foamTex(), roughness: 1 }));
+    foam.position.set(H.x, -d + 0.3 - 0.3, H.z); foam.receiveShadow = true; this.scene.add(foam);
+    // liseré jaune et noir autour du trou
+    const rimMat = mat({ map: T.hazardTex(10, 0.5), roughness: 0.6 });
+    const rim = (x, z, w, d2) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.02, d2), rimMat); m.position.set(x, 0.011, z); m.receiveShadow = true; this.scene.add(m); };
+    rim(H.x, H.z - H.hz - 0.3, H.hx * 2 + 1.2, 0.6); rim(H.x, H.z + H.hz + 0.3, H.hx * 2 + 1.2, 0.6);
+    rim(H.x - H.hx - 0.3, H.z, 0.6, H.hz * 2); rim(H.x + H.hx + 0.3, H.z, 0.6, H.hz * 2);
+    // gyrophares orange aux coins du trou + grand panneau suspendu : on repère le trou de loin
+    this.beacons = [];
+    const bMat = new THREE.MeshStandardMaterial({ color: 0xff7a00, emissive: 0xff6a00, emissiveIntensity: 2, transparent: true, opacity: 0.9 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const g = new THREE.Group(); g.position.set(H.x + sx * (H.hx + 0.7), 0, H.z + sz * (H.hz + 0.7));
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.1, 8), mat({ color: 0x222 })); post.position.y = 0.55; g.add(post);
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.22, 12), bMat); lamp.position.y = 1.2; g.add(lamp);
+      const beam = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.4, 12, 1, true).rotateZ(Math.PI / 2).translate(1.3, 0, 0), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      beam.position.y = 1.2; g.add(beam);
+      this.scene.add(g); this.beacons.push(beam);
+      this.colliders.push({ x: g.position.x, y: 0.6, z: g.position.z, hx: 0.12, hy: 0.6, hz: 0.12 });
+    }
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.2), new THREE.MeshBasicMaterial({ map: T.textTex(['▼  LE TROU  ▼'], { w: 1024, h: 320, bg: '#ffc61a', fg: '#111', border: '#111' }), side: THREE.DoubleSide }));
+    banner.position.set(H.x, 8.6, H.z); banner.rotation.y = Math.PI / 2; this.scene.add(banner);
+    for (const z of [-3, 3]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 3.4, 4), mat({ color: 0x222 })); c.position.set(H.x, 11.4, H.z + z); this.scene.add(c); }
+    // lumière qui monte du trou (ambiance)
+    const glow = new THREE.PointLight(0x6aa8ff, 30, 12, 1.5); glow.position.set(H.x, -3, H.z); this.scene.add(glow);
+  }
+
+  buildWalls() {
+    const { hx, hz, wallH } = ARENA;
+    const wm = (w) => mat({ map: T.wallTex(w / 3, wallH / 3), roughness: 0.7 });
+    const hzm = (w) => mat({ map: T.hazardTex(w / 1.5, 1), roughness: 0.6 });
+    const blue = mat({ color: 0x1f4fc4, roughness: 0.5 });
+    const wall = (x, z, w, rotY) => {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, wallH), wm(w)); m.position.y = wallH / 2; m.receiveShadow = true; g.add(m);
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.9), hzm(w)); band.position.set(0, 0.45, 0.02); g.add(band);
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.35), blue); stripe.position.set(0, 3.0, 0.02); g.add(stripe);
+      this.scene.add(g);
+      return g;
+    };
+    const back = wall(0, -hz, hx * 2, 0);
+    wall(0, hz, hx * 2, Math.PI);
+    wall(-hx, 0, hz * 2, Math.PI / 2);
+    wall(hx, 0, hz * 2, -Math.PI / 2);
+    // grand texte sur le mur du fond
+    const title = new THREE.Mesh(new THREE.PlaneGeometry(26, 1.6), new THREE.MeshBasicMaterial({ map: T.textTex('CENTRE D\'ESSAIS DE SÉCURITÉ PASSIVE', { w: 2048, h: 128, bg: '#e9ecef', fg: '#1f3a8a' }) }));
+    title.position.set(6, 4.6, 0.03); back.add(title);
+    // salle de contrôle vitrée (avec ÉVA, l'IA du labo)
+    // vitre de la salle de contrôle : écrans et silhouettes d'ingénieurs
+    const roomTex = T.canvasTex(1024, 222, (g, w, h) => {
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0d2446'); gr.addColorStop(1, '#06101f'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 9; i++) { g.fillStyle = ['#2be0ff', '#7fffb0', '#ffd21a'][i % 3]; g.globalAlpha = 0.8; g.fillRect(40 + i * 108, 70 + (i % 2) * 14, 70, 44); }
+      g.globalAlpha = 1; g.fillStyle = '#020610';
+      for (const x of [150, 420, 700, 880]) { g.beginPath(); g.arc(x, 128, 22, 0, 7); g.fill(); g.fillRect(x - 34, 150, 68, 80); }
+      g.fillStyle = 'rgba(255,255,255,0.08)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(260, 0); g.lineTo(120, h); g.lineTo(0, h); g.fill();
+    });
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(12, 2.6), new THREE.MeshBasicMaterial({ map: roomTex }));
+    win.position.set(-14, 6.6, 0.04); back.add(win);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(12.4, 3.0, 0.2), mat({ color: 0x2a2f38 })); frame.position.set(-14, 6.6, -0.09); back.add(frame);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.6), new THREE.MeshBasicMaterial({ map: T.textTex('SALLE DE CONTRÔLE', { bg: '#1f3a8a', fg: '#fff' }) }));
+    sign.position.set(-14, 8.3, 0.05); back.add(sign);
+    // l'« œil » d'ÉVA : un gros anneau lumineux qui pulse quand elle parle
+    const eye = (this.eye = new THREE.Group());
+    eye.position.set(-21, 6.4, -hz + 0.6);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.16, 12, 48), mat({ color: 0x222, metalness: 0.7, roughness: 0.3 }));
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(1.05, 40), new THREE.MeshStandardMaterial({ color: 0x050505, emissive: 0x28e0ff, emissiveIntensity: 0.4 }));
+    lens.position.z = 0.02; this.eyeLens = lens;
+    const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.35, 32), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    pupil.position.z = 0.05; this.eyePupil = pupil;
+    const evaTxt = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.4), new THREE.MeshBasicMaterial({ map: T.textTex('É.V.A.', { bg: '#e9ecef', fg: '#222' }) }));
+    evaTxt.position.y = -1.7;
+    eye.add(ring, lens, pupil, evaTxt);
+    this.scene.add(eye);
+    // plafond
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2 + 2, hz * 2 + 2), mat({ color: 0x3a414c, roughness: 0.9 }));
+    ceil.rotation.x = Math.PI / 2; ceil.position.y = wallH + 3.6; this.scene.add(ceil);
+    for (const [x, z, w, d, ry] of [[0, -hz, hx * 2, 3.6, 0], [0, hz, hx * 2, 3.6, Math.PI], [-hx, 0, hz * 2, 3.6, Math.PI / 2], [hx, 0, hz * 2, 3.6, -Math.PI / 2]]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat({ color: 0x4a515c, roughness: 0.9 })); m.position.set(x, wallH + d / 2, z); m.rotation.y = ry; this.scene.add(m);
+    }
+    // charpente du plafond
+    const trussMat = mat({ color: 0x3a3f48, metalness: 0.6, roughness: 0.4 });
+    for (let x = -hx; x <= hx; x += 8) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.6, hz * 2), trussMat); b.position.set(x, wallH + 3, 0); this.scene.add(b);
+    }
+    for (const z of [-hz / 2, hz / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, 0.4, 0.4), trussMat); b.position.set(0, wallH + 2.6, z); this.scene.add(b); }
+    // rangées de néons au plafond
+    const neon = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (let x = -hx + 4; x <= hx; x += 8) for (let z = -hz + 5; z <= hz - 4; z += 6) {
+      const n = new THREE.Mesh(new THREE.BoxGeometry(3, 0.1, 0.35), neon); n.position.set(x, wallH + 2.3, z); this.scene.add(n);
+    }
+  }
+
+  // projecteurs sur pied et caméras haute vitesse sur trépied
+  buildRigs() {
+    const dark = mat({ color: 0x23262c, metalness: 0.5, roughness: 0.5 });
+    const panel = new THREE.MeshBasicMaterial({ color: 0xfffbe8 });
+    const H = HOLE;
+    const lightRig = (x, z, rotY) => {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 5.4, 8), dark); pole.position.y = 2.7; g.add(pole);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.12, 12), dark); base.position.y = 0.06; g.add(base);
+      const head = new THREE.Group(); head.position.y = 5.6; head.rotation.x = 0.55; g.add(head);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 0.3), dark); head.add(box);
+      for (let i = 0; i < 6; i++) { const p = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.55), panel); p.position.set(-0.7 + (i % 3) * 0.7, i < 3 ? 0.33 : -0.33, 0.16); head.add(p); }
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      this.scene.add(g);
+      this.colliders.push({ x, y: 2.7, z, hx: 0.5, hy: 2.7, hz: 0.5 });
+    };
+    const look = (x, z) => Math.atan2(H.x - x, H.z - z);
+    for (const [x, z] of [[H.x + 9, -11], [H.x + 9, 11], [H.x - 9, -11], [H.x - 9, 11]]) lightRig(x, z, look(x, z));
+    // caméras sur trépied
+    const camRig = (x, z) => {
+      const g = new THREE.Group(); g.position.set(x, 0, z);
+      for (let i = 0; i < 3; i++) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 1.75, 6), dark);
+        const a = (i / 3) * Math.PI * 2;
+        leg.position.set(Math.sin(a) * 0.32, 0.8, Math.cos(a) * 0.32); leg.rotation.set(Math.cos(a) * 0.38, 0, -Math.sin(a) * 0.38);
+        g.add(leg);
+      }
+      const yaw = new THREE.Group(); yaw.position.y = 1.62; g.add(yaw);
+      const pitch = new THREE.Group(); yaw.add(pitch);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.3, 0.5), mat({ color: 0xe8e8e8, roughness: 0.4 })); pitch.add(body);
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.3, 16), mat({ color: 0x111, metalness: 0.8, roughness: 0.2 }));
+      lens.rotation.x = Math.PI / 2; lens.position.z = 0.38; pitch.add(lens);
+      const glass = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16), mat({ color: 0x113355, metalness: 1, roughness: 0 })); glass.position.z = 0.54; pitch.add(glass);
+      const rec = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2020 })); rec.position.set(0.1, 0.17, 0.2); pitch.add(rec);
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      this.scene.add(g);
+      this.colliders.push({ x, y: 0.9, z, hx: 0.35, hy: 0.9, hz: 0.35 });
+      this.cams.push({ g, yaw, pitch, rec, aimYaw: 0, aimPitch: 0 });
+    };
+    for (const [x, z] of [[H.x + 6, -7.5], [H.x + 6, 7.5], [H.x - 2, -8], [H.x - 2, 8], [H.x - 8, 0], [6, -16], [6, 16], [20, -18]]) camRig(x, z);
+  }
+
+  // écran géant : numéro d'essai, chrono, voitures
+  buildScreen() {
+    const c = (this.screenCanvas = document.createElement('canvas')); c.width = 1024; c.height = 512;
+    const tex = (this.screenTex = new THREE.CanvasTexture(c)); tex.colorSpace = THREE.SRGBColorSpace;
+    const g = new THREE.Group(); g.position.set(ARENA.hx - 0.2, 5.4, 0); g.rotation.y = -Math.PI / 2;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(12.6, 6.6, 0.3), mat({ color: 0x15171b })); g.add(frame);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(12, 6), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); scr.position.z = 0.16; g.add(scr);
+    this.scene.add(g);
+    // deuxième écran sur le mur de gauche (visible en allant vers le trou)
+    const g2 = g.clone(); g2.position.set(-ARENA.hx + 0.2, 5.4, 0); g2.rotation.y = Math.PI / 2; this.scene.add(g2);
+    this.drawScreen({ title: 'EN ATTENTE', timer: '--:--', cars: '', note: 'Mettez la voiture dans le trou.' });
+  }
+
+  drawScreen({ title, timer, cars, note, color = '#ffd21a' }) {
+    const key = title + timer + cars + note + color;
+    if (key === this.screenKey) return;
+    this.screenKey = key;
+    const g = this.screenCanvas.getContext('2d'), W = 1024, H = 512;
+    g.fillStyle = '#05080c'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#0d2340'; g.fillRect(0, 0, W, 90);
+    g.fillStyle = '#fff'; g.font = '900 52px Arial'; g.textAlign = 'left'; g.fillText(title, 30, 65);
+    g.fillStyle = '#ff3030'; g.beginPath(); g.arc(W - 50, 45, 16, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.font = '700 30px Arial'; g.textAlign = 'right'; g.fillText('REC', W - 80, 56);
+    g.fillStyle = color; g.font = '900 210px monospace'; g.textAlign = 'center'; g.fillText(timer, W / 2, 300);
+    g.fillStyle = '#7fd4ff'; g.font = '800 48px Arial'; g.fillText(cars, W / 2, 380);
+    g.fillStyle = '#aab'; g.font = '600 34px Arial'; g.fillText(note, W / 2, 460);
+    this.screenTex.needsUpdate = true;
+  }
+
+  // obstacles du niveau
+  buildLevel(lvl) {
+    for (const o of [...this.levelGroup.children]) { this.levelGroup.remove(o); o.traverse?.((m) => m.geometry?.dispose()); }
+    this.colliders = this.colliders.filter((c) => !c.level);
+    this.walk = [];
+    const conc = mat({ map: T.concreteTex(2, 1), roughness: 0.9 });
+    const red = mat({ color: 0xd8262a, roughness: 0.6 });
+    const white = mat({ color: 0xf2f2f2, roughness: 0.6 });
+    const yb = mat({ map: T.hazardTex(1, 2), roughness: 0.5 });
+    for (const b of lvl.boxes) {
+      const g = new THREE.Group(); g.position.set(b.x, b.y, b.z); g.rotation.set(0, b.rotY || 0, b.rotZ || 0, 'YZX');
+      if (b.kind === 'barrier') {
+        // séparateur en béton (style « GBA ») avec bandes rouges et blanches
+        const base = new THREE.Mesh(new RoundedBoxGeometry(b.hx * 2, b.hy * 2, b.hz * 2, 2, 0.08), conc); g.add(base);
+        const n = Math.max(2, Math.round(b.hx * 2 / 1));
+        for (let i = 0; i < n; i++) {
+          const s = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2 / n, 0.22, b.hz * 2 + 0.02), i % 2 ? red : white);
+          s.position.set(-b.hx + (i + 0.5) * (b.hx * 2 / n), 0.2, 0); g.add(s);
+        }
+      } else if (b.kind === 'bollard') {
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(b.hx, b.hx, b.hy * 2, 14), yb); g.add(m);
+      } else if (b.kind === 'ramp') {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2, b.hy * 2, b.hz * 2), mat({ map: T.hazardTex(4, 3), roughness: 0.6 }));
+        g.add(m); this.walk.push(m);
+      } else {
+        const m = new THREE.Mesh(new RoundedBoxGeometry(b.hx * 2, b.hy * 2, b.hz * 2, 2, 0.06), mat({ map: T.concreteTex(Math.max(1, b.hx), Math.max(1, b.hy)), roughness: 0.9 }));
+        g.add(m);
+        // bande jaune et noire en haut
+        const band = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2 + 0.02, 0.25, b.hz * 2 + 0.02), yb); band.position.y = b.hy - 0.2; g.add(band);
+      }
+      g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      this.levelGroup.add(g);
+      g.updateMatrixWorld(true);
+      if (b.kind !== 'ramp') this.colliders.push({ ...b, level: true });
+    }
+  }
+
+  update(dt, t, carPositions, speaking) {
+    // les caméras visent la voiture la plus proche
+    for (const c of this.cams) {
+      let best = null, bd = 1e9;
+      for (const p of carPositions) { const d = (p.x - c.g.position.x) ** 2 + (p.z - c.g.position.z) ** 2; if (d < bd) { bd = d; best = p; } }
+      if (best) {
+        const dx = best.x - c.g.position.x, dz = best.z - c.g.position.z;
+        c.aimYaw = Math.atan2(dx, dz);
+        c.aimPitch = -Math.atan2(1.62 - best.y, Math.sqrt(dx * dx + dz * dz));
+      }
+      let dy = c.aimYaw - c.yaw.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      c.yaw.rotation.y += dy * Math.min(1, dt * 4);
+      c.pitch.rotation.x += (c.aimPitch - c.pitch.rotation.x) * Math.min(1, dt * 4);
+      c.rec.visible = Math.sin(t * 5) > -0.3;
+    }
+    for (let i = 0; i < this.beacons.length; i++) this.beacons[i].rotation.y = t * 4 + i;
+    // ÉVA pulse quand elle parle
+    const k = speaking ? 0.6 + Math.abs(Math.sin(t * 13)) * 1.6 : 0.4 + Math.sin(t * 1.5) * 0.08;
+    this.eyeLens.material.emissiveIntensity = k;
+    this.eyePupil.scale.setScalar(speaking ? 0.8 + Math.abs(Math.sin(t * 9)) * 0.5 : 1);
+  }
+}
