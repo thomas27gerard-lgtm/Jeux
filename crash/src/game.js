@@ -9,13 +9,13 @@ import { Fx } from './fx.js';
 import { Physics, VEH } from './physics.js';
 import { Player } from './player.js';
 import { Voice, randLine } from './voice.js';
-import { LEVELS, PANNES, inHole, inZone, spawnPoint, RESET_BUTTON } from './levels.js';
+import { LEVELS, PANNES, inHole, inZone, spawnPoint, RESET_BUTTON, scores } from './levels.js';
 import * as A from './audio.js';
 
 const SNAP_DT = 1 / 30;
 const INTERP = 0.085; // retard d'affichage chez les invités (s)
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const ENGIN_NAME = { chariot: 'chariot élévateur', grue: 'mini-grue' };
+const ENGIN_NAME = { chariot: 'chariot élévateur', grue: 'mini-grue', remorque: 'remorque' };
 
 export class Game {
   constructor({ renderer, hud, net, solo, myName }) {
@@ -150,7 +150,7 @@ export class Game {
     P.loadLevel(L);
     const hs = this.hs;
     hs.lv = lv; hs.gen++; hs.s = 'brief'; hs.stT = isReset ? 1.5 : 3; hs.tl = L.time;
-    hs.ih = P.cars.map((c) => c.kind !== 'car'); // seuls les voitures d'essai comptent
+    hs.ih = P.cars.map((c) => !scores(c.spec)); // seules les voitures d'essai (et remorques) comptent
     hs.lamps = (L.lamps || []).map(([x, z]) => [x, 0, z, 0]);
     this.sayAll(isReset ? 'reset' : 'l' + lv);
     this.said30 = false;
@@ -180,7 +180,7 @@ export class Game {
       st.tl -= dt;
       P.cars.forEach((c, i) => {
         const p = c.body.position;
-        if (!st.ih[i] && c.kind === 'car' && inHole(p.x, p.y, p.z)) {
+        if (!st.ih[i] && scores(c.spec) && inHole(p.x, p.y, p.z)) {
           st.ih[i] = true; this.slowT = 0.8;
           if (st.ih.every(Boolean)) { st.s = 'ok'; st.stT = 3.5; this.sayAll('reussi'); }
           else this.sayAll('voiture');
@@ -305,7 +305,7 @@ export class Game {
       const c = kind === 'car' ? new CarMesh(this.scene, spec, i) : new EnginMesh(this.scene, spec, i);
       c.apply([spec.x, V.spawnY - 0.08, spec.z, 0, Math.sin(spec.yaw / 2), 0, Math.cos(spec.yaw / 2), 0, 0, 0, 0, V.rest, V.rest, V.rest, V.rest, 0, 0, 0]);
       // phares (seulement dans le noir) : ils éclairent mal et grésillent
-      if (L.dark) {
+      if (L.dark && kind !== 'remorque') {
         const sp = new THREE.SpotLight(0xffe6b0, 40, 20, 0.42, 0.85, 1.6);
         const front = kind === 'car' ? 2.1 : V.hz + 0.2;
         sp.position.set(0, 0.25, front); sp.target.position.set(0, -0.6, front + 8);
@@ -520,7 +520,7 @@ export class Game {
       const slip = Math.abs(right.dot(c.vel));
       const grounded = c.susp.some((s) => s < c.V.rest - 0.005);
       const engin = c.kind !== 'car';
-      A.engine({ id: c.id, pos: c.pos, speed: c.speed, th: (c.flags & 8) || (c.flags & 16), horn: c.flags & 4, slip: grounded && !engin ? slip + (c.flags & 1 && Math.abs(c.speed) > 6 ? 3 : 0) : 0, dead: c.pannes.includes('moteur') || c.pannes.includes('bloquee'), heavy: engin, reverse: engin && (c.flags & 2) }, dt);
+      if (c.kind !== 'remorque') A.engine({ id: c.id, pos: c.pos, speed: c.speed, th: (c.flags & 8) || (c.flags & 16), horn: c.flags & 4, slip: grounded && !engin ? slip + (c.flags & 1 && Math.abs(c.speed) > 6 ? 3 : 0) : 0, dead: c.pannes.includes('moteur') || c.pannes.includes('bloquee'), heavy: engin, reverse: engin && (c.flags & 2) }, dt);
       if (c.headlight) c.headlight.intensity = (Math.random() < 0.06 ? 4 : 32 + Math.sin(t * 23) * 6) * (c.seats.some(Boolean) || Math.abs(c.speed) > 0.5 ? 1 : 0.35);
       if (!engin && grounded && (slip > 3 || (Math.abs(c.speed) > 9 && Math.random() < 0.2))) {
         for (const wi of [2, 3]) {
@@ -616,8 +616,8 @@ export class Game {
   updateHud(dt) {
     const st = this.st, L = LEVELS[st.lv], hud = this.hud;
     hud.update(dt);
-    const total = L.cars.filter((c) => !c.kind || c.kind === 'car').length;
-    const done = (st.ih || []).filter((v, i) => v && (!L.cars[i]?.kind || L.cars[i].kind === 'car')).length;
+    const total = L.cars.filter(scores).length;
+    const done = (st.ih || []).filter((v, i) => v && L.cars[i] && scores(L.cars[i])).length;
     const playing = st.s !== 'attente';
     hud.top(playing ? `${L.name}` : 'Centre d\'essais', playing ? fmt(st.s === 'brief' ? L.time : st.tl) : '--:--', playing ? `Voitures dans le trou : ${done} / ${total}` : '', st.s === 'play' && st.tl < 15);
     this.arena.drawScreen({
@@ -649,6 +649,12 @@ export class Game {
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher la voiture' : 'Accrocher'], ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['H', 'horn', 'Klaxon'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       hud.controls(ctl);
+      // grutier aveugle : écran noir, seulement quelques instruments
+      const blind = L.blind && c.kind === 'grue' && drv && !this.solo;
+      if (blind) {
+        const { hook } = c.hookWorld();
+        hud.blind(true, `Crochet : <b>${Math.max(0, hook.y).toFixed(1)} m</b> du sol · Flèche : <b>${Math.round(c.boomA * 57.3)}°</b> · Tourelle : <b>${Math.round(((c.yawT * 57.3) % 360 + 540) % 360 - 180)}°</b><br>${c.mode ? 'Pieds sortis' : 'Sur roues'} · ${c.attached ? '<span class="warn">CHARGE ACCROCHÉE</span>' : 'Crochet vide'}`);
+      } else hud.blind(false);
       hud.speed(c.kind === 'car' ? Math.abs(c?.speed || 0) * 3.6 : null, c?.pannes.length ? c.pannes.map((p) => `⚠ ${PANNES[p]}`).join('<br>') : '');
     } else {
       const n = me.mode === 'foot' ? this.nearestCar() : null;
@@ -666,6 +672,7 @@ export class Game {
       const ctl = [['ZQSD', 'walk', 'Marcher'], ['Maj', 'run', 'Courir'], ['Espace', 'jump', 'Sauter'], ['E', 'door', 'Monter'], ['', 'push', 'Marcher contre = pousser']];
       if ((L.lamps || []).length) ctl.push(['F', 'lamp', carrying ? 'Poser la lampe' : 'Prendre une lampe']);
       hud.controls(ctl);
+      hud.blind(false);
       hud.speed(null);
     }
     if (!this.solo) {

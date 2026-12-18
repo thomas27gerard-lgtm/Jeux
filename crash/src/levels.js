@@ -68,10 +68,27 @@ function holeWall(h, open = false) {
   return w;
 }
 
+// remorque attelée derrière la voiture n°i (même cap)
+const remorque = (car, i) => ({ kind: 'remorque', tow: i, x: car.x - Math.sin(car.yaw) * 4.6, z: car.z - Math.cos(car.yaw) * 4.6, yaw: car.yaw });
+// trou « perpendiculaire » : la fosse est fermée par de hauts murs, avec une fenêtre en hauteur côté droit
+function wallWindow(y0 = 3.2, y1 = 6.0, zw = 2.7) {
+  const H = HOLE, g = 0.8, t = 0.3, h = 8, wx = H.x + H.hx + g, span = H.hz + g - t;
+  const C = (ya, yb, za, zb) => ({ kind: 'concrete', x: wx, y: (ya + yb) / 2, z: (za + zb) / 2, hx: t, hy: (yb - ya) / 2, hz: (zb - za) / 2 });
+  return [
+    { kind: 'concrete', x: H.x, y: h / 2, z: H.z - H.hz - g, hx: H.hx + g + t, hy: h / 2, hz: t },
+    { kind: 'concrete', x: H.x, y: h / 2, z: H.z + H.hz + g, hx: H.hx + g + t, hy: h / 2, hz: t },
+    { kind: 'concrete', x: H.x - H.hx - g, y: h / 2, z: H.z, hx: t, hy: h / 2, hz: span },
+    C(0, y0, -span, span), C(y1, h, -span, span), C(y0, y1, -span, -zw), C(y0, y1, zw, span),
+  ];
+}
+// ce qui doit finir dans le trou : les voitures d'essai et les remorques
+export const scores = (spec) => !spec.kind || spec.kind === 'car' || spec.kind === 'remorque';
+
 // Chaque niveau : titre, chrono (s), véhicules (x, z, cap, pannes, kind), obstacles fixes, cônes.
 //  kind : 'car' (voiture d'essai, à mettre dans le trou), 'chariot' (chariot élévateur), 'grue' (mini-grue sur roues)
 //  zone : zone interdite aux mannequins (rectangle x0..x1, z0..z1) : la voiture doit y entrer avec son élan
 //  dark : lumières éteintes (phares qui éclairent mal, lampes à porter)
+//  blind : le grutier ne voit rien (les autres le guident) ; ice : sol en glace, ça patine
 // cap (yaw) : 0 = le véhicule regarde vers +z ; -PI/2 = vers la gauche (le trou).
 const L = -Math.PI / 2;
 export const LEVELS = [
@@ -178,6 +195,102 @@ export const LEVELS = [
       barrier(8, -8, 8, 0.5), barrier(8, 8, 8, -0.5),
     ],
     cones: [[14, 0], [2, -4], [2, 4]],
+  },
+  {
+    name: 'Essai n°11 : Poussée générale',
+    brief: 'Deux voitures sans moteur. Pas de conducteur qui tienne : tout le monde pousse.',
+    time: 110,
+    cars: [{ x: 18, z: -8, yaw: L, color: 0, pannes: ['moteur'] }, { x: 18, z: 8, yaw: L, color: 3, pannes: ['moteur'] }],
+    boxes: [barrier(6, 0, 10, Math.PI / 2), bollard(-6, -4), bollard(-6, 4)],
+    cones: [[12, -2], [12, 2], [-2, 10], [-2, -10]],
+  },
+  {
+    name: 'Essai n°12 : Patinoire',
+    brief: 'Le sol est en glace. Freinez tôt, braquez doucement.',
+    time: 75,
+    ice: true,
+    cars: [{ x: 24, z: 8, yaw: L, color: 2 }],
+    boxes: [barrier(10, -4, 12, Math.PI / 2), barrier(-2, 6, 12, Math.PI / 2), bollard(-11, -3), bollard(-11, 3)],
+    cones: [[16, 0], [4, -2], [4, 2], [-8, -8], [-8, 8]],
+  },
+  {
+    name: 'Essai n°13 : Grue à l\'aveugle',
+    brief: 'La cabine de la grue est occultée : le grutier ne voit rien. Les autres le guident à la voix.',
+    time: 140,
+    blind: true,
+    cars: [{ x: 0, z: -8, yaw: L, color: 1, pannes: ['moteur'] }, { kind: 'grue', x: 20, z: -2, yaw: L }],
+    boxes: [...holeWall(2.0)],
+    cones: [[8, 6], [-6, 10]],
+  },
+  {
+    name: 'Essai n°14 : La remorque',
+    brief: 'La voiture tire une remorque. Les deux doivent finir dans le trou.',
+    time: 100,
+    cars: [{ x: 26, z: -12, yaw: L, color: 4 }, remorque({ x: 26, z: -12, yaw: L }, 0)],
+    boxes: [barrier(12, -2, 14, Math.PI / 2), barrier(0, 8, 14, Math.PI / 2), bollard(-11, -3), bollard(-11, 3)],
+    cones: [[18, -6], [6, 2], [-6, -6]],
+  },
+  {
+    name: 'Essai n°15 : Golf de nuit',
+    brief: 'Noir complet et zone interdite. Placez les lampes, puis lancez la voiture.',
+    time: 100,
+    dark: true,
+    cars: [{ x: 26, z: 6, yaw: L, color: 0 }],
+    zone: { x0: -26, x1: 4, z0: -22, z1: 22 },
+    lamps: [[24, 0], [20, -6], [20, 10]],
+    boxes: [bollard(-4, -2.8), bollard(-4, 2.8), barrier(-10, -9, 8, 0), barrier(-10, 9, 8, 0)],
+    cones: [[12, -3], [12, 3]],
+  },
+  {
+    name: 'Essai n°16 : Auto-école sur glace',
+    brief: 'Double commande, et le sol est en glace. Parlez-vous beaucoup.',
+    time: 90,
+    ice: true,
+    cars: [{ x: 24, z: -6, yaw: L, color: 1, pannes: ['ecole'], ecole: true }],
+    boxes: [barrier(12, 4, 12, Math.PI / 2), barrier(0, -6, 12, Math.PI / 2), bollard(-11, -3), bollard(-11, 3)],
+    cones: [[18, 0], [6, 0], [-6, 0]],
+  },
+  {
+    name: 'Essai n°17 : Grue aveugle, zone interdite',
+    brief: 'Le grutier ne voit rien et la grue ne doit pas entrer dans la zone rouge. Guidez-le au centimètre.',
+    time: 150,
+    blind: true,
+    cars: [{ x: -2, z: 8, yaw: L, color: 3, pannes: ['moteur'] }, { kind: 'grue', x: 20, z: 0, yaw: L }],
+    zone: { x0: -26, x1: -13, z0: -22, z1: 22 },
+    boxes: [...holeWall(2.0)],
+    cones: [[8, -6], [8, 6]],
+  },
+  {
+    name: 'Essai n°18 : Poussée dans le noir',
+    brief: 'Deux voitures sans moteur, sans lumière. Les lampes, puis tout le monde pousse.',
+    time: 130,
+    dark: true,
+    cars: [{ x: 16, z: -6, yaw: L, color: 2, pannes: ['moteur'] }, { x: 16, z: 6, yaw: L, color: 4, pannes: ['moteur'] }],
+    lamps: [[24, 0], [10, 0], [0, -10], [0, 10]],
+    boxes: [barrier(4, 0, 8, Math.PI / 2), bollard(-8, -4), bollard(-8, 4)],
+    cones: [[8, -10], [8, 10]],
+  },
+  {
+    name: 'Essai n°19 : Grue aveugle dans le noir',
+    brief: 'Noir complet, et le grutier ne voit rien. Éclairez le chemin, guidez la grue.',
+    time: 160,
+    dark: true, blind: true,
+    cars: [{ x: 2, z: -8, yaw: L, color: 0, pannes: ['moteur'] }, { kind: 'grue', x: 22, z: 4, yaw: L }],
+    lamps: [[26, 0], [12, -6], [-12, 8]],
+    boxes: [...holeWall(2.2), barrier(12, 8, 8, 0.3)],
+    cones: [[6, 4], [-6, -10]],
+  },
+  {
+    name: 'Essai n°20 : Le trou dans le mur',
+    brief: 'Le trou est dans le mur, à trois mètres de haut. Pied au plancher sur le tremplin.',
+    time: 90,
+    cars: [{ x: 26, z: 0, yaw: L, color: 3 }],
+    boxes: [
+      ...wallWindow(),
+      { kind: 'ramp', x: -10.5, y: 0.67, z: HOLE.z, hx: 3.5, hy: 0.6, hz: 2.4, rotZ: -0.36 },
+      barrier(10, -6, 8, 0), barrier(10, 6, 8, 0),
+    ],
+    cones: [[18, -3], [18, 3], [2, -3], [2, 3]],
   },
 ];
 

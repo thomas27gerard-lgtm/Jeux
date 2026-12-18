@@ -28,6 +28,12 @@ export const VEH = {
     engine: 12000, vmax: 6, vrev: 4, steer: 0.45, brake: 80, top: 2.4,
     boom: { pivot: [0, 1.64, -1.26], len: 9.8, a0: 0.05, a1: 1.15 }, // flèche : pivot, longueur, angle mini / maxi
   },
+  // remorque (tirée par une voiture, 4 petites roues au milieu)
+  remorque: {
+    hx: 0.85, hy: 0.3, hz: 1.35, wheelR: 0.32, rest: 0.25, mass: 350, spawnY: 0.7,
+    wheels: [[-0.95, -0.1, 0.32], [0.95, -0.1, 0.32], [-0.95, -0.1, -0.32], [0.95, -0.1, -0.32]],
+    seats: [], engine: 0, vmax: 0, vrev: 0, steer: 0, brake: 2, top: 0.9, bar: 1.0,
+  },
 };
 export const CAR = VEH.car;
 
@@ -69,6 +75,7 @@ export class Physics {
       if (c.fork) this.world.removeBody(c.fork);
       if (c.hook) this.world.removeBody(c.hook);
       if (c.joint) this.world.removeConstraint(c.joint);
+      if (c.hitch) this.world.removeConstraint(c.hitch);
     }
     for (const c of this.cones) this.world.removeBody(c.body);
     for (const s of this.levelStatics || []) this.world.removeBody(s);
@@ -78,7 +85,16 @@ export class Physics {
   loadLevel(lvl) {
     this.clearLevel();
     for (const b of lvl.boxes) this.levelStatics.push(this.addStatic(b));
+    this.ice = !!lvl.ice;
     lvl.cars.forEach((c, i) => this.addCar(i, c));
+    // remorques : attelées à leur voiture
+    for (const t of this.cars) {
+      if (t.kind !== 'remorque' || t.spec.tow == null) continue;
+      const c = this.cars[t.spec.tow];
+      const j = new CANNON.PointToPointConstraint(c.body, new CANNON.Vec3(0, -0.05, -c.V.hz - 0.2), t.body, new CANNON.Vec3(0, -0.05, t.V.hz + t.V.bar), 1e6);
+      j.collideConnected = false;
+      this.world.addConstraint(j); t.hitch = j;
+    }
     lvl.cones.forEach(([x, z]) => this.addCone(x, z));
   }
 
@@ -97,6 +113,8 @@ export class Physics {
       body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.12, 0));
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.8, 0.06, 0.8)), new CANNON.Vec3(0, 2.55, -0.3)); // toit de protection
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.55, 1.4, 0.08)), new CANNON.Vec3(0, 1.0, V.hz + 0.02)); // mât
+    } else if (kind === 'remorque') {
+      body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.1, 0));
     } else {
       body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.1, 0));
       body.addShape(new CANNON.Box(new CANNON.Vec3(1.2, 0.6, 1.4)), new CANNON.Vec3(0, 1.2, -1.0)); // tourelle et cabine
@@ -110,7 +128,7 @@ export class Physics {
         radius: V.wheelR, directionLocal: new CANNON.Vec3(0, -1, 0), axleLocal: new CANNON.Vec3(-1, 0, 0),
         chassisConnectionPointLocal: new CANNON.Vec3(x, y, z),
         suspensionStiffness: isCar ? 32 : 45, suspensionRestLength: V.rest, maxSuspensionTravel: isCar ? 0.32 : 0.2,
-        dampingRelaxation: 2.6, dampingCompression: 3.8, frictionSlip: isCar ? 2.6 : 3.5, rollInfluence: 0.04,
+        dampingRelaxation: 2.6, dampingCompression: 3.8, frictionSlip: (isCar || kind === 'remorque' ? 2.6 : 3.5) * (this.ice ? 0.17 : 1), rollInfluence: 0.04,
         maxSuspensionForce: 1e6, useCustomSlidingRotationalSpeed: true, customSlidingRotationalSpeed: -30,
       });
     }
@@ -236,7 +254,7 @@ export class Physics {
     } else if (th < 0) {
       if (v > 0.6) { brake = V.brake; car.braking = true; }
       else if (!has('arriere') && v > -V.vrev) { engine = V.engine * 0.75 * th; car.reversing = true; }
-    } else brake = car.pushers >= 2 ? 1 : car.kind === 'car' ? 4 : 8; // roue libre : la voiture ralentit doucement (moins quand on la pousse)
+    } else brake = car.kind === 'remorque' ? 0.3 : car.pushers >= 2 ? 1 : car.kind === 'car' ? 4 : 8; // roue libre : la voiture ralentit doucement (moins quand on la pousse)
     if (br) { brake = V.brake * 1.4; car.braking = true; }
     if (has('moteur') || has('bloquee')) engine = 0;
     if (has('freins')) { brake = Math.min(brake, 0.15); car.braking = false; }

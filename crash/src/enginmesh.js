@@ -22,7 +22,7 @@ export class EnginMesh {
     this.lift = 0; this.tilt = 0; this.yawT = 0; this.boomA = 0.35; this.cable = 3; this.attached = 0; this.mode = 0;
     this.wheelRot = 0;
     const gltf = MODELS[this.kind];
-    if (gltf) this.buildModel(gltf); else if (this.kind === 'chariot') this.buildForklift(); else this.buildCrane();
+    if (this.kind === 'remorque') this.buildTrailer(); else if (gltf) this.buildModel(gltf); else if (this.kind === 'chariot') this.buildForklift(); else this.buildCrane();
     // câble et crochet de la grue (toujours dessinés par nous)
     if (this.kind === 'grue') {
       this.cableLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x111111 }));
@@ -38,9 +38,11 @@ export class EnginMesh {
     }
     this.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     // panneau au-dessus de l'engin
+    if (this.kind !== 'remorque') {
     const label = this.kind === 'chariot' ? 'CHARIOT ÉLÉVATEUR' : 'MINI-GRUE';
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.textTex(label, { w: 512, h: 96, bg: '#1f4fc4', fg: '#fff', border: '#ffc61a' }) }));
     sp.scale.set(2.6, 0.5, 1); sp.position.y = this.V.top + 1.1; this.group.add(sp); this.sign = sp;
+    }
   }
 
   // --- modèles 3D de Thomas ---
@@ -83,6 +85,24 @@ export class EnginMesh {
     for (const x of [-0.35, 0.35]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, V.fork.d * 2), steel); t.position.set(x, 0, V.fork.d); car.add(t); }
     this.wheels = V.wheels.map(([x, y, z]) => {
       const w = new THREE.Mesh(new THREE.CylinderGeometry(V.wheelR, V.wheelR, 0.26, 16).rotateZ(Math.PI / 2), dark);
+      const pivot = new THREE.Group(); pivot.position.set(x, y - V.rest, z); pivot.add(w); g.add(pivot);
+      return { pivot, w };
+    });
+  }
+
+  // --- remorque (bâchée, avec flèche d'attelage) ---
+  buildTrailer() {
+    const g = this.group, V = this.V;
+    const grey = mat({ color: 0x9aa3ad, roughness: 0.5, metalness: 0.3 });
+    const tarp = mat({ color: 0x1f5fd6, roughness: 0.8 });
+    const dark = mat({ color: 0x1c1e22, roughness: 0.7 });
+    const bed = new THREE.Mesh(new RoundedBoxGeometry(V.hx * 2, 0.5, V.hz * 2, 2, 0.06), grey); bed.position.y = 0.1; g.add(bed);
+    const cover = new THREE.Mesh(new RoundedBoxGeometry(V.hx * 2 - 0.1, 0.7, V.hz * 2 - 0.1, 3, 0.25), tarp); cover.position.y = 0.65; g.add(cover);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, V.bar + 0.1), dark); bar.position.set(0, -0.05, V.hz + V.bar / 2); g.add(bar);
+    const tex = T.hazardTex ? T.hazardTex(1, 2) : null;
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(V.hx * 2 - 0.1, 0.3), mat({ map: tex, roughness: 0.5 })); back.position.set(0, 0.1, -V.hz - 0.01); back.rotation.y = Math.PI; g.add(back);
+    this.wheels = V.wheels.map(([x, y, z]) => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(V.wheelR, V.wheelR, 0.22, 16).rotateZ(Math.PI / 2), dark);
       const pivot = new THREE.Group(); pivot.position.set(x, y - V.rest, z); pivot.add(w); g.add(pivot);
       return { pivot, w };
     });
@@ -145,7 +165,7 @@ export class EnginMesh {
         this.forkBone.position.copy(this.forkBase); this.forkBone.position.y += (y - F.y0) / V.model.scale;
         this.forkBone.quaternion.copy(this.forkQ).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(this.tilt, 0, 0)));
       }
-    } else {
+    } else if (this.kind === 'grue') {
       if (this.tower) { this.tower.rotation.y = this.yawT; this.boomPivot.rotation.x = -this.boomA; }
       if (this.towerBone) this.towerBone.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yawT)).multiply(this.towerQ);
       if (this.kneeBone) this.kneeBone.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.boomA)).multiply(this.kneeQ);

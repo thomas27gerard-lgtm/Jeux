@@ -66,6 +66,7 @@ export class Hud {
     this.set('wait-code', code ? `Code de la partie : <b>${code}</b>` : '');
     this.toggle('start', isHost);
   }
+  blind(on, info = '') { this.toggle('blind', on); if (on) this.set('blind-info', info); }
   roster(list) { this.set('players', list); }
   update(dt) {
     if (this.msgT > 0) { this.msgT -= dt; if (this.msgT <= 0) this.set('big', ''); }

@@ -278,6 +278,15 @@ export class Arena {
     const white = mat({ color: 0xf2f2f2, roughness: 0.6 });
     const yb = mat({ map: T.hazardTex(1, 2), roughness: 0.5 });
     // zone interdite aux mannequins : sol hachuré rouge + rideau laser sur les bords
+    // sol en glace : grandes plaques bleutées brillantes (pas sur le trou)
+    if (lvl.ice) {
+      const ice = mat({ color: 0x8fd4ff, roughness: 0.03, metalness: 0.2, transparent: true, opacity: 0.8 });
+      const H = HOLE, A = ARENA;
+      for (const [x0, x1, z0, z1] of [[H.x + H.hx, A.hx, -A.hz, A.hz], [-A.hx, H.x - H.hx, -A.hz, A.hz], [H.x - H.hx, H.x + H.hx, -A.hz, H.z - H.hz], [H.x - H.hx, H.x + H.hx, H.z + H.hz, A.hz]]) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), ice);
+        m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, 0.015, (z0 + z1) / 2); m.receiveShadow = true; this.levelGroup.add(m);
+      }
+    }
     if (lvl.zone) {
       const Z = lvl.zone, w = Z.x1 - Z.x0, d = Z.z1 - Z.z0;
       const stripes = T.canvasTex(128, 128, (g, s) => {

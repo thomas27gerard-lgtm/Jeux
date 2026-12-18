@@ -14,6 +14,16 @@ export const LINES = {
   l7: ['Essai huit. Coupure de courant. Ce n\'est pas une panne. C\'est une expérience.'],
   l8: ['Essai neuf. Un mur autour du trou. Il y a une grue. Je ne dis rien de plus.'],
   l9: ['Essai dix. Direction inversée et tremplin. Bonne chance. Surtout à la voiture.'],
+  l10: ['Essai onze. Pas de moteur. Vous êtes le moteur.'],
+  l11: ['Essai douze. Sol en glace. Les freins sont décoratifs.'],
+  l12: ['Essai treize. Le grutier ne voit rien. Les autres, décrivez. Avec précision, si possible.'],
+  l13: ['Essai quatorze. Une remorque. Elle suit. En théorie.'],
+  l14: ['Essai quinze. Golf, de nuit. Le laser, lui, voit très bien.'],
+  l15: ['Essai seize. Auto-école sur glace. J\'ai prévenu votre assurance.'],
+  l16: ['Essai dix-sept. Grutier aveugle, zone interdite. Je prépare le laser.'],
+  l17: ['Essai dix-huit. Pas de moteur, pas de lumière. Pas de chance.'],
+  l18: ['Essai dix-neuf. Noir complet, grutier aveugle. Ma préférée.'],
+  l19: ['Essai vingt. Le trou est dans le mur. Ne me demandez pas qui l\'a construit.'],
   voiture: ['Impact enregistré. Les capteurs indiquent : beaucoup.', 'Véhicule détruit. Excellent.', 'Magnifique chute. Je la regarderai souvent.'],
   reussi: ['Essai validé. Vous progressez. C\'est inquiétant.', 'Essai réussi. Ne touchez à rien.', 'Validé. Je suis presque fière.'],
   tombe: ['Ce n\'est pas vous qu\'on voulait dans le trou.', 'Un mannequin dans le trou. Il ne compte pas.'],
@@ -29,7 +39,7 @@ export const LINES = {
 };
 
 // répliques importantes : elles passent toujours (elles coupent les autres)
-const IMPORTANT = new Set(['bienvenue', 'l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9', 'reussi', 'temps', 'fin', 'reset']);
+const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 20 }, (_, i) => 'l' + i), 'reussi', 'temps', 'fin', 'reset']);
 
 let voice = null;
 function pickVoice() {

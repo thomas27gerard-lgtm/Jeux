@@ -40,6 +40,16 @@ Les commandes utiles s'affichent en bas à droite de l'écran, avec des icônes.
 8. **Panne de courant** : tout est éteint, les phares éclairent mal, il faut porter les lampes pour trouver le trou.
 9. **La mini-grue** : le trou est entouré d'un mur, on passe la voiture par-dessus avec la mini-grue.
 10. **Tremplin** : direction inversée, zone interdite et tremplin.
+11. **Poussée générale** : deux voitures sans moteur, tout le monde pousse.
+12. **Patinoire** : sol en glace, la voiture patine.
+13. **Grue à l'aveugle** : le grutier a un écran noir (juste quelques instruments), les autres le guident à la voix.
+14. **La remorque** : la voiture tire une remorque, les deux doivent finir dans le trou.
+15. **Golf de nuit** : noir + zone interdite.
+16. **Auto-école sur glace**.
+17. **Grue aveugle, zone interdite** : la grue ne doit pas entrer dans la zone rouge.
+18. **Poussée dans le noir** : deux voitures sans moteur, sans lumière.
+19. **Grue aveugle dans le noir**.
+20. **Le trou dans le mur** : le trou est une fenêtre en hauteur dans un mur, il faut sauter depuis le tremplin à pleine vitesse.
 
 Les pannes sont bien signalées : panneau rouge au-dessus de la voiture, feux de détresse, fumée.
 
@@ -51,7 +61,7 @@ Le chariot et la mini-grue viennent des packs achetés (dossier `C:\JEUX\JEUX to
 
 ## Fichiers
 
-- `src/levels.js` : le labo et les 10 essais (tout est décrit avec des boîtes : facile à modifier).
+- `src/levels.js` : le labo et les 20 essais (tout est décrit avec des boîtes : facile à modifier).
 - `src/physics.js` : la physique (chez l'hôte) : voitures à suspension, poussées, pannes.
 - `src/enginmesh.js`, `src/assets.js` : chariot élévateur et mini-grue (modèles 3D ou dessinés).
 - `src/carmesh.js` : la voiture affichée (roues qui braquent et tournent, suspension, volant, feux, cibles).
