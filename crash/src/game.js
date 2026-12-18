@@ -60,6 +60,7 @@ export class Game {
     n.on('act', (m) => { if (this.isHost) this.hostAct(m); });
     n.on('say', (m) => this.voice.say(m.k, m.i, m.n));
     n.on('eject', (m) => { if ((m.ids || []).includes(this.myId())) this.ejected = m.car; });
+    n.on('laser', (m) => { const p = new THREE.Vector3(m.x, 0, m.z); this.fx.laser(p); A.laser(); this.fx.flash(p); });
     n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
     n.on('host', (id) => { if (id === n.id && !this.isHost && !this.solo) this.becomeHost(this.lastSnap); });
     n.on('left', (id) => { const d = this.dummies.get(id); if (d) { d.d.dispose(); this.dummies.delete(id); } });
@@ -364,12 +365,9 @@ export class Game {
     if (!seat && had) {
       const c = this.cars[had.car];
       if (c && this.ejected === had.car) {
-        // éjecté par la zone interdite : siège éjectable !
-        const back = new THREE.Vector3(-Math.sin(c.yaw()), 0, -Math.cos(c.yaw()));
-        this.me.pos.copy(c.seatBase(had.idx)).setY(c.pos.y + 0.6);
-        this.me.vel.set(back.x * 9, 9, back.z * 9);
-        this.me.mode = 'fly'; this.me.flyT = 0.8; this.me.onGround = false; this.me.seat = null;
-        A.whoosh(); this.shake = 0.7; this.ejected = null;
+        // entré dans la zone interdite en voiture : grillé par le laser du plafond
+        this.ejected = null;
+        this.burn(c.seatBase(had.idx), false);
       } else {
         if (c) {
           const [sx, , sz] = c.V.seats[had.idx];
@@ -448,6 +446,9 @@ export class Game {
         onStep: () => A.step(), onJump: () => A.jump(), onLand: (v) => { A.thud(me.pos); this.shake = Math.max(this.shake, Math.min(0.6, v / 25)); },
       });
     }
+    // à pied dans la zone interdite : laser !
+    const Lz = LEVELS[st.lv].zone;
+    if (Lz && st.s !== 'attente' && me.mode !== 'seat' && me.pos.y < 3 && inZone(Lz, me.pos.x, me.pos.z, -0.1)) this.burn(me.pos.clone());
     if (!this.isHost) for (const k in this.cool) this.cool[k] -= dt;
     // envoyer ma position
     this.pT -= dt;
@@ -458,6 +459,14 @@ export class Game {
     }
     this.updateVisuals(dt);
     this.updateHud(dt);
+  }
+
+  // grillé par le laser de la zone interdite, puis on réapparaît au départ
+  burn(at, say = true) {
+    this.net.broadcast('laser', { x: +at.x.toFixed(2), z: +at.z.toFixed(2) });
+    this.hud.hit(); this.hud.flash(0.6); this.shake = 0.8;
+    this.me.seat = null; this.respawn();
+    if (say && !(this.cool.zone > 0)) { this.cool.zone = 15; this.net.broadcast('say', { k: 'zone', i: randLine('zone'), n: this.myName }); }
   }
 
   nearReset() { return Math.hypot(this.me.pos.x - RESET_BUTTON.x, this.me.pos.z - RESET_BUTTON.z) < 2.3; }

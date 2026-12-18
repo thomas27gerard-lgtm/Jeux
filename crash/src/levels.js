@@ -118,7 +118,7 @@ export const LEVELS = [
   },
   {
     name: 'Essai n°5 : Zone interdite',
-    brief: 'Interdit aux mannequins après la ligne rouge. Lancez la voiture : elle doit finir dans le trou toute seule.',
+    brief: 'Après la ligne rouge, un laser grille les mannequins. Lancez la voiture : elle doit finir dans le trou toute seule.',
     time: 75,
     cars: [{ x: 26, z: 0, yaw: L, color: 2 }],
     zone: { x0: -26, x1: 6, z0: -22, z1: 22 },

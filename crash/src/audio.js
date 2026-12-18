@@ -135,3 +135,6 @@ export const beep = (hi = false) => tone(hi ? 1320 : 880, hi ? 0.5 : 0.15, { typ
 export const evaBip = () => { tone(1500, 0.06, { gain: 0.08 }); tone(1900, 0.08, { gain: 0.08, at: 0.07 }); };
 export const alarm = () => { for (let i = 0; i < 3; i++) { tone(700, 0.18, { type: 'square', gain: 0.07, at: i * 0.4 }); tone(500, 0.18, { type: 'square', gain: 0.07, at: i * 0.4 + 0.2 }); } };
 export const whoosh = () => noise(0.6, { type: 'bandpass', freq: 400, sweep: 2500, gain: 0.15 });
+
+// laser du plafond (zone interdite)
+export const laser = () => { tone(1800, 0.5, { type: 'sawtooth', gain: 0.18, to: 300 }); tone(90, 0.6, { type: 'square', gain: 0.15 }); noise(0.7, { type: 'highpass', freq: 2500, gain: 0.25 }); };

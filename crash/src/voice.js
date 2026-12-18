@@ -17,7 +17,7 @@ export const LINES = {
   reussi: ['Essai validé. Vous progressez. C\'est inquiétant.', 'Essai réussi. Ne touchez à rien.', 'Validé. Je suis presque fière.'],
   tombe: ['Ce n\'est pas vous qu\'on voulait dans le trou.', 'Un mannequin dans le trou. Il ne compte pas.'],
   ecrase: ['Mannequin percuté. Données précieuses.', 'Collision enregistrée. Merci de votre sacrifice.'],
-  zone: ['Zone interdite. Éjection automatique.', 'Les mannequins n\'entrent pas ici. La voiture, oui.'],
+  zone: ['Zone interdite. Le laser a fait son travail.', 'Les mannequins n\'entrent pas ici. La voiture, oui.', 'Mannequin carbonisé. On en a d\'autres.'],
   klaxon: ['Le klaxon n\'accélère pas le processus.'],
   trente: ['Trente secondes.'],
   temps: ['Temps écoulé. Décevant. On recommence.', 'Fin du temps. Le trou est toujours vide. On recommence.'],

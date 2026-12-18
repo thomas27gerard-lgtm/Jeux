@@ -296,8 +296,9 @@ export class Arena {
       if (Z.z0 > -ARENA.hz) edge((Z.x0 + Z.x1) / 2, Z.z0, w, 0);
       if (Z.z1 < ARENA.hz) edge((Z.x0 + Z.x1) / 2, Z.z1, w, 0);
       const txt = new THREE.Mesh(new THREE.PlaneGeometry(14, 1.6), new THREE.MeshBasicMaterial({ map: T.textTex('ZONE INTERDITE AUX MANNEQUINS', { w: 1024, h: 110, bg: '#d11', fg: '#fff' }), transparent: true, opacity: 0.9 }));
-      txt.rotation.set(-Math.PI / 2, 0, -Math.PI / 2); txt.position.set(Z.x1 - 1.6, 0.03, 0); this.levelGroup.add(txt);
-      this.colliders.push({ kind: 'zone', x: (Z.x0 + Z.x1) / 2, y: 1.5, z: (Z.z0 + Z.z1) / 2, hx: w / 2, hy: 1.5, hz: d / 2, level: true, zone: true });
+      txt.rotation.set(-Math.PI / 2, 0, Math.PI / 2); txt.position.set(Z.x1 - 1.6, 0.03, 0); this.levelGroup.add(txt);
+      // pas de mur : un mannequin peut y entrer… et se fait griller par le laser (voir game.js)
+      if (false) this.colliders.push({ kind: 'zone', x: (Z.x0 + Z.x1) / 2, y: 1.5, z: (Z.z0 + Z.z1) / 2, hx: w / 2, hy: 1.5, hz: d / 2, level: true, zone: true });
     }
     for (const b of lvl.boxes) {
       const g = new THREE.Group(); g.position.set(b.x, b.y, b.z); g.rotation.set(0, b.rotY || 0, b.rotZ || 0, 'YZX');

@@ -36,6 +36,25 @@ export class Fx {
   sparks(pos, n = 12) {
     for (let i = 0; i < n; i++) this.spawn(pos, { color: 0xffc040, size: 0.12, grow: 0.2, life: 0.4 + Math.random() * 0.3, opacity: 1, additive: true, gravity: 12, vel: new THREE.Vector3((Math.random() - 0.5) * 8, 2 + Math.random() * 4, (Math.random() - 0.5) * 8) });
   }
+  // rayon laser vertical (zone interdite) : le mannequin est carbonisé
+  laser(pos) {
+    if (!this.beamGeo) {
+      this.beamGeo = new THREE.CylinderGeometry(0.22, 0.22, 1, 12, 1, true).translate(0, 0.5, 0);
+      this.coreGeo = new THREE.CylinderGeometry(0.07, 0.07, 1, 8, 1, true).translate(0, 0.5, 0);
+    }
+    const g = new THREE.Group(); g.position.set(pos.x, 0, pos.z);
+    const glow = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color: 0xff2010, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const core = new THREE.Mesh(this.coreGeo, new THREE.MeshBasicMaterial({ color: 0xffe0d0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.scale.y = core.scale.y = 12; g.add(glow, core);
+    const light = new THREE.PointLight(0xff3010, 60, 14, 1.5); light.position.y = 1; g.add(light);
+    this.scene.add(g);
+    this.beams = this.beams || []; this.beams.push({ g, glow, core, light, t: 0.7 });
+    const p = new THREE.Vector3(pos.x, 0.9, pos.z);
+    this.sparks(p, 30);
+    for (let i = 0; i < 8; i++) this.spawn(p.clone().add(new THREE.Vector3(0, i * 0.15, 0)), { color: 0x1a1a1a, size: 0.6, grow: 3, life: 2 + Math.random(), opacity: 0.6, vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 1 + Math.random(), (Math.random() - 0.5) * 0.6) });
+    for (let i = 0; i < 6; i++) this.spawn(p, { color: 0xff6020, size: 0.5, grow: 1.5, life: 0.5, opacity: 0.9, additive: true, vel: new THREE.Vector3((Math.random() - 0.5) * 2, 1 + Math.random() * 2, (Math.random() - 0.5) * 2) });
+  }
+
   // flash des caméras haute vitesse
   flash(pos) {
     this.flashLight.position.copy(pos).add(new THREE.Vector3(0, 4, 0));
@@ -43,6 +62,13 @@ export class Fx {
   }
 
   update(dt) {
+    if (this.beams) this.beams = this.beams.filter((b) => {
+      b.t -= dt; const k = Math.max(0, b.t / 0.7);
+      b.glow.material.opacity = 0.6 * k; b.core.material.opacity = k; b.light.intensity = 60 * k;
+      b.glow.scale.x = b.glow.scale.z = 0.6 + k;
+      if (b.t <= 0) { this.scene.remove(b.g); b.glow.material.dispose(); b.core.material.dispose(); return false; }
+      return true;
+    });
     this.flashLight.intensity *= Math.exp(-dt * 12);
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i];
