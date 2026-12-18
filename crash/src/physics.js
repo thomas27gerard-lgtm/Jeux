@@ -1,23 +1,33 @@
-// Physique (seulement chez l'hôte) : cannon-es, véhicules à suspension par rayons (RaycastVehicle).
+// Physique (seulement chez l'hôte) : cannon-es pour les corps et les chocs ; les véhicules roulent avec
+// notre propre contrôleur à rayons (vehicle.js, d'après la doc Vehicle Fundamentals).
 // Véhicules : voitures d'essai, chariot élévateur (fourches qui montent), mini-grue (crochet).
 // Les autres joueurs reçoivent juste les positions (voir game.js).
 import * as CANNON from 'cannon-es';
 import { baseBoxes, PANNES } from './levels.js';
+import { Vehicle } from './vehicle.js';
 
 // Géométrie de chaque type de véhicule (repère local : x à gauche, y en haut, z vers l'avant)
 export const VEH = {
   car: {
-    hx: 0.9, hy: 0.33, hz: 2.05, wheelR: 0.36, rest: 0.35, mass: 950, spawnY: 0.8,
-    wheels: [[-0.8, -0.08, 1.32], [0.8, -0.08, 1.32], [-0.8, -0.08, -1.3], [0.8, -0.08, -1.3]], // AVG AVD ARG ARD
+    hx: 0.9, hy: 0.33, hz: 2.05, wheelR: 0.36, rest: 0.35, mass: 1000, spawnY: 0.8,
+    wheels: [[-0.8, -0.08, 1.32], [0.8, -0.08, 1.32], [-0.8, -0.08, -1.3], [0.8, -0.08, -1.3]], // avant D, avant G, arrière D, arrière G
     seats: [[0.42, -0.05, 0.0], [-0.42, -0.05, 0.0], [0.42, -0.05, -0.9], [-0.42, -0.05, -0.9]], // hanches ; les yeux sont 0,8 m plus haut
-    engine: 2300, vmax: 17, vrev: 6.5, steer: 0.6, brake: 28, top: 1.06,
+    top: 1.06, vmax: 21,
+    // propulsion, petit 4 cylindres nerveux, boîte auto 4 rapports courts (l'arène est petite)
+    grip: 1.2, drive: [0, 1], brakeShare: [1, 0.6], brakeTorque: 2600, handbrake: 4500, antiRoll: 9000, turningCircle: 10.4,
+    comHeight: 0.7, tireHeight: 0.42, dragArea: 0.64,
+    engine: { torque: 118, idle: 900, max: 7000, brake: 28, inertia: 0.12, gears: [3.6, 2.15, 1.5, 1.12], reverse: 3.4, final: 10.3, shiftUp: 6300, shiftDown: 3000 },
   },
   // chariot élévateur (proportions du modèle forklift_001 agrandi 1,1 fois)
   chariot: {
     hx: 0.86, hy: 0.42, hz: 1.3, wheelR: 0.33, rest: 0.22, mass: 2600, spawnY: 0.75, model: { scale: 1.1, y: -0.67, z: -0.09 },
     wheels: [[-0.62, -0.2, 0.85], [0.62, -0.2, 0.85], [-0.62, -0.2, -0.9], [0.62, -0.2, -0.9]],
     seats: [[0, 0.3, -0.35]],
-    engine: 5200, vmax: 6, vrev: 4.5, steer: 0.75, brake: 40, rearSteer: true, top: 2.6,
+    vmax: 6, rearSteer: true, top: 2.6,
+    // électrique, roues arrière directrices (le centre de rotation est sur l'essieu avant)
+    grip: 1.0, drive: [1, 0], brakeShare: [1, 1], brakeTorque: 5000, handbrake: 0, antiRoll: 60000, turningCircle: 5.2, turnCenter: 0.85,
+    comHeight: 0.75, tireHeight: 0.4, dragArea: 1.6,
+    motor: { torque: 160, power: 14, ratio: 14, maxRpm: 9000, inertia: 0.04, limit: 21 },
     fork: { z: 1.5, y0: -0.5, y1: 1.5, d: 0.8 }, // fourches : début à l'avant, hauteur basse / haute, demi-longueur
   },
   // mini-grue sur roues (proportions du modèle shortbase_crane_001)
@@ -25,17 +35,25 @@ export const VEH = {
     hx: 1.55, hy: 0.6, hz: 3.4, wheelR: 0.78, rest: 0.3, mass: 7000, spawnY: 1.45, model: { scale: 1, y: -1.25, z: 0 },
     wheels: [[-1.56, -0.2, 2.14], [1.56, -0.2, 2.14], [-1.56, -0.2, -2.14], [1.56, -0.2, -2.14]],
     seats: [[0.95, 0.55, -0.6]],
-    engine: 12000, vmax: 6, vrev: 4, steer: 0.45, brake: 80, top: 2.4,
+    vmax: 6, top: 2.4, wheelMass: 120,
+    grip: 0.9, drive: [1, 1], brakeShare: [1, 1], brakeTorque: 30000, handbrake: 0, antiRoll: 150000, turningCircle: 20,
+    comHeight: 1.2, tireHeight: 0.8, dragArea: 4,
+    motor: { torque: 420, power: 70, ratio: 26, maxRpm: 6000, inertia: 0.3, limit: 21 },
     boom: { pivot: [0, 1.64, -1.26], len: 9.8, a0: 0.05, a1: 1.15 }, // flèche : pivot, longueur, angle mini / maxi
   },
   // remorque (tirée par une voiture, 4 petites roues au milieu)
   remorque: {
     hx: 0.85, hy: 0.3, hz: 1.35, wheelR: 0.32, rest: 0.25, mass: 350, spawnY: 0.7,
     wheels: [[-0.95, -0.1, 0.32], [0.95, -0.1, 0.32], [-0.95, -0.1, -0.32], [0.95, -0.1, -0.32]],
-    seats: [], engine: 0, vmax: 0, vrev: 0, steer: 0, brake: 2, top: 0.9, bar: 1.0,
+    seats: [], vmax: 0, top: 0.9, bar: 1.0, wheelMass: 12,
+    grip: 1.1, drive: [0, 0], brakeShare: [1, 1], brakeTorque: 0, handbrake: 0, antiRoll: 4000, turningCircle: 1e6, turnCenter: 0,
+    comHeight: 0.6, tireHeight: 0.45, dragArea: 0.8,
   },
 };
 export const CAR = VEH.car;
+
+// poussée selon le nombre de mannequins : [force (N), vitesse maxi (m/s)]
+const PUSH = [[0, 1], [250, 1], [1900, 3.0], [4800, 5.2], [6800, 6.2]];
 
 const G_CAR = 1, G_ENGIN = 2, G_FORK = 4, G_STATIC = 8, G_CONE = 16;
 
@@ -71,7 +89,7 @@ export class Physics {
 
   clearLevel() {
     for (const c of this.cars) {
-      c.vehicle.removeFromWorld(this.world);
+      this.world.removeBody(c.body);
       if (c.fork) this.world.removeBody(c.fork);
       if (c.hook) this.world.removeBody(c.hook);
       if (c.joint) this.world.removeConstraint(c.joint);
@@ -103,11 +121,12 @@ export class Physics {
     const V = VEH[kind];
     const isCar = kind === 'car';
     const body = new CANNON.Body({
-      mass: V.mass, angularDamping: 0.35, linearDamping: 0.04, material: isCar ? this.matCar : undefined,
+      mass: V.mass, angularDamping: 0.08, linearDamping: 0.005, material: isCar ? this.matCar : undefined,
       collisionFilterGroup: isCar ? G_CAR : G_ENGIN, collisionFilterMask: isCar ? -1 : (G_CAR | G_ENGIN | G_STATIC | G_CONE),
     });
     if (isCar) {
-      body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.08, 0));
+      // caisse (bas un peu remonté : le nez ne se plante pas dans un tremplin) + habitacle
+      body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, 0.28, V.hz)), new CANNON.Vec3(0, 0.13, 0));
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.78, 0.25, 1.0)), new CANNON.Vec3(0, 0.66, -0.2));
     } else if (kind === 'chariot') {
       body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.12, 0));
@@ -122,24 +141,20 @@ export class Physics {
     body.position.set(spec.x, V.spawnY, spec.z);
     body.quaternion.setFromEuler(0, spec.yaw, 0);
     body.carId = id;
-    const vehicle = new CANNON.RaycastVehicle({ chassisBody: body, indexRightAxis: 0, indexUpAxis: 1, indexForwardAxis: 2 });
-    for (const [x, y, z] of V.wheels) {
-      vehicle.addWheel({
-        radius: V.wheelR, directionLocal: new CANNON.Vec3(0, -1, 0), axleLocal: new CANNON.Vec3(-1, 0, 0),
-        chassisConnectionPointLocal: new CANNON.Vec3(x, y, z),
-        suspensionStiffness: isCar ? 32 : 45, suspensionRestLength: V.rest, maxSuspensionTravel: isCar ? 0.32 : 0.2,
-        dampingRelaxation: 2.6, dampingCompression: 3.8, frictionSlip: (isCar || kind === 'remorque' ? 2.6 : 3.5) * (this.ice ? 0.17 : 1), rollInfluence: 0.04,
-        maxSuspensionForce: 1e6, useCustomSlidingRotationalSpeed: true, customSlidingRotationalSpeed: -30,
-      });
-    }
-    vehicle.addToWorld(this.world);
+    this.world.addBody(body);
+    const veh = new Vehicle(this.world, body, V, this.ice ? 0.3 : 1);
     const car = {
-      id, kind, V, body, vehicle, spec, pannes: spec.pannes || [], color: spec.color,
+      id, kind, V, body, veh, spec, pannes: spec.pannes || [], color: spec.color,
       input: { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0 }, steer: 0, braking: false, reversing: false,
       seats: V.seats.map(() => 0), pushers: 0,
       lift: 0, tilt: 0, // chariot
       yawT: 0, boomA: 0.35, cable: 3, mode: 0, // grue
     };
+    // dégâts par zone : avant, arrière, gauche, droite, toit (0 = neuve, 1 = épave)
+    if (isCar) {
+      car.dmg = [0, 0, 0, 0, 0];
+      body.addEventListener('collide', (e) => this.onCrash(car, e));
+    }
     if (kind === 'chariot') {
       car.fork = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC, material: this.matFork, collisionFilterGroup: G_FORK, collisionFilterMask: G_CAR | G_CONE });
       car.fork.addShape(new CANNON.Box(new CANNON.Vec3(0.55, 0.05, V.fork.d)));
@@ -154,6 +169,22 @@ export class Physics {
     }
     this.cars.push(car);
     return car;
+  }
+
+  onCrash(car, e) {
+    const other = e.body, ct = e.contact;
+    if (other.mass > 0 && other.mass < 60) return; // un cône ne cabosse pas une voiture
+    const impact = Math.abs(ct.getImpactVelocityAlongNormal());
+    if (impact < 3.5) return;
+    const r = ct.bi === car.body ? ct.ri : ct.rj;
+    const l = car.body.quaternion.inverse().vmult(r);
+    if (l.y < -0.12 && Math.abs(l.z) < car.V.hz * 0.7) return; // atterrissage sur le ventre : pas de bosse
+    const zone = l.y > 0.5 ? 4 : Math.abs(l.z) > car.V.hz * 0.55 ? (l.z > 0 ? 0 : 1) : (l.x > 0 ? 2 : 3);
+    const add = Math.min(0.7, (impact - 3.5) * 0.085);
+    car.dmg[zone] = Math.min(1, car.dmg[zone] + add);
+    // un gros choc à l'avant fatigue le moteur
+    car.veh.power = 1 - 0.45 * car.dmg[0];
+    car.lastCrash = { zone, impact };
   }
 
   addCone(x, z) {
@@ -245,30 +276,23 @@ export class Physics {
       const tt = tilt ? 0.5 : 0;
       car.tilt += Math.sign(tt - car.tilt) * Math.min(Math.abs(tt - car.tilt), dt * 1.2);
     }
-    const v = this.forwardSpeed(car);
-    let engine = 0, brake = 0;
-    car.braking = false; car.reversing = false;
-    if (th > 0) {
-      if (v < -0.6) { brake = V.brake; car.braking = true; }
-      else if (v < V.vmax) engine = V.engine * th * (1 - Math.max(0, v) / (V.vmax * 1.15));
-    } else if (th < 0) {
-      if (v > 0.6) { brake = V.brake; car.braking = true; }
-      else if (!has('arriere') && v > -V.vrev) { engine = V.engine * 0.75 * th; car.reversing = true; }
-    } else brake = car.kind === 'remorque' ? 0.3 : car.pushers >= 2 ? 1 : car.kind === 'car' ? 4 : 8; // roue libre : la voiture ralentit doucement (moins quand on la pousse)
-    if (br) { brake = V.brake * 1.4; car.braking = true; }
-    if (has('moteur') || has('bloquee')) engine = 0;
-    if (has('freins')) { brake = Math.min(brake, 0.15); car.braking = false; }
-    if (has('bloquee')) brake = 400; // roues bloquées : elle ne roule plus
-    // direction : plus douce à haute vitesse, braquage progressif
-    const maxSt = V.steer * (1 - Math.min(0.55, Math.abs(v) / 28));
-    const target = st * maxSt;
-    car.steer += Math.sign(target - car.steer) * Math.min(Math.abs(target - car.steer), dt * 3.2);
-    if (V.rearSteer) { vehicle.setSteeringValue(-car.steer, 2); vehicle.setSteeringValue(-car.steer, 3); vehicle.setSteeringValue(0, 0); vehicle.setSteeringValue(0, 1); }
-    else { vehicle.setSteeringValue(car.steer, 0); vehicle.setSteeringValue(car.steer, 1); }
-    const front = V.rearSteer ? 1 : 0.35, rear = V.rearSteer ? 0 : 1;
-    vehicle.applyEngineForce(-engine * rear, 2); vehicle.applyEngineForce(-engine * rear, 3);
-    vehicle.applyEngineForce(-engine * front, 0); vehicle.applyEngineForce(-engine * front, 1);
-    for (let i = 0; i < 4; i++) vehicle.setBrake(brake * (i < 2 ? 1 : 0.8), i);
+    const veh = car.veh;
+    const driver = car.kind !== 'remorque' && !!car.seats[0];
+    const pushed = car.pushers >= 2;
+    // frein à main (Espace) ; en auto-école, Espace est la pédale de frein (double commande)
+    const footBrake = car.spec.ecole || car.kind !== 'car' || this.frozen ? br : 0;
+    const hand = car.kind === 'car' && !car.spec.ecole && !this.frozen ? br : 0;
+    // roue libre : une voiture qu'on ne conduit pas ralentit doucement et reste en place à l'arrêt (sauf si on la pousse à 2+)
+    const idleBrake = th === 0 && !footBrake && !hand && !pushed ? (car.kind === 'remorque' ? 0 : car.kind === 'car' ? 70 : 600) : 0;
+    veh.simulate({
+      th, brake: footBrake, hand, steer: st, idleBrake,
+      neutral: !driver, noReverse: has('arriere'), noDrive: has('moteur') || has('bloquee'),
+      noBrakes: has('freins'), locked: has('bloquee'),
+    }, dt);
+    const v = veh.speedForward;
+    car.braking = veh.brake > 0.05 || hand > 0;
+    car.reversing = veh.gear < 0 && (th < 0 || v < -0.3);
+    car.steer = V.rearSteer ? -veh.rearSteer() : veh.frontSteer();
   }
 
   step(dt) {
@@ -307,10 +331,11 @@ export class Physics {
       if (isCar) {
         car.pushers = n;
         if (car.pannes.includes('bloquee')) continue;
-        // on ne pousse pas plus vite qu'on ne court ; un seul mannequin avance à peine
+        // un seul mannequin ne la bouge pas ; à 2 elle avance, à 3 c'est un vrai coup de boost, à 4 elle file
         const along = target.velocity.x * dx + target.velocity.z * dz;
-        const per = car.kind === 'car' ? 1300 : 1000;
-        f = Math.max(0, n * per - 1000) * Math.max(0, 1 - along / 3.4);
+        const k = Math.min(n, PUSH.length - 1);
+        const [force, vmax] = PUSH[k];
+        f = force * (car.kind === 'car' ? 1 : car.kind === 'remorque' ? 0.6 : 1.6) * Math.max(0, 1 - along / vmax);
       } else f = 60;
       target.applyForce(new CANNON.Vec3(dx * f, 0, dz * f), new CANNON.Vec3(px - target.position.x, 0.1, pz - target.position.z));
     }
@@ -330,6 +355,7 @@ export class Physics {
     b.position.y += 1.2;
     b.quaternion.setFromEuler(0, e.y, 0);
     b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+    car.veh.reset();
   }
 
   // état compact envoyé aux autres joueurs
@@ -337,12 +363,13 @@ export class Physics {
     const r = (n) => Math.round(n * 1000) / 1000;
     const cars = this.cars.map((c) => {
       const b = c.body, p = b.position, q = b.quaternion, v = b.velocity;
-      const w = c.vehicle.wheelInfos;
+      const w = c.veh.wheels;
       const fl = (c.braking ? 1 : 0) | (c.reversing ? 2 : 0) | (c.input.horn ? 4 : 0) | (c.input.th ? 8 : 0) | (c.input.lift ? 16 : 0);
       return [r(p.x), r(p.y), r(p.z), r(q.x), r(q.y), r(q.z), r(q.w), r(v.x), r(v.y), r(v.z), r(c.steer),
-        r(w[0].suspensionLength), r(w[1].suspensionLength), r(w[2].suspensionLength), r(w[3].suspensionLength),
+        r(w[0].springLength), r(w[1].springLength), r(w[2].springLength), r(w[3].springLength),
         r(this.forwardSpeed(c)), fl, r(c.input.th), c.pushers,
-        r(c.lift), r(c.kind === 'grue' ? c.yawT : c.tilt), r(c.boomA), r(c.cable), c.joint ? 1 : 0, c.mode];
+        r(c.lift), r(c.kind === 'grue' ? c.yawT : c.tilt), r(c.boomA), r(c.cable), c.joint ? 1 : 0, c.mode,
+        Math.round(c.veh.rpm), c.veh.gear, Math.round(Math.min(9.9, c.veh.skid()) * 10) / 10, r(c.veh.throttle), c.dmg ? c.dmg.map((d) => Math.round(d * 100) / 100) : 0];
     });
     const cones = this.cones.map(({ body: b }) => [r(b.position.x), r(b.position.y), r(b.position.z), r(b.quaternion.x), r(b.quaternion.y), r(b.quaternion.z), r(b.quaternion.w)]);
     return { cars, cones };
@@ -354,6 +381,7 @@ export class Physics {
       const c = this.cars[i]; if (!c) return;
       c.body.position.set(s[0], s[1], s[2]); c.body.quaternion.set(s[3], s[4], s[5], s[6]); c.body.velocity.set(s[7], s[8], s[9]);
       c.lift = s[19] || 0;
+      if (c.dmg && Array.isArray(s[29])) { c.dmg = [...s[29]]; c.veh.power = 1 - 0.45 * c.dmg[0]; }
       if (c.kind === 'grue') { c.yawT = s[20]; c.boomA = s[21]; c.cable = s[22]; c.mode = s[24]; } else c.tilt = s[20] || 0;
       if (c.fork) this.placeFork(c, 0, true);
       if (c.hook) this.placeHook(c, 0, true);

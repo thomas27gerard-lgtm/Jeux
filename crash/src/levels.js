@@ -71,7 +71,7 @@ function holeWall(h, open = false) {
 // remorque attelée derrière la voiture n°i (même cap)
 const remorque = (car, i) => ({ kind: 'remorque', tow: i, x: car.x - Math.sin(car.yaw) * 4.6, z: car.z - Math.cos(car.yaw) * 4.6, yaw: car.yaw });
 // trou « perpendiculaire » : la fosse est fermée par de hauts murs, avec une fenêtre en hauteur côté droit
-function wallWindow(y0 = 3.2, y1 = 6.0, zw = 2.7) {
+export function wallWindow(y0 = 3.2, y1 = 6.0, zw = 2.7) {
   const H = HOLE, g = 0.8, t = 0.3, h = 8, wx = H.x + H.hx + g, span = H.hz + g - t;
   const C = (ya, yb, za, zb) => ({ kind: 'concrete', x: wx, y: (ya + yb) / 2, z: (za + zb) / 2, hx: t, hy: (yb - ya) / 2, hz: (zb - za) / 2 });
   return [
@@ -282,11 +282,11 @@ export const LEVELS = [
   },
   {
     name: 'Essai n°20 : Le trou dans le mur',
-    brief: 'Le trou est dans le mur, à trois mètres de haut. Pied au plancher sur le tremplin.',
+    brief: 'Le trou est dans le mur, à trois mètres et demi de haut. Pied au plancher sur le tremplin.',
     time: 90,
     cars: [{ x: 26, z: 0, yaw: L, color: 3 }],
     boxes: [
-      ...wallWindow(),
+      ...wallWindow(3.6, 6.4),
       { kind: 'ramp', x: -10.5, y: 0.67, z: HOLE.z, hx: 3.5, hy: 0.6, hz: 2.4, rotZ: -0.36 },
       barrier(10, -6, 8, 0), barrier(10, 6, 8, 0),
     ],

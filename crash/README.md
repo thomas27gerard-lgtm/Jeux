@@ -19,9 +19,12 @@ Les commandes utiles s'affichent en bas à droite de l'écran, avec des icônes.
 
 - À pied : **ZQSD** marcher, **Maj** courir, **Espace** sauter, **E** monter / descendre, **F** prendre / poser une lampe.
   Marcher contre une voiture la **pousse**, mais il faut être **au moins 2** pour qu'elle bouge.
+  À **3** ou **4**, elle part beaucoup plus vite.
 - **Bouton rouge** dans la salle (près de la salle de contrôle) : **E** pour recommencer l'essai si vous êtes coincés.
-- En voiture (conducteur) : **ZQSD** conduire, **Espace** frein à main, **H** ou **clic** klaxon,
+- En voiture (conducteur) : **Z** accélérer, **S** freiner puis reculer, **Q D** tourner, **Espace** frein à main, **H** ou **clic** klaxon,
   **R** remettre sur roues (+5 s de pénalité), **C** caméra extérieure.
+  Boîte automatique 4 vitesses (rapport et compte-tours en bas à gauche).
+  Les chocs abîment la voiture : capot, vitres, phares, et le moteur perd de la puissance.
 - Chariot élévateur : **clic gauche / droit** monter / descendre les fourches, **X** basculer.
 - Mini-grue : **X** sortir les pieds. Ensuite **Q D** tourner, **Z S** lever la flèche,
   **clic gauche / droit** remonter / descendre le crochet, **Espace** accrocher / lâcher.

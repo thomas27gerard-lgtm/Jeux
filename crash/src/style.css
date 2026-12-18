@@ -57,6 +57,10 @@ input { font: inherit; padding: 9px 12px; border-radius: 6px; border: 3px solid 
 #speedo { position: absolute; left: 24px; bottom: 24px; text-align: left; text-shadow: 0 2px 4px #000; }
 #kmh { font-size: 54px; font-weight: 900; font-family: monospace; }
 #kmh small { font-size: 18px; }
+#kmh .gear { display: inline-block; margin-left: 14px; padding: 0 10px; font-size: 30px; border: 3px solid #ffd21a; border-radius: 8px; color: #ffd21a; vertical-align: middle; }
+#kmh .rpm { width: 220px; height: 8px; background: rgba(255,255,255,.15); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+#kmh .rpm i { display: block; height: 100%; background: #40e0ff; }
+#kmh .rpm i.hot { background: #ff4040; }
 #pannes { color: #ff6060; font-weight: 800; font-size: 18px; }
 #vignette { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(255,40,20,.6)); }
 #flash { position: absolute; inset: 0; opacity: 0; background: #fff; }

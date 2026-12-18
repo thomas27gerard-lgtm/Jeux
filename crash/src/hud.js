@@ -52,9 +52,13 @@ export class Hud {
   controls(list) {
     this.set('controls', list.map(([k, ic, t]) => `<div class="ctl">${ICONS[ic] ? `<svg viewBox="0 0 24 24">${ICONS[ic]}</svg>` : ''}<span>${t}</span>${k ? k.split('|').map((x) => `<kbd>${x}</kbd>`).join('') : ''}</div>`).join(''));
   }
-  speed(kmh, pannes) {
+  speed(kmh, pannes, gear = null, rpm = 0) {
     this.toggle('speedo', kmh != null);
-    if (kmh != null) this.set('kmh', `${Math.round(kmh)}<small> km/h</small>`);
+    if (kmh != null) {
+      const g = gear == null ? '' : gear < 0 ? 'R' : gear;
+      const bar = rpm ? `<div class="rpm"><i style="width:${Math.min(100, (rpm / 7000) * 100).toFixed(0)}%" class="${rpm > 6300 ? 'hot' : ''}"></i></div>` : '';
+      this.set('kmh', `${Math.round(kmh)}<small> km/h</small>${g !== '' ? `<span class="gear">${g}</span>` : ''}${bar}`);
+    }
     this.set('pannes', pannes || '');
   }
   flash(strength = 1) { const e = $('flash'); e.style.transition = 'none'; e.style.opacity = strength; void e.offsetWidth; e.style.transition = 'opacity .6s'; e.style.opacity = 0; }

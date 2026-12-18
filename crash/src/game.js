@@ -229,7 +229,7 @@ export class Game {
       // quaternion : interpolation sphérique
       const qa = new THREE.Quaternion(x[3], x[4], x[5], x[6]), qb = new THREE.Quaternion(y[3], y[4], y[5], y[6]);
       qa.slerp(qb, k); out[3] = qa.x; out[4] = qa.y; out[5] = qa.z; out[6] = qa.w;
-      if (n > 7) { out[16] = y[16]; out[18] = y[18]; out[23] = y[23]; out[24] = y[24]; }
+      if (n > 7) { out[16] = y[16]; out[18] = y[18]; out[23] = y[23]; out[24] = y[24]; out[26] = y[26]; out[29] = y[29]; }
       return out;
     };
     const snap = { st: b.st, cars: b.cars.map((c, i) => (a.cars[i] ? lerpArr(a.cars[i], c, c.length) : c)), cones: b.cones.map((c, i) => (a.cones[i] ? lerpArr(a.cones[i], c, 7) : c)) };
@@ -516,18 +516,11 @@ export class Game {
     // véhicules
     for (const c of this.cars) {
       c.update(dt, t, this.fx);
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(c.quat);
-      const slip = Math.abs(right.dot(c.vel));
       const grounded = c.susp.some((s) => s < c.V.rest - 0.005);
       const engin = c.kind !== 'car';
-      if (c.kind !== 'remorque') A.engine({ id: c.id, pos: c.pos, speed: c.speed, th: (c.flags & 8) || (c.flags & 16), horn: c.flags & 4, slip: grounded && !engin ? slip + (c.flags & 1 && Math.abs(c.speed) > 6 ? 3 : 0) : 0, dead: c.pannes.includes('moteur') || c.pannes.includes('bloquee'), heavy: engin, reverse: engin && (c.flags & 2) }, dt);
+      if (c.kind !== 'remorque') A.engine({ id: c.id, kind: c.kind, pos: c.pos, speed: c.speed, rpm: c.rpm, gear: c.gear, thr: c.thr, th: (c.flags & 8) || (c.flags & 16), lifting: c.flags & 16, horn: c.flags & 4, skid: grounded ? c.skid : 0, dead: c.pannes.includes('moteur') || c.pannes.includes('bloquee'), dmg: c.dmg ? c.dmg[0] : 0 }, dt);
       if (c.headlight) c.headlight.intensity = (Math.random() < 0.06 ? 4 : 32 + Math.sin(t * 23) * 6) * (c.seats.some(Boolean) || Math.abs(c.speed) > 0.5 ? 1 : 0.35);
-      if (!engin && grounded && (slip > 3 || (Math.abs(c.speed) > 9 && Math.random() < 0.2))) {
-        for (const wi of [2, 3]) {
-          const [x, , z] = c.V.wheels[wi];
-          if (Math.random() < 0.5) this.fx.dust(new THREE.Vector3(x, -0.7, z).applyQuaternion(c.quat).add(c.pos), 1);
-        }
-      }
+      if (engin && grounded && c.skid > 2.5 && Math.random() < 0.5) this.fx.dust(c.pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 1);
     }
     // autres mannequins
     const seatOf = (id) => { for (const c of this.cars) { const i = (c.seats || []).indexOf(id); if (i >= 0) return { c, i }; } return null; };
@@ -655,7 +648,7 @@ export class Game {
         const { hook } = c.hookWorld();
         hud.blind(true, `Crochet : <b>${Math.max(0, hook.y).toFixed(1)} m</b> du sol · Flèche : <b>${Math.round(c.boomA * 57.3)}°</b> · Tourelle : <b>${Math.round(((c.yawT * 57.3) % 360 + 540) % 360 - 180)}°</b><br>${c.mode ? 'Pieds sortis' : 'Sur roues'} · ${c.attached ? '<span class="warn">CHARGE ACCROCHÉE</span>' : 'Crochet vide'}`);
       } else hud.blind(false);
-      hud.speed(c.kind === 'car' ? Math.abs(c?.speed || 0) * 3.6 : null, c?.pannes.length ? c.pannes.map((p) => `⚠ ${PANNES[p]}`).join('<br>') : '');
+      hud.speed(c.kind === 'car' ? Math.abs(c?.speed || 0) * 3.6 : null, c?.pannes.length ? c.pannes.map((p) => `⚠ ${PANNES[p]}`).join('<br>') : '', c.kind === 'car' ? c.gear : null, c.kind === 'car' && !c.pannes.includes('moteur') ? c.rpm : 0);
     } else {
       const n = me.mode === 'foot' ? this.nearestCar() : null;
       const lamp = me.mode === 'foot' && !carrying ? this.nearestLamp() : -1;

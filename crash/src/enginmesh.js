@@ -139,6 +139,7 @@ export class EnginMesh {
     this.pushers = s[18] || 0; this.lift = s[19] || 0;
     if (this.kind === 'grue') { this.yawT = s[20] || 0; this.boomA = s[21] ?? 0.35; this.cable = s[22] ?? 3; this.attached = s[23] || 0; this.mode = s[24] || 0; }
     else this.tilt = s[20] || 0;
+    this.rpm = s[25] || 0; this.gear = s[26] || 1; this.skid = s[27] || 0; this.thr = s[28] || 0;
   }
 
   boomTipLocal() {
