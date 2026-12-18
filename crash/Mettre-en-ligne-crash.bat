@@ -10,8 +10,8 @@ git fetch origin %BRANCHE%
 git checkout %BRANCHE%
 git pull
 cd crash
-call fly deploy --ha=false
-call fly scale count 1 --yes
+call flyctl deploy --ha=false
+call flyctl scale count 1 --yes
 echo.
 echo C'est en ligne : https://chantier-foret.fly.dev
 pause
