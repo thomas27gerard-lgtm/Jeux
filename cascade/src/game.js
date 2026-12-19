@@ -736,7 +736,8 @@ export class Game {
     if (this.wantYaw != null) { input.yaw = this.wantYaw; input.pitch = this.wantPitch ?? -0.05; this.wantYaw = null; this.wantPitch = null; }
     if (this.isHost) this.hostUpdate(dt); else this.clientUpdate();
     const me = this.me, st = this.st, id = this.myId();
-    const prepping = st.s === 'prep' || st.s === 'attente';
+    const gmode = st.gm || 'cascade';
+    const prepping = gmode === 'cascade' ? st.s === 'prep' || st.s === 'attente' : gmode === 'trou' ? true : st.s === 'pose' || st.s === 'attente';
     const isCam = st.cam === id;
     // E : bouton rouge, ou monter / descendre
     if (input.enterPressed) {
