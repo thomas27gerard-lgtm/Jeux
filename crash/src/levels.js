@@ -384,3 +384,52 @@ export function loopLevel(d) {
     cars, boxes: loopObstacles(d.seed || 1), cones: [],
   };
 }
+
+// ---------- Crash-Duel ----------
+// Deux équipes (Orange, Bleu), une voiture chacune, un trou commun. Premier dans le trou : 3 points.
+export const DUEL = { rounds: 5, time: 90, colors: [0xff7a1a, 0x2d7cff], names: ['ORANGE', 'BLEU'], css: ['#ff9a3a', '#4f9bff'] };
+export const DUEL_LAYOUTS = {
+  droit: { t: 'Ligne droite', d: 'Quelques plots. Le plus rapide gagne.' },
+  chicane: { t: 'Chicane', d: 'Des barrières en travers. Ça va frotter.' },
+  glace: { t: 'Patinoire', d: 'Sol en glace. Freinez tôt.' },
+  nuit: { t: 'Panne de courant', d: 'Il fait noir. Les phares éclairent mal.' },
+  laser: { t: 'Zone laser', d: 'Une bande laser devant le trou : la voiture doit la traverser seule, avec son élan.' },
+  muret: { t: 'Muret', d: 'Un muret autour du trou, ouvert seulement côté départ.' },
+  pannes: { t: 'Moteurs HS', d: 'Les deux voitures sont en panne. Poussez !' },
+};
+export const DUEL_ITEMS = {
+  roquette: { t: 'Roquette', ic: '🚀' }, mine: { t: 'Mine', ic: '💣' }, glace: { t: 'Rayon de glace', ic: '🧊' },
+  iem: { t: 'Klaxon IEM', ic: '📯' }, turbo: { t: 'Turbo', ic: '🔥' }, laser: { t: 'Laser orbital', ic: '🛰️' },
+};
+export const DUEL_CRATES = [[6, -8], [6, 8], [-5, -15], [-5, 15], [-2, 0]];
+export function duelOrder(seed) {
+  const R = rng(seed), rest = ['chicane', 'glace', 'nuit', 'laser', 'muret', 'pannes'];
+  for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  return ['droit', ...rest];
+}
+export function duelLevel(d) {
+  const R = rng(d.seed * 31 + d.m), lay = d.layout;
+  const boxes = [];
+  // obstacles tirés au hasard d'un côté, puis copiés en miroir de l'autre (même chance pour les deux équipes)
+  const half = [];
+  const n = lay === 'chicane' ? 4 : lay === 'droit' ? 2 : 3;
+  for (let tries = 0; half.length < n && tries < 100; tries++) {
+    const x = -9 + R() * 22, z = -19 + R() * 15;
+    if (half.some((b) => Math.hypot(b.x - x, b.z - z) < 6)) continue;
+    if (lay === 'chicane') half.push(barrier(x, z, 5 + R() * 3, 0.3 + R() * 0.9));
+    else if (R() < 0.5) half.push(wallC(x, z, 0.9, 0.9, 1.2));
+    else half.push(bollard(x, z));
+  }
+  for (const b of half) { boxes.push(b); boxes.push({ ...b, z: -b.z, rotY: b.rotY ? -b.rotY : 0 }); }
+  if (lay === 'muret') boxes.push(...holeWall(0.8, true));
+  const start = (side) => { const x = 22, z = side * 12, yaw = Math.atan2(HOLE.x - x, HOLE.z - z); return { x, z, yaw }; };
+  const pannes = lay === 'pannes' ? ['moteur'] : undefined;
+  const cars = [0, 1].map((t) => ({ ...start(t ? 1 : -1), color: 0, hex: DUEL.colors[t], team: t, tag: DUEL.names[t], pannes }));
+  const dark = lay === 'nuit';
+  return {
+    duel: true, name: `Manche ${d.m + 1} / ${DUEL.rounds} : ${DUEL_LAYOUTS[lay].t}`, brief: DUEL_LAYOUTS[lay].d,
+    time: DUEL.time, ice: lay === 'glace', dark, lamps: dark ? [[24, -6], [24, 6], [0, 0]] : undefined,
+    zone: lay === 'laser' ? { x0: -14, x1: -9, z0: -26, z1: 26 } : undefined,
+    cars, boxes, cones: [],
+  };
+}

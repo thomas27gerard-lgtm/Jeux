@@ -7,6 +7,7 @@ import * as CANNON from 'cannon-es';
 import { LOOP, CARDS, EVENTS, loopTime, loopLevel, inHole, HOLE } from './levels.js';
 import { Dummy } from './dummy.js';
 import * as A from './audio.js';
+import { makeRocket } from './items3d.js';
 
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const ONCE = ['grue', 'roquette', 'mines', 'muscle', 'blinde', 'turbo', 'suivante'];
@@ -27,6 +28,7 @@ const methods = {
 
   // ---------- hôte ----------
   startLoop() {
+    if (this.duelOff) this.duelOff();
     if (!this.isHost) return;
     this.loop = { m: 0, perm: [], recs: [], dmg: [], double: [], mod: null, score: 0, best: 0, last: null, seed: 1 + Math.floor(Math.random() * 1e9), lastEv: -9 };
     this.loopLoad(false);
@@ -235,7 +237,7 @@ const methods = {
       const hit = this.rayWorld(o, to);
       const end = hit || to;
       const t = o.distanceTo(end) / 45;
-      this.net.broadcast('rocket', { x: o.x, y: o.y, z: o.z, ex: +end.x.toFixed(2), ey: +end.y.toFixed(2), ez: +end.z.toFixed(2), t: +t.toFixed(3) });
+      this.net.broadcast('rocket', { x: o.x, y: o.y, z: o.z, ex: +end.x.toFixed(2), ey: +end.y.toFixed(2), ez: +end.z.toFixed(2), dur: +t.toFixed(3) });
       this.booms.push({ t, x: end.x, y: end.y, z: end.z });
     }
     if (m.a === 'mine' && hl.lv.perm.includes('mines')) {
@@ -286,17 +288,15 @@ const methods = {
   },
 
   spawnRocket(m) {
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 8), new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.6 }));
-    body.rotation.x = Math.PI / 2; g.add(body);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.18, 8), new THREE.MeshStandardMaterial({ color: 0xff3020 }));
-    tip.rotation.x = Math.PI / 2; tip.position.z = 0.39; g.add(tip);
-    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb030 }));
-    flame.position.z = -0.35; g.add(flame);
+    // vraie roquette modélisée : ogive rouge, ailerons, flamme qui scintille, lumière et traînée de fumée
+    const g = makeRocket(1.6);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.7, 10).rotateX(-Math.PI / 2).translate(0, 0, -0.35), new THREE.MeshBasicMaterial({ color: 0xffb030, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    flame.position.z = -0.65; g.add(flame);
+    const light = new THREE.PointLight(0xff9030, 5, 8, 1.6); light.position.z = -0.8; g.add(light);
     const a = new THREE.Vector3(m.x, m.y, m.z), b = new THREE.Vector3(m.ex, m.ey, m.ez);
     g.position.copy(a); g.lookAt(b);
     this.scene.add(g);
-    this.rockets.push({ g, a, b, t: 0, T: Math.max(0.05, m.t) });
+    this.rockets.push({ g, a, b, t: 0, T: Math.max(0.05, m.dur || 0.5), flame });
     A.whoosh();
   },
 
@@ -346,13 +346,13 @@ const methods = {
       if (!d) { d = this.makeGhost(slot, name); this.ghostPool.set(key, d); }
       used.add(key); d.group.visible = true; return d;
     };
-    if (st.loop) {
+    if (st.loop || st.duel) {
       // fantômes assis dans les voitures rejouées
       for (const c of this.cars) {
         if (!c.ghost) continue;
         c.ghost.forEach((g, i) => {
           if (!g) return;
-          const d = get(`s${c.id}_${i}`, g - 1, `Manche ${c.id + 1}`);
+          const d = get(`s${c.id}_${i}`, g - 1, st.duel ? 'Robot' : `Manche ${c.id + 1}`);
           d.group.position.copy(c.seatBase(i)); d.group.quaternion.copy(c.quat); d.pose('sit', dt, 0, i === 0);
         });
       }
@@ -366,7 +366,7 @@ const methods = {
     }
     for (const [k, d] of this.ghostPool) if (!used.has(k)) d.group.visible = false;
     // mines
-    const mines = st.loop?.mines || [];
+    const mines = st.loop?.mines || st.duel?.mines || [];
     while (this.mineMeshes.length < mines.length) {
       const g = new THREE.Group();
       const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.12, 16), new THREE.MeshStandardMaterial({ color: 0x3a4a2a, roughness: 0.7 }));
@@ -383,7 +383,10 @@ const methods = {
     for (const r of this.rockets) {
       r.t += dt; const k = Math.min(1, r.t / r.T);
       r.g.position.lerpVectors(r.a, r.b, k);
-      if (Math.random() < 0.7) this.fx.smoke(r.g.position.clone(), 0xbbbbbb);
+      if (r.flame) { r.flame.scale.set(1, 1, 0.7 + Math.random() * 0.7); }
+      const tail = new THREE.Vector3(0, 0, -1).applyQuaternion(r.g.quaternion).multiplyScalar(1).add(r.g.position);
+      this.fx.smoke(tail, 0xcfcfcf);
+      this.fx.spawn(tail, { color: 0xffa030, size: 0.3, grow: 0.8, life: 0.18, opacity: 0.9, additive: true });
       if (k >= 1) { this.scene.remove(r.g); r.done = true; }
     }
     this.rockets = this.rockets.filter((r) => !r.done);

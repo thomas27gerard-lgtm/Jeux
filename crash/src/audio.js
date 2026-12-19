@@ -194,6 +194,7 @@ export const fail = () => { tone(140, 0.9, { type: 'sawtooth', gain: 0.2 }); ton
 export const beep = (hi = false) => tone(hi ? 1320 : 880, hi ? 0.5 : 0.15, { type: 'square', gain: 0.1 });
 export const evaBip = () => { tone(1500, 0.06, { gain: 0.08 }); tone(1900, 0.08, { gain: 0.08, at: 0.07 }); };
 export const alarm = () => { for (let i = 0; i < 3; i++) { tone(700, 0.18, { type: 'square', gain: 0.07, at: i * 0.4 }); tone(500, 0.18, { type: 'square', gain: 0.07, at: i * 0.4 + 0.2 }); } };
+export const iem = () => { for (let i = 0; i < 4; i++) tone(220 + i * 40, 0.12, { type: 'square', gain: 0.12, at: i * 0.07, to: 110 }); noise(0.4, { type: 'bandpass', freq: 3000, gain: 0.15 }); };
 export const whoosh = () => noise(0.6, { type: 'bandpass', freq: 400, sweep: 2500, gain: 0.15 });
 
 // laser du plafond (zone interdite)

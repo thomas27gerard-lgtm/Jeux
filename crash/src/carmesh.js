@@ -269,7 +269,7 @@ export class CarMesh {
     this.seats = [0, 0, 0, 0];
     this.dmg = [0, 0, 0, 0, 0]; this.dmgKey = '';
     this.smokeT = 0; this.shownSteer = 0; this.stage = 0;
-    if (spec.manche != null) this.makeLabel(spec.manche + 1, spec.hex ?? 0xffffff);
+    if (spec.manche != null || spec.tag) this.makeLabel(spec.tag || `Manche ${spec.manche + 1}`, spec.hex ?? 0xffffff);
   }
 
   // s : tableau de l'instantané (voir Physics.snapshot)
@@ -341,7 +341,7 @@ export class CarMesh {
     x.clearRect(0, 0, W, 128);
     x.fillStyle = 'rgba(0,0,0,.6)'; x.beginPath(); x.roundRect(6, 4, W - 12, 120, 16); x.fill();
     x.fillStyle = '#' + this.labelHex.toString(16).padStart(6, '0'); x.fillRect(18, 16, 16, 40);
-    x.font = '800 36px Arial'; x.textAlign = 'left'; x.fillStyle = '#fff'; x.fillText(`Manche ${this.labelN}`, 46, 50);
+    x.font = '800 36px Arial'; x.textAlign = 'left'; x.fillStyle = '#fff'; x.fillText(String(this.labelN), 46, 50);
     const col = this.stage >= 2 ? '#ff4040' : this.stage >= 1 ? '#ff9a3a' : h > 0.6 ? '#4dff7a' : '#ffd21a';
     x.fillStyle = '#0008'; x.fillRect(18, 66, 200, 16); x.fillStyle = col; x.fillRect(18, 66, 2 * pct, 16);
     x.font = '800 26px Arial'; x.fillText(`${pct} %`, 230, 84);

@@ -35,6 +35,11 @@ export const LINES = {
   reset: ['Réinitialisation de l\'essai. J\'ai tout noté.', 'On efface tout. Sauf vos erreurs, qui restent dans mon dossier.'],
   retourne: ['Véhicule remis sur ses roues. Cinq secondes de pénalité.'],
   pousse: ['Seul, on ne pousse rien. Appelez un collègue.'],
+  duel: ['Crash-Duel. Équipe orange contre équipe bleue. Premier dans le trou : trois points. Les caisses contiennent des objets. Pas toujours légaux.'],
+  duelmanche: ['Manche suivante. Voitures neuves. Rancunes intactes.', 'Nouvelle manche. Le terrain a changé. Pas vous.', 'Manche suivante. L\'équipe qui perd reçoit de meilleurs objets. Par pitié.'],
+  duelpremier: ['Premier dans le trou. Trois points.', 'Une équipe marque. L\'autre regarde.', 'Trou ! L\'adversaire peut encore prendre la deuxième place. Quelle gloire.'],
+  duelfin: ['Fin du duel. Les perdants nettoieront le trou.', 'Duel terminé. Je transmets les résultats à vos familles.'],
+  objet: ['{n}.', 'Objet utilisé : {n}.', '{n}. Le labo décline toute responsabilité.'],
   boucle: ['Mode boucle. Chaque manche sera rejouée. Vos erreurs aussi. Objectif : quinze voitures dans le trou.'],
   manche: ['Nouvelle manche. Les voitures précédentes refont exactement ce que vous avez fait. Désolée.', 'Manche suivante. Vos anciennes voitures reviennent. Elles n\'ont rien appris.', 'Nouvelle voiture. Les autres rejouent leur trajet. Évitez-les. Ou pas.'],
   pause: ['Il reste du temps. Cette pause sera déduite de votre salaire.', 'Voiture dans le trou. Vous devez attendre la minute entière. Cette pause sera déduite de votre salaire.'],
@@ -50,7 +55,7 @@ export const LINES = {
 };
 
 // répliques importantes : elles passent toujours (elles coupent les autres)
-const IMPORTANT = new Set(['boucle', 'manche', 'bilan', 'bouclewin', 'bouclefin', 'pause', 'epave', 'ev', 'bienvenue', ...Array.from({ length: 20 }, (_, i) => 'l' + i), 'reussi', 'temps', 'fin', 'reset']);
+const IMPORTANT = new Set(['duel', 'duelfin', 'boucle', 'manche', 'bilan', 'bouclewin', 'bouclefin', 'pause', 'epave', 'ev', 'bienvenue', ...Array.from({ length: 20 }, (_, i) => 'l' + i), 'reussi', 'temps', 'fin', 'reset']);
 
 let voice = null;
 function pickVoice() {

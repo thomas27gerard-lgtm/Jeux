@@ -9,8 +9,9 @@ import { Fx } from './fx.js';
 import { Physics, VEH } from './physics.js';
 import { Player } from './player.js';
 import { Voice, randLine } from './voice.js';
-import { LEVELS, PANNES, inHole, inZone, spawnPoint, RESET_BUTTON, scores, loopLevel } from './levels.js';
+import { LEVELS, PANNES, inHole, inZone, spawnPoint, RESET_BUTTON, scores, loopLevel, duelLevel } from './levels.js';
 import { installLoop } from './loop.js';
+import { installDuel } from './duel.js';
 import * as A from './audio.js';
 
 const SNAP_DT = 1 / 30;
@@ -49,6 +50,7 @@ export class Game {
     this.lastDrive = '';
     this.isHost = net.isHost;
     this.loopInit();
+    this.duelInit();
     if (this.isHost) this.becomeHost(null);
     this.respawn();
     this.bindNet();
@@ -75,6 +77,11 @@ export class Game {
       if (k !== this._lk) { this._lk = k; this._lc = loopLevel(st.loop.lv); }
       return this._lc;
     }
+    if (st.duel) {
+      const k = 'd' + JSON.stringify(st.duel.lv);
+      if (k !== this._lk) { this._lk = k; this._lc = duelLevel(st.duel.lv); }
+      return this._lc;
+    }
     return LEVELS[st.lv] || LEVELS[0];
   }
   sayAll(k, name = '') { this.net.broadcast('say', { k, i: randLine(k), n: name }); }
@@ -88,6 +95,7 @@ export class Game {
       this.hs = { ...snap.st, ih: [...snap.st.ih], lamps: (snap.st.lamps || []).map((l) => [...l]) };
       this.phys.loadLevel(this.lvl(this.hs));
       if (this.hs.loop) this.loopAdopt();
+      if (this.hs.duel) this.duelAdopt();
       this.phys.restore(snap);
       this.phys.cars.forEach((c, i) => { c.seats = [...(snap.st.seats[i] || c.seats)]; });
     } else this.phys.loadLevel(LEVELS[0]);
@@ -115,6 +123,7 @@ export class Game {
         if (car?.kind === 'grue' && car.seats[0] === from && (car.mode || Math.abs(P.forwardSpeed(car)) < 2.5)) car.mode = car.mode ? 0 : 1;
         break;
       case 'enter': {
+        if (!this.duelAllow(m, from, car)) break;
         if (!car || P.cars.some((c) => c.seats.includes(from))) break;
         const s = car.seats.findIndex((x, i) => !x && !(car.ghost && car.ghost[i]));
         if (s >= 0) car.seats[s] = from;
@@ -124,12 +133,13 @@ export class Game {
         for (const c of P.cars) {
           const i = c.seats.indexOf(from); if (i < 0) continue;
           c.seats[i] = 0;
+          if (hs.duel && hs.s === 'play' && c.spec.team != null) hs.duel.exited[c.spec.team] = true;
           if (c.spec.ecole && i === 0) Object.assign(c.input, { th: 0, br0: 0, horn: 0, br: c.input.br1 ? 1 : 0 });
           else if (c.spec.ecole && i === 1) Object.assign(c.input, { st: 0, br1: 0, br: c.input.br0 ? 1 : 0 });
           else if (i === 0) c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0 };
         }
         break;
-      case 'push': if (car && hs.s !== 'brief') P.push({ car: m.car, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz }); break;
+      case 'push': if (car && hs.s !== 'brief' && this.duelAllow(m, from, car)) P.push({ car: m.car, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz }); break;
       case 'cone': P.push({ cone: m.i, from, px: P.cones[m.i]?.body.position.x || 0, pz: P.cones[m.i]?.body.position.z || 0, dx: m.dx, dz: m.dz }); break;
       case 'flip':
         if (car && car.seats.includes(from) && hs.s === 'play') { P.flip(car); hs.tl -= 5; this.sayAll('retourne'); }
@@ -140,11 +150,12 @@ export class Game {
       case 'reset':
         this.net.broadcast('press');
         if (hs.s === 'attente') break;
-        if (!(this.cool.reset > 0)) { this.cool.reset = 2; if (hs.loop) this.loopLoad(true); else this.hostLoad(hs.lv, true); }
+        if (!(this.cool.reset > 0)) { this.cool.reset = 2; if (hs.loop) this.loopLoad(true); else if (hs.duel) this.duelLoad(true); else this.hostLoad(hs.lv, true); }
         break;
       case 'vote': case 'rocket': case 'mine': case 'skip':
         this.loopAct(m, from);
         break;
+      case 'item': this.duelItem(m, from); break;
       case 'lamp': {
         const l = hs.lamps[m.i]; if (!l) break;
         if (l[3] === from) { l[0] = m.x; l[1] = m.y; l[2] = m.z; l[3] = 0; } // poser
@@ -163,6 +174,7 @@ export class Game {
   hostLoad(lv, isReset = false) {
     const P = this.phys;
     this.loopOff();
+    this.duelOff();
     const L = LEVELS[lv];
     P.loadLevel(L);
     const hs = this.hs;
@@ -180,7 +192,7 @@ export class Game {
     // ralenti au moment où une voiture tombe
     this.slowT -= dt;
     this.timeScale += ((this.slowT > 0 ? 0.35 : 1) - this.timeScale) * Math.min(1, dt * 8);
-    P.frozen = st.s === 'brief' || (!!st.loop && st.s !== 'play');
+    P.frozen = st.s === 'brief' || ((!!st.loop || !!st.duel) && st.s !== 'play');
     P.step(dt * this.timeScale);
     st.stT -= dt;
     if (st.s === 'brief' && st.stT <= 0) st.s = 'play';
@@ -194,6 +206,7 @@ export class Game {
       if (!(this.cool.zone > 0)) { this.cool.zone = 20; this.sayAll('zone'); }
     }
     if (st.loop) this.loopUpdate(dt);
+    else if (st.duel) this.duelUpdate(dt);
     else if (st.s === 'play') {
       if (!this.testMode) st.tl -= dt;
       P.cars.forEach((c, i) => {
@@ -210,12 +223,13 @@ export class Game {
       if (P.cars.some((c) => c.pushers === 1)) this.alonePush += dt; else this.alonePush = 0;
       if (this.alonePush > 2.5 && !(this.cool.pousse > 0)) { this.cool.pousse = 45; this.sayAll('pousse'); }
     }
-    if (!st.loop && st.s === 'ok' && st.stT <= 0) {
+    const special = st.loop || st.duel;
+    if (!special && st.s === 'ok' && st.stT <= 0) {
       if (st.lv + 1 < LEVELS.length) this.hostLoad(st.lv + 1);
       else { st.s = 'fin'; st.stT = 10; this.sayAll('fin'); }
     }
-    if (!st.loop && st.s === 'fin' && st.stT <= 0) this.hostLoad(0);
-    if (!st.loop && st.s === 'fail' && st.stT <= 0) this.hostLoad(st.lv, true);
+    if (!special && st.s === 'fin' && st.stT <= 0) this.hostLoad(0);
+    if (!special && st.s === 'fail' && st.stT <= 0) this.hostLoad(st.lv, true);
     // instantané
     const snap = P.snapshot();
     st.seats = P.cars.map((c) => [...c.seats]);
@@ -297,6 +311,7 @@ export class Game {
 
   onState(s, st) {
     if (st.loop) { this.loopOnState(s, st); return; }
+    if (st.duel) { this.duelOnState(s, st); return; }
     const L = LEVELS[st.lv];
     if (s === 'brief') { this.hud.big(L.name, '#ffd21a', 3, L.brief); A.alarm(); }
     if (s === 'play') { this.hud.big('GO !', '#4dff7a', 1); A.beep(true); }
@@ -485,6 +500,7 @@ export class Game {
       });
     }
     this.loopInput(dt, input);
+    this.duelInput(dt, input);
     // à pied dans la zone interdite : laser !
     const Lz = this.lvl(st).zone;
     if (Lz && st.s !== 'attente' && me.mode !== 'seat' && me.pos.y < 3 && inZone(Lz, me.pos.x, me.pos.z, -0.1)) this.burn(me.pos.clone());
@@ -574,6 +590,7 @@ export class Game {
       md.pose('sit', dt, 0, this.me.seat.idx === 0);
     } else md.group.visible = false;
     this.loopVisuals(dt);
+    this.duelVisuals(dt);
     this.updateCamera(dt);
     this.updateLamps(t);
     this.fx.update(dt);
@@ -640,6 +657,7 @@ export class Game {
     const done = (st.ih || []).filter((v, i) => v && L.cars[i] && scores(L.cars[i])).length;
     const playing = st.s !== 'attente';
     if (st.loop) this.loopTop(L);
+    else if (st.duel) this.duelTop(L);
     else {
     hud.top(playing ? `${L.name}` : 'Centre d\'essais', playing ? fmt(st.s === 'brief' ? L.time : st.tl) : '--:--', playing ? `Voitures dans le trou : ${done} / ${total}` : '', st.s === 'play' && st.tl < 15);
     this.arena.drawScreen({
@@ -654,7 +672,7 @@ export class Game {
       const n = Math.ceil(st.stT);
       if (n <= 3 && n !== this.lastCount && n > 0) { this.lastCount = n; A.beep(); hud.big(String(n), '#ffd21a', 0.9); }
     } else this.lastCount = null;
-    hud.wait(st.s === 'attente', this.isHost ? 'Appuie sur <b>Entrée</b> pour commencer les essais, ou <b>F5</b> pour choisir un essai ou le <b>mode Boucle</b>.' : 'L\'hôte va lancer les essais…', this.isHost, this.solo ? '' : this.net.code);
+    hud.wait(st.s === 'attente', this.isHost ? 'Appuie sur <b>Entrée</b> pour commencer les essais, ou <b>F5</b> pour choisir un essai, le <b>mode Boucle</b> ou <b>Crash-Duel</b>.' : 'L\'hôte va lancer les essais…', this.isHost, this.solo ? '' : this.net.code);
     // aides contextuelles : commandes avec icônes en bas à droite
     const me = this.me;
     const carrying = (st.lamps || []).some((l) => l[3] === this.myId());
@@ -671,6 +689,7 @@ export class Game {
       else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches'], ['Clic D', 'down', 'Descendre'], ['X', 'tilt', 'Basculer'], ['H', 'horn', 'Klaxon'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher la voiture' : 'Accrocher'], ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['H', 'horn', 'Klaxon'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      ctl.push(...this.duelControls());
       hud.controls(ctl);
       // grutier aveugle : écran noir, seulement quelques instruments
       const blind = L.blind && c.kind === 'grue' && drv && !this.solo;
@@ -694,7 +713,7 @@ export class Game {
       hud.prompt(p);
       const ctl = [['ZQSD', 'walk', 'Marcher'], ['Maj', 'run', 'Courir'], ['Espace', 'jump', 'Sauter'], ['E', 'door', 'Monter'], ['', 'push', 'Marcher contre = pousser']];
       if ((L.lamps || []).length) ctl.push(['F', 'lamp', carrying ? 'Poser la lampe' : 'Prendre une lampe']);
-      ctl.push(...this.loopControls());
+      ctl.push(...this.loopControls(), ...this.duelControls());
       hud.controls(ctl);
       hud.blind(false);
       hud.speed(null);
@@ -710,3 +729,4 @@ export class Game {
 }
 
 installLoop(Game);
+installDuel(Game);

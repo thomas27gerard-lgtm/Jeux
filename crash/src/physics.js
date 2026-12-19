@@ -72,7 +72,7 @@ export class Physics {
     this.pushes = []; // forces de poussée des mannequins
     this.acc = 0;
     // mode Boucle : usure des voitures, bonus des cartes, enregistrement / rejeu des manches
-    this.wear = false; this.mods = { dmg: 1, power: 1, push: 1 };
+    this.wear = false; this.wearMax = 2; this.mods = { dmg: 1, power: 1, push: 1 };
     this.mt = 0; this.recCar = null; this.rec = null;
     this.slotOf = () => 0;
     this.ghostDead = () => false;
@@ -208,7 +208,7 @@ export class Physics {
     car.veh.power = (1 - 0.45 * d[0]) * this.mods.power;
     if (!this.wear) return;
     const total = d.reduce((a, b) => a + b, 0);
-    const stage = total >= 3.0 ? 2 : d[0] >= 0.75 || total >= 1.6 ? 1 : 0;
+    const stage = Math.min(this.wearMax, total >= 3.0 ? 2 : d[0] >= 0.75 || total >= 1.6 ? 1 : 0);
     if (stage <= car.stage) return;
     car.stage = stage;
     const base = car.spec.pannes || [];
@@ -332,6 +332,14 @@ export class Physics {
       car.tilt += Math.sign(tt - car.tilt) * Math.min(Math.abs(tt - car.tilt), dt * 1.2);
     }
     const veh = car.veh;
+    // effets des objets (Crash-Duel) : rayon de glace, klaxon IEM, turbo
+    const E = (car.fx ||= { ice: 0, emp: 0, turbo: 0 });
+    for (const k in E) E[k] = Math.max(0, E[k] - dt);
+    veh.surface = (this.ice ? 0.3 : 1) * (E.ice > 0 ? 0.3 : 1);
+    if (E.turbo > 0) {
+      const f = car.body.quaternion.vmult(new CANNON.Vec3(0, 0, 5200 * (th >= 0 ? 1 : 0.3)));
+      car.body.applyForce(f, car.body.position);
+    }
     const driver = car.kind !== 'remorque' && !!(car.seats[0] || (car.ghost && car.ghost[0]));
     const pushed = car.pushers >= 2;
     // frein à main (Espace) ; en auto-école, Espace est la pédale de frein (double commande)
@@ -341,7 +349,7 @@ export class Physics {
     const idleBrake = th === 0 && !footBrake && !hand && !pushed ? (car.kind === 'remorque' ? 0 : car.kind === 'car' ? 70 : 600) : 0;
     veh.simulate({
       th, brake: footBrake, hand, steer: st, idleBrake,
-      neutral: !driver, noReverse: has('arriere'), noDrive: has('moteur') || has('bloquee'),
+      neutral: !driver, noReverse: has('arriere'), noDrive: has('moteur') || has('bloquee') || E.emp > 0,
       noBrakes: has('freins'), locked: has('bloquee'),
     }, dt);
     const v = veh.speedForward;

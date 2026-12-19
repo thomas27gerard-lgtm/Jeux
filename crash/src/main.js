@@ -32,6 +32,7 @@ $('solo').onclick = () => { A.initAudio(); start(true); };
 // Mode test : solo, choix de l'essai, pas de chrono
 $('testmode').onclick = () => { $('lobby-home').classList.add('hidden'); $('lobby-test').classList.remove('hidden'); };
 $('loopmode').onclick = async () => { A.initAudio(); await start(true); game.startLoop(); };
+$('duelmode').onclick = async () => { A.initAudio(); await start(true); game.startDuel(); };
 $('test-back').onclick = () => { $('lobby-test').classList.add('hidden'); $('lobby-home').classList.remove('hidden'); };
 const lvButtons = () => LEVELS.map((L, i) => `<button data-lv="${i}"><b>${i + 1}</b>${L.name.replace(/^Essai n°\d+ : /, '')}</button>`).join('');
 $('levels').innerHTML = lvButtons();
@@ -91,6 +92,7 @@ function toggleLvMenu(open = !lvMenuOpen()) {
   } else lock();
 }
 $('lvmenu-loop').onclick = () => { game.startLoop(); toggleLvMenu(false); };
+$('lvmenu-duel').onclick = () => { game.startDuel(); toggleLvMenu(false); };
 $('lvmenu-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; game.hostLoad(+b.dataset.lv); toggleLvMenu(false); };
 addEventListener('keydown', (e) => {
   if (e.code === 'F5' && game) { e.preventDefault(); toggleLvMenu(); return; }
@@ -204,7 +206,7 @@ window.__test = {
   shot() { return canvas.toDataURL('image/jpeg', 0.85); },
   input, keys, start,
   press(code) { keys.add(code); }, release(code) { keys.delete(code); },
-  flag(name) { if (name === 'enter') enterFlag = true; if (name === 'start') startFlag = true; if (name === 'chase') chaseFlag = true; if (name === 'horn') hornFlag = true; if (name === 'lamp') lampFlag = true; if (name === 'x') xFlag = true; if (name === 'jump') jumpFlag = true; },
+  flag(name) { if (name === 'enter') enterFlag = true; if (name === 'start') startFlag = true; if (name === 'chase') chaseFlag = true; if (name === 'horn') hornFlag = true; if (name === 'lamp') lampFlag = true; if (name === 'x') xFlag = true; if (name === 'jump') jumpFlag = true; if (name === 'mine') mineFlag = true; },
   mouse(l, r) { mouseL = !!l; mouseR = !!r; },
 };
 

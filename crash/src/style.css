@@ -99,3 +99,5 @@ input { font: inherit; padding: 9px 12px; border-radius: 6px; border: 3px solid 
 #cards .card b { display: block; font-size: 20px; margin: 8px 0; color: #ffd21a; }
 #cards .card p { font-size: 14px; line-height: 1.35; color: #d8dde6; }
 #cards .card .votes { margin-top: 10px; font-weight: 800; color: #40e0ff; }
+#duelmode { background: linear-gradient(90deg, #ff7a1a 50%, #2d7cff 50%); color: #fff; text-shadow: 0 1px 2px #000; }
+#lvmenu-duel { display: block; width: 100%; margin: 0 0 10px; background: linear-gradient(90deg, #ff7a1a 50%, #2d7cff 50%); color: #fff; font-weight: 800; text-shadow: 0 1px 2px #000; }

@@ -80,3 +80,12 @@ Le chariot et la mini-grue viennent des packs achetés (dossier `C:\JEUX\JEUX to
 - `src/arena.js` : décor (caméras sur trépied qui suivent les voitures, projecteurs, écran géant, É.V.A.).
 - `src/voice.js` : les répliques d'É.V.A. `src/audio.js` : tous les sons (fabriqués à la volée).
 - `src/game.js` : déroulement des essais, chrono, réseau. `server/server.js` : serveur de parties (codes).
+
+## Crash-Duel (Orange contre Bleu)
+
+Bouton « Crash-Duel » sur l'écran titre (solo contre un robot) ou F5 → Crash-Duel (en ligne : les joueurs 1 et 3 sont Orange, 2 et 4 sont Bleu).
+
+- Chaque équipe a SA voiture, un seul trou au milieu, 5 manches sur des terrains différents (ligne droite, chicane, glace, nuit, laser, muret, moteur en panne).
+- Premier dans le trou : 3 points (+1 « trou parfait » si personne n'est sorti de la voiture). Deuxième : 1 point.
+- On ne peut pas monter dans la voiture adverse ni la pousser, mais on peut la percuter. Voitures neuves à chaque manche.
+- Caisses « ? » : un objet par joueur, touche **G** pour l'utiliser. Roquette (lance-roquettes, on voit la roquette voler), mine (lancée), rayon de glace, klaxon IEM (moteur coupé 3 s), nitro, laser orbital (un satellite arrive au-dessus de la cible). L'équipe qui a 3 points de retard reçoit de meilleurs objets.
