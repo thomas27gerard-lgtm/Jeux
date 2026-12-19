@@ -7,12 +7,13 @@ import { DUMMY_CSS } from './dummy.js';
 import * as A from './audio.js';
 import { loadModels } from './assets.js';
 import { LEVELS } from './levels.js';
+import { IS_MOBILE, setupTouch, goFullscreen } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const TEST = /[?&]test/.test(location.search);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: TEST });
-let pixelRatio = Math.min(devicePixelRatio, 1.25);
+let pixelRatio = Math.min(devicePixelRatio, IS_MOBILE ? 1 : 1.25);
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 
@@ -69,8 +70,11 @@ async function start(solo, startLv = 0) {
   hud.show();
   game = new Game({ renderer, hud, net, solo, myName: myName(), startLv });
   window.__game = game;
+  touch?.show(true);
   lock();
 }
+// sur téléphone, chaque bouton de l'écran titre passe en plein écran (à l'horizontale)
+if (IS_MOBILE) for (const id of ['solo', 'levels', 'enter', 'create', 'join']) $(id).addEventListener('click', goFullscreen);
 
 // --- Commandes ---
 const keys = new Set();
@@ -88,6 +92,7 @@ function toggleLvMenu(open = !lvMenuOpen()) {
     document.exitPointerLock?.(); keys.clear();
   } else lock();
 }
+$('lvmenu-close').onclick = () => toggleLvMenu(false);
 $('lvmenu-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; game.hostLoad(+b.dataset.lv); toggleLvMenu(false); };
 addEventListener('keydown', (e) => {
   if (e.code === 'F5' && game) { e.preventDefault(); toggleLvMenu(); return; }
@@ -125,9 +130,21 @@ addEventListener('mousemove', (e) => {
   input.yaw -= e.movementX * sens;
   input.pitch = Math.max(-1.35, Math.min(1.35, input.pitch - e.movementY * sens));
 });
-function lock() { if (!TEST) canvas.requestPointerLock?.(); }
+function lock() { if (!TEST && !IS_MOBILE) canvas.requestPointerLock?.(); }
+// --- Téléphone : joystick, regard au doigt, boutons ---
+const touch = IS_MOBILE ? setupTouch({
+  input,
+  setMouse: (b, down) => { if (b === 'mouseL') { mouseL = down; if (down) hornFlag = true; } else mouseR = down; },
+  onLook: (dx, dy) => {
+    const s = 0.0055 * (game?.camZoom ? 0.4 : 1);
+    input.yaw -= dx * s;
+    input.pitch = Math.max(-1.35, Math.min(1.35, input.pitch - dy * s));
+  },
+}) : null;
+touch?.show(false);
+hud.onControls = (list) => touch?.setButtons(list);
 document.addEventListener('pointerlockchange', () => {
-  $('click-to-play').classList.toggle('hidden', document.pointerLockElement === canvas || !game);
+  $('click-to-play').classList.toggle('hidden', IS_MOBILE || document.pointerLockElement === canvas || !game);
 });
 
 function readInput() {
@@ -151,6 +168,7 @@ function readInput() {
   input.nextPressed = nextFlag; nextFlag = false;
   input.minePressed = mineFlag; mineFlag = false;
   input.prevPressed = prevFlag; prevFlag = false;
+  touch?.apply();
 }
 
 // --- Boucle ---

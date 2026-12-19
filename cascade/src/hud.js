@@ -51,6 +51,7 @@ export class Hud {
   // commandes en bas à droite : [touche, icône, texte]
   controls(list) {
     this.set('controls', list.map(([k, ic, t]) => `<div class="ctl">${ICONS[ic] ? `<svg viewBox="0 0 24 24">${ICONS[ic]}</svg>` : ''}<span>${t}</span>${k ? k.split('|').map((x) => `<kbd>${x}</kbd>`).join('') : ''}</div>`).join(''));
+    this.onControls?.(list.map(([k, ic, t]) => [k, ic, t, ICONS[ic]]));
   }
   speed(kmh, pannes, gear = null, rpm = 0) {
     this.toggle('speedo', kmh != null);

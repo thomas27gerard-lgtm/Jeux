@@ -3,6 +3,7 @@
 // Déroulement d'un niveau : 'prep' (on installe le décor) -> 'count' (Moteur… Action !) -> 'take' (la prise)
 // -> 'result' (la photo et les points) -> niveau suivant (réussi) ou on recommence (raté).
 import * as THREE from 'three';
+import { IS_MOBILE } from './touch.js';
 import { Arena } from './arena.js';
 import { CarMesh } from './carmesh.js';
 import { EnginMesh } from './enginmesh.js';
@@ -863,7 +864,7 @@ export class Game {
       cars: st.s === 'take' || st.s === 'result' ? 'POINTS DE LA PRISE' : phase,
       note: g.t, color: st.s === 'take' ? '#ff4040' : '#ffd21a',
     });
-    hud.wait(st.s === 'attente', this.isHost ? 'Appuie sur <b>Entrée</b> pour commencer le tournage (ou <b>F5</b> pour choisir le niveau).' : 'L\'hôte va lancer le tournage…', this.isHost, this.solo ? '' : this.net.code);
+    hud.wait(st.s === 'attente', this.isHost ? (IS_MOBILE ? 'Appuie sur <b>Commencer le tournage</b>.' : 'Appuie sur <b>Entrée</b> pour commencer le tournage (ou <b>F5</b> pour choisir le niveau).') : 'L\'hôte va lancer le tournage…', this.isHost, this.solo ? '' : this.net.code);
     // viseur du caméraman
     hud.viewfinder(isCam && me.mode !== 'seat' && (st.s === 'take' || st.s === 'count'), this.camZoom, !!st.photo || this.photoDone);
     const held = this.heldProp();
@@ -878,6 +879,7 @@ export class Game {
       else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches (soulève un tremplin)'], ['Clic D', 'down', 'Descendre (le pose)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher' : 'Accrocher'], ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      if (IS_MOBILE && this.isHost && st.s === 'prep' && drv) ctl.push(['Entrée', 'camera', 'ACTION !']);
       hud.controls(ctl);
       hud.speed(c.kind === 'car' ? Math.abs(c?.speed || 0) * 3.6 : null, c?.pannes.length ? c.pannes.map((p) => `⚠ ${PANNES[p] || p}`).join('<br>') : '', c.kind === 'car' ? c.gear : null, c.kind === 'car' ? c.rpm : 0);
     } else {
@@ -897,6 +899,8 @@ export class Game {
       if ((L.lamps || []).length) ctl.push(['F', 'lamp', carryingLamp ? 'Poser la lampe' : 'Prendre une lampe']);
       if (isCam && (st.s === 'take' || st.s === 'count')) ctl.push(['Clic D', 'camera', 'Zoom'], ['Clic G', 'camera', 'PHOTO (une seule !)']);
       if (this.isHost && st.s === 'prep') ctl.push(['Entrée', 'camera', 'ACTION ! (lancer la prise)']);
+      if (!isCam && st.s === 'take' && !st.cam && !st.photo && !this.photoDone) ctl.push(['Clic G', 'camera', 'PHOTO (caméra sur pied)']);
+      if (IS_MOBILE && this.isHost) ctl.push(['F5', 'flip', 'Niveaux']);
       hud.controls(ctl);
       hud.speed(null);
     }

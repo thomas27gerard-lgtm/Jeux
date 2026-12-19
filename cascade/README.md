@@ -75,3 +75,12 @@ Sans eux, le jeu dessine des engins simples à la place.
 
 Double-clic sur `Mettre-en-ligne-cascade.bat` : le jeu remplace Crash-Trou sur https://chantier-foret.fly.dev.
 Sur le site, « Créer une partie » donne un code de 4 lettres ; les amis tapent ce code puis « Rejoindre ».
+
+## Sur téléphone
+
+Le jeu reconnaît tout seul un téléphone ou une tablette (écran tactile) et affiche :
+- un joystick à gauche (marcher, conduire),
+- la moitié droite de l'écran pour regarder autour (glisser le doigt),
+- des boutons ronds qui changent selon la situation (à pied, en voiture, chariot, grue, caméraman ; gros bouton rouge pour la photo).
+
+Le jeu se joue à l'horizontale et passe en plein écran. Pour forcer un mode : ajouter `?mobile` ou `?pc` à l'adresse.

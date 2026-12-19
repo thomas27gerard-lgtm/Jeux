@@ -149,3 +149,55 @@ input { font: inherit; padding: 9px 12px; border-radius: 6px; border: 3px solid 
 #result .unlock { margin-top: 10px; padding: 8px 12px; background: rgba(255,198,26,.15); border-left: 4px solid #ffc61a; border-radius: 4px; }
 #result .next { margin-top: 12px; opacity: .7; font-size: 14px; }
 #kmh { font-size: 64px; }
+
+/* ---------- Version téléphone ---------- */
+#touch { position: fixed; inset: 0; z-index: 5; touch-action: none; user-select: none; -webkit-user-select: none; }
+#touch.hidden { display: none; }
+#t-stick { position: absolute; left: 0; top: 0; bottom: 0; width: 42%; }
+#t-look { position: absolute; right: 0; top: 0; bottom: 0; width: 58%; }
+#t-stick .ring { position: absolute; left: 90px; top: calc(100% - 110px); width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; border: 3px solid rgba(255,210,26,.5); background: rgba(12,16,24,.25); opacity: .55; }
+#t-stick .ring.on { opacity: 1; }
+#t-stick .ring i { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(255,210,26,.85); box-shadow: 0 2px 8px #000; }
+#t-btns { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: 10px; display: flex; flex-wrap: wrap-reverse; flex-direction: row-reverse; gap: 8px; max-width: 46vw; justify-content: flex-start; align-content: flex-start; }
+#t-btns button { width: 66px; height: 66px; border-radius: 50%; padding: 0; border: 2px solid rgba(255,210,26,.7); background: rgba(12,16,24,.6); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font: 700 9.5px/1.05 system-ui, sans-serif; text-align: center; overflow: hidden; touch-action: none; }
+#t-btns button.big { width: 84px; height: 84px; background: rgba(220,40,40,.75); border-color: #fff; font-size: 12px; }
+#t-btns button.on { background: rgba(255,210,26,.85); color: #111; }
+#t-btns button svg { width: 24px; height: 24px; stroke: #ffd21a; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#t-btns button.on svg { stroke: #111; }
+#t-btns button span { max-width: 60px; }
+#t-rotate { display: none; position: absolute; inset: 0; background: #0d1118; color: #ffc61a; font: 800 24px/1.3 system-ui, sans-serif; text-align: center; align-items: center; justify-content: center; z-index: 30; }
+#t-rotate small { color: #fff; font-size: 15px; font-weight: 600; }
+@media (orientation: portrait) { #t-rotate { display: flex; } }
+body.mobile #controls, body.mobile #click-to-play { display: none; }
+body.mobile #hud { z-index: 6; }
+body.mobile #lvmenu button, body.mobile #wait button { min-height: 44px; }
+body.mobile #hud #result .box { max-height: 92vh; overflow: auto; }
+
+/* petits écrans (téléphone à l'horizontale) */
+@media (max-height: 500px), (max-width: 700px) {
+  .panel { padding: 14px 18px; }
+  #title { max-height: 96vh; overflow: auto; width: min(94vw, 720px); }
+  #title h1 { font-size: 30px; letter-spacing: 2px; }
+  #title .sub { font-size: 13px; margin: 4px 0; }
+  #title .keys { display: none; }
+  #title button, #title input { font-size: 16px; }
+  #top { top: 4px; transform: translateX(-50%) scale(.7); transform-origin: top center; }
+  #players { top: 4px; font-size: 11px; gap: 6px; }
+  #big { font-size: 34px; }
+  #big small { font-size: 14px; }
+  #prompt { top: 50%; font-size: 12px; padding: 5px 10px; max-width: 60vw; }
+  #sub { bottom: auto; top: 54px; font-size: 13px; padding: 6px 10px; width: 60vw; }
+  #speedo { left: 50%; transform: translateX(-50%); bottom: 6px; text-align: center; }
+  #kmh { font-size: 30px; }
+  #kmh small { font-size: 12px; }
+  #kmh .gear { font-size: 18px; margin-left: 8px; }
+  #kmh .rpm { width: 140px; margin: 2px auto 0; }
+  #pannes { font-size: 11px; }
+  #polaroid { top: 50px; left: 10px; }
+  #polaroid img { width: 150px; }
+  #pops { transform: scale(.65); transform-origin: top right; top: 18%; }
+  #wait { top: 60px; font-size: 13px; padding: 8px 12px; flex-wrap: wrap; justify-content: center; max-width: 80vw; }
+  #result .box { flex-direction: row; gap: 12px; padding: 12px; font-size: 12px; transform: scale(.9); }
+  #result .photo img { width: 200px; }
+  #lvmenu .box { max-height: 90vh; overflow: auto; padding: 10px 14px; }
+}
