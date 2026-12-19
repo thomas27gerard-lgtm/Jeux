@@ -1,7 +1,7 @@
 // Le labo et les niveaux. Tout est décrit ici avec des boîtes simples :
 // la physique (hôte), l'affichage et les collisions du mannequin lisent les mêmes données.
 
-export const ARENA = { hx: 34, hz: 22, wallH: 9 };
+export const ARENA = { hx: 40, hz: 26, wallH: 9 };
 // le grand trou, à gauche
 export const HOLE = { x: -21, z: 0, hx: 4, hz: 4.6, depth: 6 };
 
@@ -18,6 +18,7 @@ export const PANNES = {
   inverse: 'DIRECTION INVERSÉE',
   bloquee: 'ROUES BLOQUÉES',
   ecole: 'AUTO-ÉCOLE : 2 VOLANTS',
+  roue: 'ROUE ARRACHÉE (GRUE !)',
 };
 
 // couleurs des voitures d'essai
@@ -311,4 +312,51 @@ export function overHole(x, z, m = 0) {
 
 export function inZone(z, x, zz, m = 0) {
   return !!z && x > z.x0 - m && x < z.x1 + m && zz > z.z0 - m && zz < z.z1 + m;
+}
+
+// ---------- Mode Boucle ----------
+// Chaque manche dure 1 minute (ou plus avec les cartes). Les voitures des manches précédentes
+// rejouent leurs commandes (on peut les dévier) et gardent leurs dégâts. Objectif : 15 voitures dans le trou.
+export const LOOP = { goal: 15, rounds: 20, baseTime: 60, maxTime: 240 };
+// places de départ des voitures (une par manche, toutes différentes : au début d'une manche,
+// toutes les voitures rejouées sont à leur départ en même temps)
+const SPOTS = [[18, 0], [18, -6], [18, 6], [25, 0], [25, -12], [25, 12], [18, -12], [18, 12], [25, -6], [25, 6],
+  [32, 0], [32, -6], [32, 6], [18, -18], [18, 18], [25, -18], [25, 18], [32, -12], [32, 12], [32, -18], [32, 18]];
+// une couleur bien distincte par manche
+export function loopColor(j) {
+  const h = ((j * 137.508) % 360) / 360, s = 0.78, l = j % 2 ? 0.45 : 0.56;
+  const f = (n) => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
+}
+// Les cartes proposées entre les manches
+export const CARDS = {
+  grue: { t: 'Mini-grue', d: 'Une grue arrive et reste pour toutes les manches suivantes. Pour porter les épaves.', ic: '🏗️' },
+  temps: { t: '+30 secondes', d: 'Chaque manche dure 30 secondes de plus (4 minutes maximum).', ic: '⏱️' },
+  roquette: { t: 'Lance-roquettes', d: 'À pied, clic gauche : tire une roquette (une toutes les 3 s). Ça pousse fort.', ic: '🚀' },
+  mines: { t: 'Mines', d: 'À pied, G : pose une mine (3 par manche). Elle saute quand une voiture roule dessus.', ic: '💣' },
+  muscle: { t: 'Gros bras', d: 'Les mannequins poussent 50 % plus fort.', ic: '💪' },
+  blinde: { t: 'Blindage', d: 'Toutes les voitures prennent deux fois moins de dégâts.', ic: '🛡️' },
+  turbo: { t: 'Moteur gonflé', d: '+35 % de puissance pour toutes les voitures.', ic: '🔥' },
+  garage: { t: 'Garage', d: 'Répare toutes les voitures de moitié, tout de suite.', ic: '🔧' },
+  glace: { t: 'Patinoire', d: 'Prochaine manche sur la glace. Récompense : la voiture de cette manche compte double.', ic: '🧊', hard: true },
+  nuit: { t: 'Panne de courant', d: 'Prochaine manche dans le noir. Récompense : +30 secondes pour toutes les manches.', ic: '🌑', hard: true },
+};
+export const loopTime = (perm) => Math.min(LOOP.maxTime, LOOP.baseTime + 30 * perm.filter((p) => p === 'temps').length);
+// niveau de la manche m (même résultat chez tout le monde)
+export function loopLevel(d) {
+  const cars = [];
+  for (let j = 0; j <= d.m; j++) {
+    const [x, z] = SPOTS[j % SPOTS.length];
+    cars.push({ x, z, yaw: L, color: 0, hex: loopColor(j), manche: j });
+  }
+  if (d.perm.includes('grue')) cars.push({ kind: 'grue', x: 4, z: -21, yaw: 0 });
+  const dark = d.mod === 'nuit';
+  return {
+    loop: true,
+    name: `Manche ${d.m + 1} / ${LOOP.rounds}`,
+    brief: d.m === 0 ? 'Mettez la voiture dans le trou. Chaque manche sera rejouée ensuite.' : `La voiture de la manche ${d.m + 1} arrive. Les ${d.m} autres rejouent leur trajet.`,
+    time: d.time, ice: d.mod === 'glace', dark,
+    lamps: dark ? [[26, -3], [26, 3], [12, -10], [12, 10], [-8, 0]] : undefined,
+    cars, boxes: [], cones: [],
+  };
 }

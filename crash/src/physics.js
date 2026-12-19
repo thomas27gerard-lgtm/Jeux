@@ -71,6 +71,10 @@ export class Physics {
     this.cars = []; this.cones = []; this.statics = [];
     this.pushes = []; // forces de poussée des mannequins
     this.acc = 0;
+    // mode Boucle : usure des voitures, bonus des cartes, enregistrement / rejeu des manches
+    this.wear = false; this.mods = { dmg: 1, power: 1, push: 1 };
+    this.mt = 0; this.recCar = null; this.rec = null;
+    this.slotOf = () => 0;
     for (const b of baseBoxes()) this.addStatic(b);
   }
 
@@ -152,7 +156,9 @@ export class Physics {
     };
     // dégâts par zone : avant, arrière, gauche, droite, toit (0 = neuve, 1 = épave)
     if (isCar) {
-      car.dmg = [0, 0, 0, 0, 0];
+      car.dmg = spec.dmg ? [...spec.dmg] : [0, 0, 0, 0, 0];
+      car.stage = 0;
+      this.applyWear(car);
       body.addEventListener('collide', (e) => this.onCrash(car, e));
     }
     if (kind === 'chariot') {
@@ -180,11 +186,49 @@ export class Physics {
     const l = car.body.quaternion.inverse().vmult(r);
     if (l.y < -0.12 && Math.abs(l.z) < car.V.hz * 0.7) return; // atterrissage sur le ventre : pas de bosse
     const zone = l.y > 0.5 ? 4 : Math.abs(l.z) > car.V.hz * 0.55 ? (l.z > 0 ? 0 : 1) : (l.x > 0 ? 2 : 3);
-    const add = Math.min(0.7, (impact - 3.5) * 0.085);
+    const add = Math.min(0.7, (impact - 3.5) * 0.085) * this.mods.dmg;
     car.dmg[zone] = Math.min(1, car.dmg[zone] + add);
-    // un gros choc à l'avant fatigue le moteur
-    car.veh.power = 1 - 0.45 * car.dmg[0];
     car.lastCrash = { zone, impact };
+    this.applyWear(car);
+  }
+
+  // un gros choc à l'avant fatigue le moteur. Mode Boucle : la voiture s'use par étapes
+  //  1 = moteur HS (il faut la pousser à 2), 2 = roue arrachée (seule la grue peut la porter)
+  applyWear(car) {
+    const d = car.dmg;
+    car.veh.power = (1 - 0.45 * d[0]) * this.mods.power;
+    if (!this.wear) return;
+    const total = d.reduce((a, b) => a + b, 0);
+    const stage = total >= 3.0 ? 2 : d[0] >= 0.75 || total >= 1.6 ? 1 : 0;
+    if (stage <= car.stage) return;
+    car.stage = stage;
+    const base = car.spec.pannes || [];
+    car.pannes = [...base, ...(stage >= 1 && !base.includes('moteur') ? ['moteur'] : []), ...(stage >= 2 ? ['bloquee'] : [])];
+    car.stageUp = stage;
+  }
+  health(car) { return car.dmg ? Math.max(0, 1 - car.dmg.reduce((a, b) => a + b, 0) / 3) : 1; }
+
+  // explosion (roquette, mine) : projette les voitures et les cônes, et cabosse
+  explode(x, y, z, R = 7, F = 9000) {
+    const c0 = new CANNON.Vec3(x, y, z);
+    for (const car of this.cars) {
+      const b = car.body, d = b.position.distanceTo(c0);
+      if (d > R) continue;
+      const k = 1 - d / R;
+      const dir = b.position.vsub(c0); dir.y = Math.max(0, dir.y) + 1.4; dir.normalize();
+      b.applyImpulse(dir.scale(F * k), dir.scale(-0.3));
+      b.angularVelocity.x += (Math.random() - 0.5) * 3 * k; b.angularVelocity.z += (Math.random() - 0.5) * 3 * k;
+      if (car.dmg) {
+        const l = b.quaternion.inverse().vmult(c0.vsub(b.position));
+        const zone = Math.abs(l.z) > Math.abs(l.x) * 1.6 ? (l.z > 0 ? 0 : 1) : (l.x > 0 ? 2 : 3);
+        car.dmg[zone] = Math.min(1, car.dmg[zone] + 0.35 * k * this.mods.dmg);
+        this.applyWear(car);
+      }
+    }
+    for (const c of this.cones) {
+      const b = c.body, d = b.position.distanceTo(c0); if (d > R) continue;
+      const dir = b.position.vsub(c0); dir.y += 1; dir.normalize(); b.applyImpulse(dir.scale(40 * (1 - d / R)));
+    }
   }
 
   addCone(x, z) {
@@ -277,7 +321,7 @@ export class Physics {
       car.tilt += Math.sign(tt - car.tilt) * Math.min(Math.abs(tt - car.tilt), dt * 1.2);
     }
     const veh = car.veh;
-    const driver = car.kind !== 'remorque' && !!car.seats[0];
+    const driver = car.kind !== 'remorque' && !!(car.seats[0] || (car.ghost && car.ghost[0]));
     const pushed = car.pushers >= 2;
     // frein à main (Espace) ; en auto-école, Espace est la pédale de frein (double commande)
     const footBrake = car.spec.ecole || car.kind !== 'car' || this.frozen ? br : 0;
@@ -303,6 +347,7 @@ export class Physics {
 
   substep(h) {
     const now = this.time = (this.time || 0) + h;
+    if (!this.frozen) { this.mt += h; this.replay(); this.record(); }
     for (const c of this.cars) {
       this.drive(c, h);
       if (c.fork) this.placeFork(c, h);
@@ -335,14 +380,49 @@ export class Physics {
         const along = target.velocity.x * dx + target.velocity.z * dz;
         const k = Math.min(n, PUSH.length - 1);
         const [force, vmax] = PUSH[k];
-        f = force * (car.kind === 'car' ? 1 : car.kind === 'remorque' ? 0.6 : 1.6) * Math.max(0, 1 - along / vmax);
+        f = force * this.mods.push * (car.kind === 'car' ? 1 : car.kind === 'remorque' ? 0.6 : 1.6) * Math.max(0, 1 - along / (vmax * (this.mods.push > 1 ? 1.2 : 1)));
       } else f = 60;
       target.applyForce(new CANNON.Vec3(dx * f, 0, dz * f), new CANNON.Vec3(px - target.position.x, 0.1, pz - target.position.z));
     }
     this.world.step(h);
   }
 
+  // ----- mode Boucle : enregistrer la manche en cours, rejouer les précédentes -----
+  // on enregistre les commandes (pas les positions) : une voiture rejouée peut donc être déviée
+  record() {
+    const c = this.recCar, R = this.rec; if (!c || !R) return;
+    const I = c.input, key = `${I.th},${I.st},${I.br},${I.horn},${I.lift || 0}`;
+    if (key !== R.lastInp) { R.lastInp = key; R.inp.push([this.mt, I.th, I.st, I.br, I.horn, I.lift || 0]); }
+    const seats = c.seats.map((id) => (id ? this.slotOf(id) + 1 : 0)), sk = seats.join(',');
+    if (sk !== R.lastSeats) { R.lastSeats = sk; R.seats.push([this.mt, seats]); }
+  }
+  replay() {
+    for (const c of this.cars) {
+      const R = c.rec; if (!R) continue;
+      const P = (c.rp ||= { i: 0, j: 0, k: 0 });
+      while (P.k < R.seats.length && R.seats[P.k][0] <= this.mt) c.ghost = R.seats[P.k++][1];
+      // un vrai mannequin au volant reprend la main
+      while (P.i < R.inp.length && R.inp[P.i][0] <= this.mt) {
+        const [, th, st, br, horn, lift] = R.inp[P.i++];
+        if (!c.seats[0]) c.input = { th, st, br, horn, lift, tilt: 0 };
+      }
+      if (c.seats[0] && c.ghost) c.ghost = c.ghost.map((g, i) => (c.seats[i] ? 0 : g));
+      while (P.j < R.push.length && R.push[P.j][0] <= this.mt) {
+        const [, from, lx, lz, ldx, ldz] = R.push[P.j++];
+        const b = c.body, w = b.position.vadd(b.quaternion.vmult(new CANNON.Vec3(lx, 0, lz))), d = b.quaternion.vmult(new CANNON.Vec3(ldx, 0, ldz));
+        this.push({ car: c.id, from: `g${c.id}_${from}`, px: w.x, pz: w.z, dx: d.x, dz: d.z, ghost: true });
+      }
+    }
+  }
+
   push(p) {
+    if (this.rec && this.recCar && p.car === this.recCar.id && !p.ghost && !this.frozen) {
+      const b = this.recCar.body, qi = b.quaternion.inverse();
+      const l = qi.vmult(new CANNON.Vec3(p.px - b.position.x, 0, p.pz - b.position.z)), d = qi.vmult(new CANNON.Vec3(p.dx, 0, p.dz));
+      const R = this.rec, r3 = (v) => Math.round(v * 1000) / 1000;
+      const last = R.push[R.push.length - 1];
+      if (!last || last[1] !== p.from || this.mt - last[0] > 0.05) R.push.push([this.mt, p.from, r3(l.x), r3(l.z), r3(d.x), r3(d.z)]);
+    }
     p.until = (this.time || 0) + 0.15;
     this.pushes = this.pushes.filter((q) => !(q.from === p.from && q.car === p.car && q.cone === p.cone));
     this.pushes.push(p);
@@ -369,7 +449,8 @@ export class Physics {
         r(w[0].springLength), r(w[1].springLength), r(w[2].springLength), r(w[3].springLength),
         r(this.forwardSpeed(c)), fl, r(c.input.th), c.pushers,
         r(c.lift), r(c.kind === 'grue' ? c.yawT : c.tilt), r(c.boomA), r(c.cable), c.joint ? 1 : 0, c.mode,
-        Math.round(c.veh.rpm), c.veh.gear, Math.round(Math.min(9.9, c.veh.skid()) * 10) / 10, r(c.veh.throttle), c.dmg ? c.dmg.map((d) => Math.round(d * 100) / 100) : 0];
+        Math.round(c.veh.rpm), c.veh.gear, Math.round(Math.min(9.9, c.veh.skid()) * 10) / 10, r(c.veh.throttle), c.dmg ? c.dmg.map((d) => Math.round(d * 100) / 100) : 0,
+        c.stage || 0, c.ghost && c.ghost.some(Boolean) ? c.ghost : 0];
     });
     const cones = this.cones.map(({ body: b }) => [r(b.position.x), r(b.position.y), r(b.position.z), r(b.quaternion.x), r(b.quaternion.y), r(b.quaternion.z), r(b.quaternion.w)]);
     return { cars, cones };
@@ -381,7 +462,7 @@ export class Physics {
       const c = this.cars[i]; if (!c) return;
       c.body.position.set(s[0], s[1], s[2]); c.body.quaternion.set(s[3], s[4], s[5], s[6]); c.body.velocity.set(s[7], s[8], s[9]);
       c.lift = s[19] || 0;
-      if (c.dmg && Array.isArray(s[29])) { c.dmg = [...s[29]]; c.veh.power = 1 - 0.45 * c.dmg[0]; }
+      if (c.dmg && Array.isArray(s[29])) { c.dmg = [...s[29]]; this.applyWear(c); }
       if (c.kind === 'grue') { c.yawT = s[20]; c.boomA = s[21]; c.cable = s[22]; c.mode = s[24]; } else c.tilt = s[20] || 0;
       if (c.fork) this.placeFork(c, 0, true);
       if (c.hook) this.placeHook(c, 0, true);

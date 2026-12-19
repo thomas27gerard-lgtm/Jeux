@@ -108,7 +108,7 @@ export class CarMesh {
     this.kind = 'car'; this.V = VEH.car;
     this.pannes = spec.pannes || [];
     const g = (this.group = new THREE.Group());
-    const color = CAR_COLORS[spec.color % CAR_COLORS.length];
+    const color = spec.hex ?? CAR_COLORS[spec.color % CAR_COLORS.length];
     const paint = (this.paint = mat({ color, roughness: 0.32, metalness: 0.35 }));
 
     // --- caisse extrudée ---
@@ -268,7 +268,8 @@ export class CarMesh {
     this.rpm = 900; this.gear = 1; this.skid = 0; this.thr = 0;
     this.seats = [0, 0, 0, 0];
     this.dmg = [0, 0, 0, 0, 0]; this.dmgKey = '';
-    this.smokeT = 0; this.shownSteer = 0;
+    this.smokeT = 0; this.shownSteer = 0; this.stage = 0;
+    if (spec.manche != null) this.makeLabel(spec.manche + 1, spec.hex ?? 0xffffff);
   }
 
   // s : tableau de l'instantané (voir Physics.snapshot)
@@ -278,6 +279,15 @@ export class CarMesh {
     this.pushers = s[18] || 0;
     this.rpm = s[25] || 900; this.gear = s[26] || 1; this.skid = s[27] || 0; this.thr = s[28] || 0;
     if (Array.isArray(s[29])) this.dmg = s[29];
+    // mode Boucle : usure (1 = moteur HS, 2 = roue arrachée) et mannequins fantômes assis
+    const stage = s[30] || 0;
+    if (stage !== this.stage) {
+      this.stage = stage;
+      const base = this.spec.pannes || [];
+      this.pannes = [...base, ...(stage >= 1 && !base.includes('moteur') ? ['moteur'] : []), ...(stage >= 2 ? ['roue'] : [])];
+      this.wheels[1].pivot.visible = stage < 2;
+    }
+    this.ghost = Array.isArray(s[31]) ? s[31] : null;
   }
 
   // tôle enfoncée selon les dégâts (même résultat chez tout le monde : bruit déterministe)
@@ -314,8 +324,22 @@ export class CarMesh {
     this.lights[0].visible = front < 0.55; this.lights[1].visible = back < 0.55;
   }
 
+  // « Manche N » au-dessus de la voiture (mode Boucle)
+  makeLabel(n, hex) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 72;
+    const x = c.getContext('2d');
+    x.fillStyle = 'rgba(0,0,0,.55)'; x.beginPath(); x.roundRect(8, 6, 240, 60, 14); x.fill();
+    x.fillStyle = '#' + hex.toString(16).padStart(6, '0'); x.fillRect(20, 18, 14, 36);
+    x.font = '800 36px Arial'; x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText(`Manche ${n}`, 140, 50);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false }));
+    sp.scale.set(1.9, 0.53, 1); sp.renderOrder = 6;
+    this.scene.add(sp); this.label = sp;
+  }
+
   update(dt, t, fx) {
     const g = this.group;
+    if (this.label) this.label.position.set(this.pos.x, this.pos.y + 1.9 + Math.sin(t * 2 + this.id) * 0.05, this.pos.z);
     g.position.copy(this.pos); g.quaternion.copy(this.quat);
     const key = this.dmg.map((d) => Math.round(d * 20)).join(',');
     if (key !== this.dmgKey) { this.dmgKey = key; this.deform(); }
@@ -373,6 +397,7 @@ export class CarMesh {
 
   dispose() {
     this.scene.remove(this.group);
+    if (this.label) { this.scene.remove(this.label); this.label.material.map.dispose(); }
     const S = sharedMats(), keep = new Set(Object.values(S));
     this.group.traverse((o) => { if (o.geometry && !keep.has(o.geometry)) o.geometry.dispose(); });
   }

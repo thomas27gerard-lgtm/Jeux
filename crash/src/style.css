@@ -78,3 +78,24 @@ input { font: inherit; padding: 9px 12px; border-radius: 6px; border: 3px solid 
 #lvmenu .box { background: #0d1118; border: 2px solid #ffc61a; border-radius: 10px; padding: 18px 22px; }
 #lvmenu h2 { margin: 0 0 6px; color: #ffc61a; }
 .lvgrid button.cur { outline: 3px solid #40e0ff; }
+#loopmode { background: #b98cff; }
+#lvmenu-loop { display: block; width: 100%; margin: 6px 0 10px; background: #b98cff; color: #111; font-weight: 800; }
+#carstate { margin-top: 4px; font: 700 15px system-ui, sans-serif; text-shadow: 0 1px 3px #000; display: flex; gap: 8px; align-items: center; justify-content: center; }
+#carstate:empty { display: none; }
+#carstate .dot { width: 14px; height: 14px; border-radius: 3px; border: 2px solid #fff; }
+#carstate .bar { display: inline-block; width: 120px; height: 8px; background: #0007; border-radius: 4px; overflow: hidden; }
+#carstate .bar i { display: block; height: 100%; }
+#perks { position: absolute; top: 48px; left: 12px; font-size: 26px; display: flex; gap: 6px; filter: drop-shadow(0 2px 3px #000); }
+#perks span { background: #0008; border-radius: 8px; padding: 2px 6px; font: 700 22px system-ui; display: flex; align-items: center; gap: 2px; }
+#cards { position: fixed; inset: 0; background: rgba(5,8,14,.78); z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; font-family: system-ui, sans-serif; }
+#cards.hidden { display: none; }
+#cards h2 { color: #ffd21a; margin: 0 0 16px; }
+#cards .row { display: flex; gap: 18px; }
+#cards .card { width: 220px; min-height: 250px; background: #151b26; border: 3px solid #3a4656; border-radius: 14px; padding: 16px; cursor: pointer; text-align: center; transition: transform .12s, border-color .12s; }
+#cards .card:hover { transform: translateY(-6px); border-color: #ffd21a; }
+#cards .card.hard { border-color: #6a3fd0; background: #1b1530; }
+#cards .card.mine { border-color: #40e0ff; box-shadow: 0 0 18px #40e0ff88; }
+#cards .card .ic { font-size: 54px; }
+#cards .card b { display: block; font-size: 20px; margin: 8px 0; color: #ffd21a; }
+#cards .card p { font-size: 14px; line-height: 1.35; color: #d8dde6; }
+#cards .card .votes { margin-top: 10px; font-weight: 800; color: #40e0ff; }

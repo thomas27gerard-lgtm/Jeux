@@ -35,6 +35,15 @@ export const LINES = {
   reset: ['Réinitialisation de l\'essai. J\'ai tout noté.', 'On efface tout. Sauf vos erreurs, qui restent dans mon dossier.'],
   retourne: ['Véhicule remis sur ses roues. Cinq secondes de pénalité.'],
   pousse: ['Seul, on ne pousse rien. Appelez un collègue.'],
+  boucle: ['Mode boucle. Chaque manche sera rejouée. Vos erreurs aussi. Objectif : quinze voitures dans le trou.'],
+  manche: ['Nouvelle manche. Les voitures précédentes refont exactement ce que vous avez fait. Désolée.', 'Manche suivante. Vos anciennes voitures reviennent. Elles n\'ont rien appris.', 'Nouvelle voiture. Les autres rejouent leur trajet. Évitez-les. Ou pas.'],
+  pause: ['Voiture dans le trou. Vous devez attendre la fin de la minute. Cette pause sera déduite de votre salaire.', 'Bravo. Il reste du temps. Cette pause sera déduite de votre salaire.'],
+  bilan: ['Fin de la manche. Je compte les voitures dans le trou.', 'Manche terminée. Résultats en cours d\'analyse.'],
+  choix: ['Choisissez une carte. Je déconseille toutes les options.', 'Votez pour la suite. La démocratie, ça aussi c\'est un test.'],
+  bouclewin: ['Quinze voitures dans le trou. Objectif atteint. Je suis presque émue.'],
+  bouclefin: ['Vingt manches. Fin de la boucle. Le trou n\'est pas assez plein.'],
+  moteurmort: ['Moteur hors service. Poussez. À deux.', 'Ce moteur vient de nous quitter. Poussez-le.'],
+  epave: ['Roue arrachée. Cette voiture est une épave. Il faut la grue.', 'Épave enregistrée. Seule la grue peut encore la bouger.'],
   fin: ['Protocole terminé. Vous avez été des mannequins exemplaires. On recommence depuis le début.'],
 };
 

@@ -31,6 +31,7 @@ const err = (m) => { $('lobby-err').textContent = m; };
 $('solo').onclick = () => { A.initAudio(); start(true); };
 // Mode test : solo, choix de l'essai, pas de chrono
 $('testmode').onclick = () => { $('lobby-home').classList.add('hidden'); $('lobby-test').classList.remove('hidden'); };
+$('loopmode').onclick = async () => { A.initAudio(); await start(true); game.startLoop(); };
 $('test-back').onclick = () => { $('lobby-test').classList.add('hidden'); $('lobby-home').classList.remove('hidden'); };
 const lvButtons = () => LEVELS.map((L, i) => `<button data-lv="${i}"><b>${i + 1}</b>${L.name.replace(/^Essai n°\d+ : /, '')}</button>`).join('');
 $('levels').innerHTML = lvButtons();
@@ -76,7 +77,7 @@ async function start(solo, testLv = null) {
 // --- Commandes ---
 const keys = new Set();
 const input = { yaw: 0, pitch: 0, mx: 0, mz: 0, sprint: false, brake: false, horn: false };
-let nextFlag = false, prevFlag = false, jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
+let mineFlag = false, nextFlag = false, prevFlag = false, jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
 const sens = 0.0023;
 // Menu des essais (F5) : l'hôte (ou le joueur solo) peut sauter à n'importe quel essai
 const lvMenuOpen = () => !$('lvmenu').classList.contains('hidden');
@@ -89,6 +90,7 @@ function toggleLvMenu(open = !lvMenuOpen()) {
     document.exitPointerLock?.(); keys.clear();
   } else lock();
 }
+$('lvmenu-loop').onclick = () => { game.startLoop(); toggleLvMenu(false); };
 $('lvmenu-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; game.hostLoad(+b.dataset.lv); toggleLvMenu(false); };
 addEventListener('keydown', (e) => {
   if (e.code === 'F5' && game) { e.preventDefault(); toggleLvMenu(); return; }
@@ -105,6 +107,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyR') flipFlag = true;
     if (e.code === 'KeyH') hornFlag = true;
     if (e.code === 'KeyN') nextFlag = true;
+    if (e.code === 'KeyG') mineFlag = true;
     if (e.code === 'KeyP') prevFlag = true;
   }
   keys.add(e.code);
@@ -149,6 +152,7 @@ function readInput() {
   input.lampPressed = lampFlag; lampFlag = false;
   input.xPressed = xFlag; xFlag = false;
   input.nextPressed = nextFlag; nextFlag = false;
+  input.minePressed = mineFlag; mineFlag = false;
   input.prevPressed = prevFlag; prevFlag = false;
 }
 
