@@ -94,7 +94,7 @@ export class Vehicle {
     // essieux : roues 0-1 = avant, 2-3 = arrière
     this.axles = [0, 1].map((a) => ({
       front: a === 0, z: V.wheels[a * 2][2], track: Math.abs(V.wheels[a * 2][0] - V.wheels[a * 2 + 1][0]),
-      drive: (V.drive || [0, 1])[a], brake: (V.brakeShare || [1, 0.6])[a], hand: a === 1 ? 1 : 0, antiRoll: V.antiRoll || 0,
+      drive: (V.drive || [0, 1])[a], brake: (V.brakeShare || [1, 0.6])[a], hand: a === 1 ? 1 : 0, antiRoll: V.antiRoll || 0, lsd: (V.lsd || [0, 0.5])[a],
     }));
     this.wheels = V.wheels.map(([x, y, z], i) => new Wheel({ x, y, z, r: V.wheelR, travel, mass: V.wheelMass || 20 }, x > 0 ? 1 : -1, this.axles[i < 2 ? 0 : 1], tire, search));
     this.axles.forEach((ax, a) => { ax.left = this.wheels[a * 2]; ax.right = this.wheels[a * 2 + 1]; });
@@ -111,6 +111,7 @@ export class Vehicle {
     this.E = V.engine || null; this.M = V.motor || null;
     this.gear = 1; this.rpm = this.E ? this.E.idle : 0; this.shiftTimer = 0; this.shiftCut = 0; this.atLimiter = false; this.clutch = 0;
     this.throttle = 0; this.brake = 0; this.speedForward = 0; this.travelSpeed = 0; this.steer = 0; this.power = 1;
+    this.driftIntent = 0; this.driftControl = 0; this.rearCounterSteered = 0; this.counterSide = 1; this.counterSteer = 0; this.handHeld = 0; this.handSpeed = 0;
     this.prevSteerShown = 0; this.lift = (V.comHeight ?? 0.7) - (V.tireHeight ?? 0.42); // point d'application des forces du pneu
   }
 
@@ -127,6 +128,7 @@ export class Vehicle {
   reset() {
     this.gear = 1; this.rpm = this.E ? this.E.idle : 0; this.shiftTimer = 0; this.throttle = 0; this.brake = 0;
     for (const w of this.wheels) { w.angularVelocity = 0; w.hasOwnSpin = false; w.isSpinning = false; w.longGrip = 0; w.latGrip = 0; }
+    this.driftIntent = 0; this.driftControl = 0; this.rearCounterSteered = 0; this.handHeld = 0;
   }
 
   // in : { th: -1..1, brake: 0..1, hand: 0..1, steer: -1..1 (gauche +), noReverse, noDrive, noBrakes, locked, idleBrake }
@@ -151,11 +153,47 @@ export class Vehicle {
     this.brake = brakeIn > this.brake ? moveTowards(this.brake, brakeIn, dt * 5) : brakeIn;
     if (speed < 2 && brakeIn) this.brake = brakeIn; // à l'arrêt, le frein serre tout de suite
     const throttle = inp.noDrive ? 0 : this.throttle;
-    // frein à main : il lâche quand la voiture est déjà bien en travers (dérapage, pas tête-à-queue)
+    // --- glisse (doc : « Drift angle », « Counter-steer detection », « Drift assist ») ---
     const slideAngle = Math.atan2(Math.abs(lv.x), Math.abs(lv.z)) * 57.3;
     const slideRate = (slideAngle - (this.prevSlide ?? slideAngle)) / dt; this.prevSlide = slideAngle;
-    const slideAhead = slideAngle + 0.25 * Math.max(0, slideRate);
-    const handbrake = (inp.hand || 0) * (speed > 3 ? inverseLerp(30, 18, slideAhead) : 1);
+    // la glisse se lit à l'essieu arrière (au centre de gravité, un virage serré ressemble à une glisse)
+    const rz = this.axles[1].z, rvx = lv.x + la.y * rz, rvz = lv.z;
+    const rearSlide = Math.atan2(Math.abs(rvx), Math.abs(rvz)) * 57.3;
+    const moving = lv.x * lv.x + lv.z * lv.z > 1;
+    const peakDeg = this.peakSlipAngle * 57.3;
+    const steerIn = clamp(inp.steer, -1, 1);
+    // intention de glisser : le frein à main la donne, elle reste tant que l'arrière glisse
+    const hand0 = inp.hand || 0;
+    if (hand0 > 0) this.driftIntent = moveTowards(this.driftIntent, 1, 3.3 * hand0 * dt);
+    else if (!(moving && rearSlide >= peakDeg)) this.driftIntent = moveTowards(this.driftIntent, 0, dt);
+    // contrôle de la glisse : contre-braquage + gaz = le pilote tient la glisse exprès
+    const thIn = Math.max(0, inp.th), brIn = inp.brake || 0;
+    {
+      const minSlide = lerp(20, 8, this.driftIntent);
+      const sliding = moving && rearSlide >= minSlide;
+      const towards = steerIn * Math.sign(rvx || 1) * Math.sign(rvz || 1);
+      const backsOff = brIn > 0.1 || thIn < 0.15 || (towards < -0.5 && slideRate > 0);
+      if (!sliding || backsOff) this.driftControl = moveTowards(this.driftControl, 0, 4 * dt);
+      else if (towards > 0.5 && thIn >= 0.3) this.driftControl = moveTowards(this.driftControl, 1, (this.driftIntent > 0.5 ? 3.3 : 1) * dt);
+    }
+    // contre-braquage : le pilote braque du côté où glisse l'arrière (avec une mémoire de 1,5 s)
+    const rearCounter = steerIn * rvx * rvz > 0 ? rearSlide : 0;
+    const rearShare = inverseLerp(0, 1, rearCounter);
+    if (rearShare > 0) this.counterSide = Math.sign(steerIn) || 1;
+    this.rearCounterSteered = Math.max(rearShare, moveTowards(this.rearCounterSteered, 0, dt / 1.5));
+    const heading = Math.atan2(Math.abs(lv.x), lv.z) * 57.3;
+    const counterSteer = (steerIn * this.counterSide > 0 ? this.rearCounterSteered : 0) * inverseLerp(90, 75, heading);
+    this.counterSteer = counterSteer;
+    // frein à main : à vitesse, il lâche quand la glisse approche de ce qu'on peut rattraper (~30°)
+    let handbrake = hand0;
+    if (handbrake <= 0) this.handHeld = 0;
+    else {
+      if (this.handHeld === 0) this.handSpeed = speed;
+      this.handHeld += dt;
+      const strength = inverseLerp(50 / 3.6, 80 / 3.6, this.handSpeed) * (1 - inverseLerp(0.8, 1.5, this.handHeld));
+      const share = 1 - inverseLerp(20, 30, slideAngle + 0.2 * Math.max(0, slideRate));
+      handbrake *= lerp(1, share, strength);
+    }
 
     // --- direction : rayon de braquage, aide au volant (pas plus que ce que les pneus tiennent) ---
     let steer = clamp(inp.steer, -1, 1);
@@ -166,7 +204,7 @@ export class Vehicle {
       const grip = this.tire.lat.peakValue() * minSurface;
       const sGrip = (grip * G * minR) / (vz * vz);
       const reach = 1.1; // un peu au-delà de la limite : le conducteur sent la glisse arriver
-      const limit = Math.min(1, sGrip * reach);
+      const limit = lerp(Math.min(1, sGrip * reach), 1, this.driftIntent);
       // contre-braquage libre : quand l'arrière glisse, on peut braquer dans le sens de la glisse
       const yawSteer = (la.y * minR) / Math.max(vz, 0.1);
       const counter = Math.sign(steer) !== 0 && Math.sign(steer) === Math.sign(lv.x) && Math.abs(lv.x) > 0.6;
@@ -185,7 +223,14 @@ export class Vehicle {
       }
       // limite par roue : chaque roue directrice reste à l'angle de dérive maxi de sa trajectoire
       if (offset !== 0 && speed > 2) {
-        const k = inverseLerp(2, 5, speed);
+        const k = inverseLerp(2, 5, speed) * lerp(1 - this.driftIntent, 1, counterSteer);
+        // maintien de la glisse : avec les gaz, le contre-braquage s'ouvre moins (la glisse se pose vers 35°)
+        let closing = counterSteer * Math.max(0, -slideRate) * 0.1;
+        if (counterSteer > 0) {
+          const hold = this.driftControl * inverseLerp(0.15, 0.3, thIn) * inverseLerp(0, peakDeg, rearSlide);
+          closing += counterSteer * hold * 1.5 * Math.max(0, 40 - (slideAngle + 0.1 * Math.max(0, slideRate)));
+        }
+        const closeRad = closing / 57.3;
         for (const w of [ax.left, ax.right]) {
           // vitesse du point de montage (repère local) : v + ω × r
           const px = w.mount.x, pz = w.mount.z;
@@ -193,7 +238,9 @@ export class Vehicle {
           if (wz < 0.5) continue;
           const travelA = Math.atan2(wx, wz);
           const a = this.peakSlipAngle * 1.15;
-          const lim = clamp(w.steerAngle, travelA - a, travelA + a);
+          // la fenêtre du côté où l'on braque se referme de « closing »
+          const lo = travelA - (steer < 0 ? Math.max(0, a - closeRad) : a), hi = travelA + (steer > 0 ? Math.max(0, a - closeRad) : a);
+          const lim = clamp(w.steerAngle, lo, hi);
           w.steerAngle = lerp(w.steerAngle, lim, k);
         }
       }
@@ -218,12 +265,22 @@ export class Vehicle {
     driveTorque *= this.power;
 
     // --- essieux : couple, freins, antipatinage, différentiel, pneus ---
+    // part du couple qu'une glisse laisse passer (propulsion seulement, pendant un contre-braquage)
+    let driftDrive = 1;
+    if (!this.axles[0].driveShare && throttle > 0 && moving) {
+      const ahead = slideAngle + 0.15 * Math.max(0, slideRate), c = this.driftControl;
+      const share = lerp(1, lerp(0.2, 0.35, c), inverseLerp(lerp(45, 50, c), lerp(60, 70, c), ahead));
+      driftDrive = lerp(1, share, Math.abs(steerIn) * counterSteer);
+    }
     for (const ax of this.axles) {
       let axleTorque = driveTorque * ax.driveShare;
-      // antipatinage : on coupe du couple quand les pneus moteurs dépassent leur cercle de friction (virage + gaz)
+      // antipatinage : on coupe du couple quand les pneus moteurs dépassent leur cercle de friction (virage + gaz).
+      // Quand le pilote demande une glisse, il tient l'angle de glisse au lieu du patinage.
       const over = Math.max(ax.left.circle || 0, ax.right.circle || 0);
-      ax.tc = moveTowards(ax.tc ?? 1, over > 1.05 ? clamp(1 - (over - 1.05) * 3, 0.25, 1) : 1, dt * (over > 1.05 ? 8 : 3));
+      const tcT = lerp(over > 1.05 ? clamp(1 - (over - 1.05) * 3, 0.25, 1) : 1, driftDrive, this.driftIntent);
+      ax.tc = moveTowards(ax.tc ?? 1, tcT, dt * (tcT < (ax.tc ?? 1) ? 8 : 3));
       axleTorque *= ax.tc;
+      ax.driftGrip = ax.front ? 0 : this.driftControl;
       // et jamais plus que ce que les pneus passent au maximum
       if (axleTorque !== 0) {
         const peak = ax.left.peakTorque() + ax.right.peakTorque();
@@ -235,13 +292,21 @@ export class Vehicle {
       if (inp.locked) { brakeT = 1e5; handT = 1e5; }
       const inertia = drivelineInertia * ax.driveShare;
       const wi = inertia * (ax.left.hasOwnSpin && ax.right.hasOwnSpin ? 0.5 : 0.25);
-      for (const w of [ax.left, ax.right]) {
+      // différentiel : ouvert, ou autobloquant (des embrayages passent du couple à la roue qui accroche)
+      const tq = [axleTorque * 0.5, axleTorque * 0.5];
+      if (ax.lsd > 0 && axleTorque !== 0 && (ax.left.hasOwnSpin || ax.right.hasOwnSpin)) {
+        const dir = Math.sign(axleTorque);
+        const diff = (ax.left.angularVelocity - ax.right.angularVelocity) * dir;
+        const tr = ax.lsd * Math.abs(axleTorque) * 0.5 * clamp(diff / 2, -1, 1);
+        tq[0] -= tr * dir; tq[1] += tr * dir;
+      }
+      [ax.left, ax.right].forEach((w, i) => {
         // ABS : jamais plus de couple de frein que le pneu n'en passe (sauf roues bloquées exprès)
         let bt = brakeT;
         w.antiLocked = false;
         if (!inp.locked && handT === 0 && bt > 0 && w.isGrounded && Math.abs(w.forwardSpeed) > 1) { w.antiLocked = true; bt = Math.min(bt, Math.max(w.peakTorque(), 1)); }
-        this.wheelStep(w, axleTorque * 0.5, wi, bt, handT, dt);
-      }
+        this.wheelStep(w, tq[i], wi, bt, handT, dt);
+      });
     }
 
     // --- traînée de l'air ---
@@ -355,6 +420,8 @@ export class Vehicle {
         const combined = Math.hypot(ls / this.longPeakSlip, lat / this.latPeakSlip);
         longT = tire.long.evaluate(combined * this.longPeakSlip) * (ls / s);
         latT = tire.lat.evaluate(Math.atan(combined * this.latPeakSlip) / (0.5 * Math.PI)) * (lat / s);
+        // adhérence de glisse : une roue arrière qui patine pendant une glisse tenue garde son grip latéral
+        if (w.isSpinning && !locked && w.axle.driftGrip > 0) latT = lerp(latT, tire.lat.evaluate(slipAngle / (0.5 * Math.PI)), w.axle.driftGrip);
       }
     }
     longT *= Math.sign(w.slipRatio);
