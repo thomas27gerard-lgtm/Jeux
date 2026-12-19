@@ -7,7 +7,7 @@ import * as CANNON from 'cannon-es';
 import { RING, ARENA, barrier } from './levels.js';
 import { CAR_TYPES, TYPE_KEYS, typeOrder } from './cartypes.js';
 
-export const GM_NAMES = { cascade: 'Cascades', trou: 'Course au trou', chars: 'Course de chars' };
+export const GM_NAMES = { cascade: 'Cascades', trou: 'Course au trou', chars: 'Course de chars', coop: 'Crash-Trou coop' };
 export const TEAMS = [
   { name: 'ORANGE', hex: 0xff7a1a, css: '#ff8a2a' },
   { name: 'BLEU', hex: 0x2d7cff, css: '#5a9cff' },
@@ -136,4 +136,82 @@ export function charsGift(type, team) {
   if (type === 'baril') return [0, 1, 2].map((i) => ({ type, x: x + i * 1.3, z, yaw: 0 }));
   if (type === 'carton') { const o = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o.push({ type, x: x + i * 0.85, z: z + j * 0.85, yaw: 0, y: 0.4 }); return o; }
   return [{ type, x, z, yaw: 0 }];
+}
+
+// ---------- Crash-Trou coop : 20 essais de plus en plus durs, toutes les voitures du niveau dans le trou ----------
+// Labo d'É.V.A. : le trou est à gauche (x = -50), les voitures à droite, les joueurs arrivent tout à droite.
+const L = -Math.PI / 2; // regarde vers le trou
+const COOP_COLORS = [0xe2432f, 0xffc21a, 0x2d6cdf, 0xf2f2ee, 0x29b36b, 0x9a5cff, 0xff7ab8, 0x30d5c8];
+const car = (x, z, type, extra = {}) => ({ x, z, yaw: L, type, ...extra });
+const bar = (x, z, len, rot = 0) => barrier(x, z, len, rot);
+const across = (x, gaps = []) => { // ligne de barrières en travers de la salle, avec des trous [z0, z1]
+  const o = []; let z = -36;
+  for (const [g0, g1] of [...gaps, [36, 36]]) { if (g0 > z + 0.5) o.push(bar(x, (z + g0) / 2, g0 - z, Math.PI / 2)); z = g1; }
+  return o;
+};
+const bol = (x, z) => ({ kind: 'bollard', x, y: 0.5, z, hx: 0.9, hy: 0.5, hz: 0.9 });
+const pr = (type, x, z, yaw = L) => ({ type, x, z, yaw });
+const cartons = (x, z, n = 3, f = 2) => { const o = []; for (let k = 0; k < f; k++) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) o.push({ type: 'carton', x: x + i * 0.85, z: z + j * 0.85, yaw: 0, y: 0.4 + k * 0.82 }); return o; };
+const lampRow = (...xz) => xz;
+
+export const COOP_LEVELS = [
+  { name: 'Calibrage', brief: 'Une voiture, un trou. Même vous, vous devriez y arriver.', cars: [car(30, 0, '')] },
+  { name: 'Duo', brief: 'Deux voitures, deux conducteurs. La Guimauve rebondit, la Toupie tourne. Les deux dans le trou.',
+    cars: [car(32, -8, 'guimauve'), car(32, 8, 'toupie')], boxes: [bar(0, 0, 14, Math.PI / 2), bol(-25, -6), bol(-25, 6)] },
+  { name: 'Auto-école', brief: 'Double commande : le conducteur a les pédales, le passager avant a le volant. Parlez-vous.',
+    cars: [car(36, 0, '', { ecole: true, tag2: 'DOUBLE VOLANT' })], boxes: [bar(20, -8, 16, Math.PI / 2), bar(5, 8, 16, Math.PI / 2), bar(-10, -8, 16, Math.PI / 2), bar(-25, 8, 16, Math.PI / 2)] },
+  { name: 'Sans moteur', brief: 'Moteur HS. Il faut pousser à deux. Ou trouver un ami.',
+    cars: [car(25, 0, '', { pannes: ['moteur'] }), car(35, 12, 'limousine')], boxes: [bar(0, -14, 20), bar(0, 14, 20)] },
+  { name: 'La Brique', brief: 'Un mur de cartons. La Brique passe à travers. La Savonnette… essaiera.',
+    cars: [car(34, -6, 'brique'), car(34, 6, 'savonnette')], props: [...cartons(-12, -10, 3, 2), ...cartons(-12, -3, 3, 2), ...cartons(-12, 4, 3, 2), ...cartons(-12, 9, 3, 2)] },
+  { name: 'Tremplin', brief: 'Une barrière en travers, un tremplin soudé au sol. La Fusée sait quoi faire.',
+    cars: [car(40, 0, 'fusee')], boxes: across(-22), props: [pr('rampe', -12, 0)] },
+  { name: 'Zone interdite', brief: 'Laser au plafond : tout mannequin qui entre dans la zone rouge brûle. Lancez la voiture, et sautez avant.',
+    cars: [car(36, -6, ''), car(36, 6, 'kangourou')], zone: { x0: -38, x1: -8, z0: -36, z1: 36 } },
+  { name: 'La mini-grue', brief: 'Cette voiture a perdu une roue. Elle ne roulera plus. La grue, au fond à droite.',
+    cars: [car(20, 0, '', { dmg: [1, 1, 0.6, 0.5, 0] })], engins: true },
+  { name: 'Patinoire', brief: 'Sol gelé. La Savonnette est dans son élément. Le Monster, moins.',
+    cars: [car(34, -8, 'savonnette'), car(34, 8, 'monster')], ice: true, boxes: [bol(0, 0), bol(-20, -10), bol(-20, 10)] },
+  { name: 'Saute, Kangourou', brief: 'Une barrière sans tremplin. Le Kangourou saute (Maj). La Limousine, elle, prend la grue.',
+    cars: [car(36, -8, 'kangourou'), car(36, 8, 'limousine')], boxes: across(-25), engins: true },
+  { name: 'Panne de courant', brief: 'Plus de lumière. Prenez les lampes (F). Les phares, eux, sont fatigués.',
+    cars: [car(36, -8, ''), car(36, 8, 'toupie')], dark: true, lamps: lampRow([55, -4], [55, 4], [20, 0], [-10, -8], [-30, 8]), boxes: [bar(5, -10, 18, Math.PI / 2), bar(-15, 10, 18, Math.PI / 2)] },
+  { name: 'La remorque', brief: 'Une voiture, une remorque, un couloir étroit. Pas de demi-tour.',
+    cars: [car(30, 0, '')], tow: 0, boxes: [bar(5, -4.5, 40), bar(5, 4.5, 40), bar(-20, -8, 8, Math.PI / 2), bar(-20, 8, 8, Math.PI / 2)] },
+  { name: 'Slalom en limousine', brief: 'Sept mètres de luxe et un rayon de braquage de paquebot. Bon slalom.',
+    cars: [car(42, 0, 'limousine')], boxes: [bar(25, -9, 18, Math.PI / 2), bar(10, 9, 18, Math.PI / 2), bar(-5, -9, 18, Math.PI / 2), bar(-22, 9, 18, Math.PI / 2)] },
+  { name: 'Démolition', brief: 'Des murs de cartons partout. Le Monster et la Brique s\'en chargent.',
+    cars: [car(36, -8, 'monster'), car(36, 8, 'brique')], props: [...cartons(10, -14, 3, 3), ...cartons(10, -4, 3, 3), ...cartons(10, 6, 3, 3), ...cartons(-20, -10, 3, 3), ...cartons(-20, 2, 3, 3)] },
+  { name: 'Poussée générale', brief: 'Trois moteurs HS. Tout le monde pousse. Oui, vous aussi.',
+    cars: [car(30, -12, '', { pannes: ['moteur'] }), car(30, 0, 'guimauve', { pannes: ['moteur'] }), car(30, 12, 'toupie', { pannes: ['moteur'] })], engins: true },
+  { name: 'Glace à l\'envers', brief: 'Sol gelé et direction inversée. Gauche, c\'est droite. Bonne chance.',
+    cars: [car(36, -6, '', { pannes: ['inverse'] }), car(36, 6, 'toupie')], ice: true, boxes: [bar(0, 0, 18, Math.PI / 2)] },
+  { name: 'Noir et laser', brief: 'Dans le noir, avec la zone interdite. Repérez le laser avant d\'y entrer.',
+    cars: [car(36, -8, 'fusee'), car(36, 8, 'guimauve')], dark: true, lamps: lampRow([55, -4], [55, 4], [0, -12], [0, 12]), zone: { x0: -35, x1: -12, z0: -36, z1: 36 } },
+  { name: 'Le grand saut', brief: 'Mur de barrières et zone interdite. Le méga-tremplin est là. Visez bien.',
+    cars: [car(42, -10, 'fusee'), car(42, 0, ''), car(42, 10, 'kangourou')], boxes: across(-36), props: [pr('grande', -2, 0), pr('rampe', -2, 12), pr('rampe', -2, -12)], zone: { x0: -33, x1: -14, z0: -36, z1: 36 }, engins: true },
+  { name: 'Embouteillage', brief: 'Six voitures, six problèmes. Organisez-vous.',
+    cars: [car(20, -15, 'brique'), car(20, 0, 'savonnette'), car(20, 15, 'limousine', { pannes: ['inverse'] }), car(40, -15, 'guimauve', { flat: 2, pannes: ['pneu'] }), car(40, 0, 'monster'), car(40, 15, '', { pannes: ['moteur'] })],
+    boxes: [bol(-10, -12), bol(-10, 0), bol(-10, 12)], engins: true },
+  { name: 'Le grand final', brief: 'Les huit modèles. Glace, laser et nuit. Le trou vous attend. Moi aussi.',
+    cars: [car(20, -21, 'guimauve'), car(20, -7, 'brique'), car(20, 7, 'toupie'), car(20, 21, 'fusee'), car(42, -21, 'savonnette'), car(42, -7, 'monster'), car(42, 7, 'limousine'), car(42, 21, 'kangourou')],
+    ice: true, dark: true, lamps: lampRow([58, -4], [58, 4], [0, -15], [0, 15], [-30, 0]), zone: { x0: -36, x1: -18, z0: -36, z1: 36 }, props: [pr('grande', -8, 0), pr('rampe', -8, 14), pr('rampe', -8, -14)], engins: true },
+];
+
+export function coopLevel(st) {
+  const D = COOP_LEVELS[Math.min(st.lv || 0, COOP_LEVELS.length - 1)];
+  const cars = D.cars.map((c, i) => {
+    const hex = COOP_COLORS[i % COOP_COLORS.length];
+    const tname = c.type ? CAR_TYPES[c.type].name : 'VOITURE';
+    const st2 = c.tag2 || (c.pannes || []).map((k) => ({ moteur: 'MOTEUR HS', inverse: 'DIRECTION INVERSÉE', pneu: 'PNEU CREVÉ' }[k])).filter(Boolean)[0] || (c.dmg ? 'SANS ROUE' : '');
+    return { ...c, type: c.type || undefined, hex, coop: true, tag: [tname, st2].filter(Boolean).join(' · ') };
+  });
+  const extra = [];
+  if (D.tow != null) { const c = cars[D.tow]; extra.push({ kind: 'remorque', x: c.x + 4.6, z: c.z, yaw: L, tow: D.tow }); }
+  if (D.engins) extra.push({ kind: 'chariot', x: 52, z: -30, yaw: L }, { kind: 'grue', x: 38, z: -30, yaw: L });
+  return {
+    name: `Essai n°${(st.lv || 0) + 1} : ${D.name}`, brief: D.brief, arena: 'lab', wear: true,
+    cars: [...cars, ...extra], boxes: D.boxes || [], cones: [], propList: (D.props || []).map((p) => ({ ...p })),
+    ice: !!D.ice, dark: !!D.dark, lamps: D.lamps || [], zone: D.zone || null,
+  };
 }

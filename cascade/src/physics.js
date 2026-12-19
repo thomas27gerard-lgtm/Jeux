@@ -374,7 +374,7 @@ export class Physics {
     let { th, st, br, lift, tilt } = car.input;
     if (this.frozen) { th = 0; br = 1; lift = 0; }
     // préparation : les voitures de cascade attendent le « Action ! » (frein serré)
-    if (this.lockStunt && (car.spec.stunt || car.spec.team != null)) { th = 0; br = 1; }
+    if (this.lockStunt && (car.spec.stunt || car.spec.team != null || car.spec.coop)) { th = 0; br = 1; }
     // pilote automatique (course de chars en solo)
     else if (car.ai && !car.seats[0]) { const o = car.ai(car, dt); th = o.th; st = o.st; br = 0; if (car.wantFlip) { car.wantFlip = false; this.flip(car); } }
     // prise sans conducteur : le robot cascadeur fonce tout droit
@@ -388,7 +388,7 @@ export class Physics {
     const T = car.tr;
     T.rocketOn = 0;
     const CT = CAR_TYPES[car.spec.type];
-    const live = this.take || (car.spec.team != null && !this.lockStunt);
+    const live = this.take || ((car.spec.team != null || car.spec.coop) && !this.lockStunt);
     // Fusée (type) : le réservoir se remplit doucement en dehors des prises
     if (CT?.rocket && !car.input.boost) T.fuel = Math.min(3, T.fuel + dt * 0.3);
     // Kangourou : Maj = saut (les ressorts se détendent), quand les roues touchent le sol

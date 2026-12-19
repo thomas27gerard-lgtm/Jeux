@@ -4,7 +4,7 @@
 // -> 'result' (la photo et les points) -> niveau suivant (réussi) ou on recommence (raté).
 import * as THREE from 'three';
 import { IS_MOBILE } from './touch.js';
-import { GM_NAMES, TEAMS, CHARS_LAPS, CHARS_WIN, CHAR_PROPS, trouLevel, charsLevel, charsAI, charsGift, ringAngle, lapsOf, charsType } from './modes.js';
+import { GM_NAMES, TEAMS, CHARS_LAPS, CHARS_WIN, CHAR_PROPS, trouLevel, charsLevel, charsAI, charsGift, ringAngle, lapsOf, charsType, coopLevel, COOP_LEVELS } from './modes.js';
 import { Arena } from './arena.js';
 import { CarMesh } from './carmesh.js';
 import { EnginMesh } from './enginmesh.js';
@@ -14,7 +14,7 @@ import { Fx } from './fx.js';
 import { Physics, VEH } from './physics.js';
 import { Player } from './player.js';
 import { Voice, randLine } from './voice.js';
-import { LEVELS, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NAMES, circuitBoxes, inHole, overHole } from './levels.js';
+import { LEVELS, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NAMES, circuitBoxes, inHole, overHole, inZone } from './levels.js';
 import { PROPS, makePropMesh } from './props.js';
 import { makeRocket } from './items3d.js';
 import * as A from './audio.js';
@@ -85,8 +85,8 @@ export class Game {
   lvl(st = this.st) {
     const gm = st.gm || 'cascade';
     if (gm !== 'cascade') {
-      const key = `${gm}|${st.gen}|${st.seed}`;
-      if (this._lk !== key) { this._lk = key; this._lc = gm === 'trou' ? trouLevel(st) : charsLevel(st); }
+      const key = `${gm}|${st.gen}|${st.seed}|${st.lv}`;
+      if (this._lk !== key) { this._lk = key; this._lc = gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : charsLevel(st); }
       return this._lc;
     }
     if (this._lk !== st.lv) {
@@ -142,7 +142,7 @@ export class Game {
     const from = m.from || this.net.id || 1;
     const gm = hs.gm || 'cascade';
     // quand peut-on porter / tourner des accessoires, et pousser ?
-    const prepping = gm === 'cascade' ? hs.s === 'prep' || hs.s === 'attente' : gm === 'trou' ? true : hs.s === 'pose' || hs.s === 'attente';
+    const prepping = gm === 'cascade' ? hs.s === 'prep' || hs.s === 'attente' : (gm === 'trou' || gm === 'coop') ? true : hs.s === 'pose' || hs.s === 'attente';
     const canPush = gm === 'cascade' ? prepping : true;
     switch (m.a) {
       case 'drive':
@@ -243,7 +243,9 @@ export class Game {
   modeReload() {
     const hs = this.hs, P = this.phys;
     hs.gen++;
-    P.loadLevel(this.lvl(hs));
+    const L = this.lvl(hs);
+    P.loadLevel(L);
+    hs.lamps = (L.lamps || []).map(([x, z]) => [x, 0, z, 0]);
     P.lockStunt = true; P.take = false;
     this.modeSetup();
   }
@@ -261,11 +263,45 @@ export class Game {
   // Entrée de l'hôte : départ, manche suivante, ou nouvelle partie
   modeStart() {
     const hs = this.hs;
-    if (hs.s === 'attente' || hs.s === 'pose') { hs.s = 'count'; hs.stT = 3; this.sayAll('action_eva'); }
+    if (hs.gm === 'coop' && hs.s === 'jeu') { this.modeReload(); hs.s = 'count'; hs.stT = 3; this.sayAll('reset'); return; } // recommencer l'essai
+    if (hs.s === 'attente' || hs.s === 'pose') { hs.s = 'count'; hs.stT = 3; this.sayAll(hs.gm === 'coop' ? 'c' + hs.lv : 'action_eva'); }
     else if (hs.s === 'fin') {
-      Object.assign(hs, { seed: 1 + Math.floor(Math.random() * 1e9), cnt: [0, 0], pts: [0, 0], laps: [0, 0], manche: 1, placed: [], gifts: null, win: null, tl: 0, s: 'attente' });
+      Object.assign(hs, { seed: 1 + Math.floor(Math.random() * 1e9), cnt: [0, 0], pts: [0, 0], laps: [0, 0], manche: 1, placed: [], gifts: null, win: null, tl: 0, s: 'attente', lv: 0 });
       this.modeReload();
       this.sayAll(hs.gm + '_intro');
+    }
+  }
+  // Crash-Trou coop : toutes les voitures de l'essai dans le trou, puis l'essai suivant
+  coopTick(dt) {
+    const hs = this.hs, P = this.phys, L = this.lvl(hs);
+    if (hs.s === 'count' && hs.stT <= 0) { hs.s = 'jeu'; hs.tl = 0; P.lockStunt = false; }
+    if (hs.s === 'jeu') hs.tl += dt;
+    let cnt = 0, need = 0;
+    for (const c of P.cars) {
+      if (!c.spec.coop) continue;
+      need++;
+      if (c.done) { cnt++; continue; }
+      const cp = c.body.position;
+      if (hs.s === 'jeu' && (inHole(cp.x, cp.y, cp.z) || (overHole(cp.x, cp.z) && cp.y < -0.2))) {
+        c.holeT = (c.holeT || 0) + dt;
+        if (c.holeT > 1.2) { P.retire(c); cnt++; this.modeEv(`Dans le trou : ${cnt} / ${need}`); if (!(this.cool.trou > 0)) { this.cool.trou = 6; this.sayAll('trou_eva'); } }
+      }
+      // zone interdite : le laser brûle les mannequins qui y entrent en voiture (ils sont éjectés)
+      if (L.zone && inZone(L.zone, cp.x, cp.z) && c.seats.some(Boolean)) {
+        c.seats = c.seats.map(() => 0); c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
+        if (!(this.cool.zone > 0)) { this.cool.zone = 8; this.sayAll('zone'); }
+      }
+    }
+    for (const c of P.cars) if (c.kind !== 'car' && L.zone && inZone(L.zone, c.body.position.x, c.body.position.z) && c.seats.some(Boolean)) c.seats = c.seats.map(() => 0);
+    hs.cnt = [cnt, 0]; hs.need = [need, 0];
+    if (hs.s === 'jeu' && need > 0 && cnt >= need) {
+      hs.s = 'reussi'; hs.stT = 4.5; this.sayAll(hs.lv + 1 >= COOP_LEVELS.length ? 'coop_fin' : 'coop_ok');
+      const best = +(localStorage.getItem('tass-coop') || 0); if (hs.lv + 1 > best) localStorage.setItem('tass-coop', String(hs.lv + 1));
+    }
+    if (hs.s === 'reussi' && hs.stT <= 0) {
+      if (hs.lv + 1 >= COOP_LEVELS.length) { hs.s = 'fin'; return; }
+      hs.lv++; this.modeReload(); hs.s = 'count'; hs.stT = 6;
+      this.sayAll('c' + hs.lv);
     }
   }
   modeEv(txt) { const hs = this.hs; hs.evId = (hs.evId || 0) + 1; hs.ev.push([hs.evId, txt, 0]); if (hs.ev.length > 10) hs.ev.splice(0, hs.ev.length - 10); }
@@ -273,6 +309,7 @@ export class Game {
     const hs = this.hs, P = this.phys;
     hs.stT -= dt;
     P.events = [];
+    if (hs.gm === 'coop') { this.coopTick(dt); return; }
     if (hs.s === 'count' && hs.stT <= 0) { hs.s = hs.gm === 'trou' ? 'jeu' : 'course'; hs.tl = 0; P.lockStunt = false; this.modeSetup(); }
     if (hs.gm === 'trou') {
       if (hs.s === 'jeu') hs.tl += dt;
@@ -571,6 +608,7 @@ export class Game {
   }
 
   modeEnterLabel(st) {
+    if (st.gm === 'coop') return st.s === 'attente' ? 'COMMENCER' : st.s === 'jeu' ? 'RECOMMENCER L\'ESSAI' : st.s === 'fin' ? 'REJOUER' : '';
     if (st.s === 'attente') return st.gm === 'trou' ? 'COMMENCER LA COURSE' : 'COMMENCER (manche 1)';
     if (st.s === 'pose') return `PARTEZ ! (manche ${st.manche || 1})`;
     if (st.s === 'fin') return 'REJOUER';
@@ -582,7 +620,12 @@ export class Game {
     const team = (t, txt) => `<b style="color:${T[t].css}">${T[t].name} ${txt}</b>`;
     const solo = this.solo, myT = this.teamOf(this.myId());
     let phase = '', line = '', scr = {};
-    if (gm === 'trou') {
+    if (gm === 'coop') {
+      const D = COOP_LEVELS[st.lv || 0] || COOP_LEVELS[0], c = (st.cnt || [0])[0], n = (st.need || [0])[0];
+      phase = { attente: 'En attente', count: 'PRÊTS…', jeu: '● ESSAI EN COURS', reussi: 'RÉUSSI !', fin: 'TERMINÉ' }[st.s] || '';
+      line = `Essai n°${(st.lv || 0) + 1}/${COOP_LEVELS.length} : <b>${D.name}</b> · voitures dans le trou : <b>${c} / ${n}</b>`;
+      scr = { title: `ESSAI N°${(st.lv || 0) + 1} · ${D.name.toUpperCase()}`, timer: `${c} / ${n}`, cars: phase, note: D.brief };
+    } else if (gm === 'trou') {
       const c = st.cnt || [0, 0], n = st.need || [0, 0];
       phase = { attente: 'En attente', count: 'PRÊTS…', jeu: '● COURSE EN COURS', fin: 'TERMINÉ' }[st.s] || '';
       line = solo ? `${team(0, `${c[0]} / ${n[0]}`)} voitures dans le trou${st.best ? ` · record : ${mmss(st.best)}` : ''}`
@@ -598,7 +641,7 @@ export class Game {
     }
     hud.top(`${GM_NAMES[gm]} <span class="phase ${st.s === 'jeu' || st.s === 'course' ? 'take' : st.s}">${phase}</span>`, st.s === 'jeu' || st.s === 'course' ? mmss(st.tl) : st.s === 'count' ? String(Math.max(1, Math.ceil(st.stT))) : '', line, false);
     this.arena.drawScreen({ ...scr, color: st.s === 'jeu' || st.s === 'course' ? '#ff4040' : '#7fd4ff' });
-    const intro = gm === 'trou' ? (solo ? 'Mets les 25 voitures ORANGE dans le trou le plus vite possible.' : 'Deux équipes, 25 voitures chacune. La première équipe qui a mis toutes ses voitures dans le trou gagne.') + '<br>Certaines sont en panne (pneu crevé, moteur HS, double volant, remorque…) : poussez-les à deux, ou prenez le chariot et la grue.'
+    const intro = gm === 'coop' ? `Crash-Trou en équipe : ${COOP_LEVELS.length} essais de plus en plus durs. À chaque essai, mettez TOUTES les voitures dans le trou.<br>Chaque voiture a son caractère (Guimauve, Brique, Toupie, Fusée…). Poussez à deux, prenez la grue, sautez, évitez le laser.` : gm === 'trou' ? (solo ? 'Mets les 25 voitures ORANGE dans le trou le plus vite possible.' : 'Deux équipes, 25 voitures chacune. La première équipe qui a mis toutes ses voitures dans le trou gagne.') + '<br>Certaines sont en panne (pneu crevé, moteur HS, double volant, remorque…) : poussez-les à deux, ou prenez le chariot et la grue.'
       : `Une voiture par équipe, ${CHARS_LAPS} tours de piste. La première arrivée marque 1 point (premier à ${CHARS_WIN}).<br>Après chaque manche, chaque équipe pose un nouvel accessoire sur la piste. Voiture cassée ? grue, chariot, ou poussez-la à deux.`;
     { const sb = document.getElementById('start'); if (sb && sb.dataset.gm !== gm) { sb.dataset.gm = gm; sb.textContent = 'Commencer la partie'; } }
     hud.wait(st.s === 'attente', `${intro}<br><br>` + (this.isHost ? (IS_MOBILE ? 'Appuie sur <b>Commencer</b>.' : 'Appuie sur <b>Entrée</b> pour commencer.') : 'L\'hôte va lancer la partie…'), this.isHost, solo ? '' : this.net.code);
@@ -609,6 +652,13 @@ export class Game {
     const team = (t) => `<span style="color:${T[t].css}">${T[t].name}</span>`;
     if (s === 'jeu' || s === 'course') A.alarm();
     if (s === 'attente' && st.gm === 'chars') { const ct = CAR_TYPES[charsType(st)]; hud.big(`Manche ${st.manche || 1} : ${ct.name}`, '#ffc61a', 6, ct.desc); }
+    if (st.gm === 'coop') {
+      const D = COOP_LEVELS[st.lv || 0] || COOP_LEVELS[0];
+      if (s === 'count') { hud.big(`Essai n°${(st.lv || 0) + 1} : ${D.name}`, '#ffc61a', 5.5, D.brief); A.alarm(); }
+      if (s === 'reussi') { hud.big('ESSAI RÉUSSI !', '#7fd4ff', 4, (st.lv || 0) + 1 < COOP_LEVELS.length ? 'Essai suivant dans un instant…' : ''); A.success(); }
+      if (s === 'fin') { hud.big('LES 20 ESSAIS SONT RÉUSSIS !', '#7fd4ff', 12, 'É.V.A. est presque impressionnée. Entrée pour rejouer.'); A.success(); }
+      return;
+    }
     if (s === 'manche') { hud.big(`${T[st.win].name} GAGNE LA MANCHE !`, T[st.win].css, 4, `Score : ${team(0)} ${st.pts[0]} - ${st.pts[1]} ${team(1)}`); A.success(); }
     if (s === 'pose') {
       const g = st.gifts || [], my = this.teamOf(this.myId());
@@ -746,7 +796,9 @@ export class Game {
     if (this.isHost) this.hostUpdate(dt); else this.clientUpdate();
     const me = this.me, st = this.st, id = this.myId();
     const gmode = st.gm || 'cascade';
-    const prepping = gmode === 'cascade' ? st.s === 'prep' || st.s === 'attente' : gmode === 'trou' ? true : st.s === 'pose' || st.s === 'attente';
+    // zone interdite (Crash-Trou coop) : le laser brûle le mannequin à pied, il revient au départ
+    { const Lz = this.lvl(st).zone; if (Lz && me.mode === 'foot' && inZone(Lz, me.pos.x, me.pos.z)) { this.hud.big('BRÛLÉ PAR LE LASER', '#ff4040', 1.5, 'Zone interdite aux mannequins'); A.fail?.(); this.respawn(); } }
+    const prepping = gmode === 'cascade' ? st.s === 'prep' || st.s === 'attente' : (gmode === 'trou' || gmode === 'coop') ? true : st.s === 'pose' || st.s === 'attente';
     const isCam = st.cam === id;
     // E : bouton rouge, ou monter / descendre
     if (input.enterPressed) {
@@ -771,7 +823,7 @@ export class Game {
     this.camZoom = isCam && me.mode !== 'seat' && input.mouseR && (st.s === 'take' || st.s === 'count');
     if (isCam && me.mode !== 'seat' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(false);
     if (!st.cam && me.mode === 'foot' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(true);
-    if (input.startPressed && this.isHost && (st.s === 'attente' || st.s === 'prep' || ((st.gm || 'cascade') !== 'cascade' && (st.s === 'pose' || st.s === 'fin')))) this.net.act('start');
+    if (input.startPressed && this.isHost && (st.s === 'attente' || st.s === 'prep' || ((st.gm || 'cascade') !== 'cascade' && (st.s === 'pose' || st.s === 'fin' || (st.gm === 'coop' && st.s === 'jeu'))))) this.net.act('start');
     if (input.chasePressed) this.chase = !this.chase;
     // conduite
     if (me.mode === 'seat') {
@@ -1139,7 +1191,7 @@ export class Game {
     } else {
       const n = me.mode === 'foot' ? this.nearestCar() : null;
       const gmode = st.gm || 'cascade';
-      const prepping = gmode === 'cascade' ? st.s === 'prep' || st.s === 'attente' : gmode === 'trou' ? true : st.s === 'pose' || st.s === 'attente';
+      const prepping = gmode === 'cascade' ? st.s === 'prep' || st.s === 'attente' : (gmode === 'trou' || gmode === 'coop') ? true : st.s === 'pose' || st.s === 'attente';
       let p = '';
       if (me.mode === 'foot' && this.nearReset()) p = '<b>E</b> : bouton rouge (recommencer le niveau)';
       else if (held >= 0) p = `Tu portes : <b>${PROPS[this.props[held].userData.type].name}</b> · <b>F</b> poser · <b>R</b> tourner`;

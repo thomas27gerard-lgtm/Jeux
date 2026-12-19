@@ -1,6 +1,7 @@
 // La réalisatrice : la voix du plateau qui commente vos cascades.
 // Voix de synthèse du navigateur (français) + sous-titres.
 import * as A from './audio.js';
+import { COOP_LEVELS } from './modes.js';
 
 export const LINES = {
   bienvenue: ['Bienvenue sur le plateau, les cascadeurs. Ici on ne fait pas du cinéma, on fait des dégâts. Plus ça casse, plus ça paie.'],
@@ -34,6 +35,10 @@ export const LINES = {
   retourne: ['Voiture remise sur ses roues.'],
   pousse: ['Les structures sont soudées au sol. Prenez la grue.'],
   lourd: ["Trop lourd pour vos petits bras. C'est soudé au sol. La grue, s'il vous plaît."],
+  coop_intro: ["Bonjour, mannequins. Ici É.V.A. Le protocole Crash-Trou reprend. Vingt essais. Toutes les voitures dans le trou. Ensemble. Je sais, c'est beaucoup demander."],
+  coop_ok: ['Essai réussi. Notez que je ne suis pas surprise. Enfin, un peu.', "Toutes dans le trou. On passe à plus difficile. Parce que je le peux.", 'Validé. Votre prime de risque arrive. Elle est symbolique.'],
+  coop_fin: ["Vingt essais sur vingt. Je n'ai pas prévu de vingt et unième. Je vais en inventer un."],
+  zone: ['Zone interdite. Le laser vous a grillé. Ça sent le plastique.', 'Je vous avais dit : pas de mannequins dans la zone rouge.'],
   trou_intro: ["Bonjour, sujets de test. Ici É.V.A. Vous êtes de retour au laboratoire. Cinquante voitures, deux équipes, un trou. Je vous laisse faire le calcul.", "Bienvenue au laboratoire. Aujourd'hui, nous testons votre capacité à jeter des voitures dans un trou. Les résultats seront publiés. Probablement."],
   chars_intro: ["Bienvenue sur l'anneau de test. Une voiture par équipe, deux tours. Les perdants nettoieront la piste. À la main.", "Course de chars, version laboratoire. Pas de chevaux. Juste des voitures, et beaucoup de regrets."],
   action_eva: ['Trois. Deux. Un. Le test commence.', 'Départ. Essayez de ne pas décevoir la science.'],
@@ -48,7 +53,7 @@ export const LINES = {
 };
 
 // répliques importantes : elles passent toujours (elles coupent les autres)
-const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 12 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset', 'trou_intro', 'chars_intro', 'action_eva', 'gagne_0', 'gagne_1', 'fin_solo', 'manche_0', 'manche_1', 'pose']);
+const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 12 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset', 'trou_intro', 'chars_intro', 'action_eva', 'gagne_0', 'gagne_1', 'fin_solo', 'manche_0', 'manche_1', 'pose', 'coop_intro', 'coop_ok', 'coop_fin', ...Array.from({ length: 20 }, (_, i) => 'c' + i)]);
 
 let voice = null;
 function pickVoice() {
@@ -58,6 +63,9 @@ function pickVoice() {
   voice = vs.find((v) => /julie|hortense|denise|amelie|amélie|marie|audrey|female|femme|google/i.test(v.name)) || vs[0] || null;
 }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+
+// les consignes des essais coop : É.V.A. lit le titre et la consigne
+COOP_LEVELS.forEach((D, i) => { LINES['c' + i] = [`Essai numéro ${i + 1}. ${D.name}. ${D.brief}`]; });
 
 export class Voice {
   constructor(hud) { this.hud = hud; this.speaking = false; this.next = null; this.enabled = true; this.quietUntil = 0; this.token = 0; }
