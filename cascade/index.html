@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Totally Accurate Stunt Simulator</title>
+  <meta name="claude:search" content="Jeu 3D coopératif dans le navigateur : une équipe de cascadeurs prépare et filme des cascades en voiture sur un vieil aérodrome (tremplins, huile, glace, barils explosifs). Plus il y a de crashs, plus on marque de points, et la photo du caméraman multiplie le score." />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Écran titre -->
+  <div id="title" class="panel center">
+    <div class="tag">ÉQUIPE DE CASCADEURS · TOURNAGE SUR L'AÉRODROME</div>
+    <h1>TOTALLY ACCURATE<br><span class="y">STUNT SIMULATOR</span></h1>
+    <p class="sub">Préparez la cascade, conduisez, crashez tout. Plus ça casse, plus ça rapporte. La photo du caméraman multiplie les points.</p>
+    <div id="lobby-home">
+      <label class="name">Ton nom <input id="pname" maxlength="16" placeholder="Cascadeur"></label>
+      <div class="gmode"><span>Mode :</span><button data-gm="cascade">🎬 Cascades</button><button data-gm="trou">🕳️ Course au trou</button><button data-gm="chars">🏁 Course de chars</button></div>
+      <div class="btns">
+        <button id="solo">Jouer seul</button>
+        <button id="testmode">Choisir le niveau</button>
+        <button id="create">Créer une partie</button>
+      </div>
+      <div class="join"><input id="jcode" maxlength="4" placeholder="CODE"> <button id="join">Rejoindre</button></div>
+      <p id="lobby-err" class="err"></p>
+    </div>
+    <div id="lobby-test" class="hidden">
+      <p>Choisis un niveau (en solo).</p>
+      <div id="levels"></div>
+      <button id="test-back">Retour</button>
+    </div>
+    <div id="lobby-room" class="hidden">
+      <p>Code de la partie : <b id="room-code" class="code"></b></p>
+      <p class="small">Lien à envoyer : <input id="room-link" readonly> <button id="copy-link">Copier</button></p>
+      <div id="roster"></div>
+      <p class="small" id="room-mode-tip">Le créateur de la partie choisit le mode :</p>
+      <div class="gmode" id="room-gmode"><span>Mode :</span><button data-gm="cascade">🎬 Cascades</button><button data-gm="trou">🕳️ Course au trou</button><button data-gm="chars">🏁 Course de chars</button></div>
+      <button id="enter">Entrer sur le plateau</button>
+    </div>
+    <div class="keys">
+      <div><b>1. Préparation</b> : à pied, placez tremplins, huile, glace, cartons, barils (<b>F</b> porter, <b>R</b> tourner). Tremplins et dos d'âne sont soudés au sol : seule la grue les déplace.</div>
+      <div><b>2. Action !</b> (l'hôte appuie sur <b>Entrée</b> : 3, 2, 1, ça tourne) : les cascadeurs conduisent (<b>ZQSD</b>), le caméraman filme à pied (<b>clic droit</b> zoom, <b>clic gauche</b> photo).</div>
+      <div><b>3. Coupez !</b> : points des crashs × la photo. Défi + objectif réussis = niveau suivant et un nouvel accessoire au hangar.</div>
+      <div>Jusqu'à 4 joueurs. Le compteur de vitesse compte : certains sauts demandent une vitesse minimum.</div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="top">
+      <div id="lvl"></div>
+      <div id="timer">--:--</div>
+      <div id="cars"></div>
+    </div>
+    <div id="players"></div>
+    <div id="pops"></div>
+    <div id="wait" class="hidden">
+      <span id="wait-txt"></span>
+      <span id="wait-code"></span>
+      <button id="start">Commencer le tournage</button>
+    </div>
+    <div id="viewfinder" class="hidden"><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i><div class="rec">● REC</div><div id="vf-info"></div></div>
+    <div id="cross"></div>
+    <div id="big"></div>
+    <div id="prompt" class="hidden"></div>
+    <div id="sub" class="hidden"><b>LA RÉAL</b> <span id="sub-txt"></span></div>
+    <div id="controls"></div>
+    <div id="speedo" class="hidden"><div id="kmh"></div><div id="pannes"></div></div>
+    <div id="polaroid" class="hidden"></div>
+    <div id="result" class="hidden"></div>
+    <div id="vignette"></div>
+    <div id="flash"></div>
+    <div id="click-to-play" class="hidden">Clique pour jouer</div>
+    <div id="lvmenu" class="hidden"><div class="box"><h2>Choisir un niveau</h2><div id="lvmenu-list" class="lvgrid"></div><p class="small">F5 ou Échap pour fermer</p><button id="lvmenu-close">Fermer</button></div></div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
