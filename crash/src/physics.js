@@ -75,6 +75,7 @@ export class Physics {
     this.wear = false; this.mods = { dmg: 1, power: 1, push: 1 };
     this.mt = 0; this.recCar = null; this.rec = null;
     this.slotOf = () => 0;
+    this.ghostDead = () => false;
     for (const b of baseBoxes()) this.addStatic(b);
   }
 
@@ -179,6 +180,14 @@ export class Physics {
 
   onCrash(car, e) {
     const other = e.body, ct = e.contact;
+    // voiture rejouée qui suit son trajet enregistré : un choc déjà enregistré ne compte pas,
+    // mais un choc avec quelque chose de « vivant » la libère (elle redevient une voiture normale)
+    if (car.follow) {
+      const oc = this.cars.find((c) => c.body === other);
+      if (other.type === CANNON.Body.STATIC || (oc && oc.follow)) return;
+      car.follow = false;
+    }
+    if (e.body.type !== CANNON.Body.STATIC) { const oc = this.cars.find((c) => c.body === other); if (oc && oc.follow) { oc.follow = false; } }
     if (other.mass > 0 && other.mass < 60) return; // un cône ne cabosse pas une voiture
     const impact = Math.abs(ct.getImpactVelocityAlongNormal());
     if (impact < 3.5) return;
@@ -214,6 +223,7 @@ export class Physics {
     for (const car of this.cars) {
       const b = car.body, d = b.position.distanceTo(c0);
       if (d > R) continue;
+      car.follow = false;
       const k = 1 - d / R;
       const dir = b.position.vsub(c0); dir.y = Math.max(0, dir.y) + 1.4; dir.normalize();
       b.applyImpulse(dir.scale(F * k), dir.scale(-0.3));
@@ -296,6 +306,7 @@ export class Physics {
       if (d < bd) { bd = d; best = c; }
     }
     if (!best) return 'miss';
+    best.follow = false;
     car.joint = new CANNON.PointToPointConstraint(car.hook, new CANNON.Vec3(0, 0, 0), best.body, new CANNON.Vec3(0, 1.0, -0.2), 2e5);
     this.world.addConstraint(car.joint);
     return 'grab';
@@ -385,6 +396,28 @@ export class Physics {
       target.applyForce(new CANNON.Vec3(dx * f, 0, dz * f), new CANNON.Vec3(px - target.position.x, 0.1, pz - target.position.z));
     }
     this.world.step(h);
+    if (!this.frozen) this.followStep();
+  }
+
+  // voitures rejouées : tant que rien de « vivant » ne les touche, elles suivent exactement
+  // leur trajet enregistré (position, rotation, vitesse : elles gardent leur élan)
+  followStep() {
+    for (const c of this.cars) {
+      const F = c.rec?.pose; if (!c.follow || !F || !F.length) continue;
+      if (c.seats[0]) { c.follow = false; continue; }
+      const P = (c.rp ||= { i: 0, j: 0, k: 0 }); P.p ||= 0;
+      while (P.p < F.length - 2 && F[P.p + 1][0] <= this.mt) P.p++;
+      const a = F[P.p], b = F[Math.min(P.p + 1, F.length - 1)];
+      if (this.mt > F[F.length - 1][0]) { c.follow = false; continue; }
+      const k = b[0] > a[0] ? Math.min(1, Math.max(0, (this.mt - a[0]) / (b[0] - a[0]))) : 0;
+      const L = (i) => a[i] + (b[i] - a[i]) * k;
+      const B = c.body;
+      B.position.set(L(1), L(2), L(3));
+      const qa = new CANNON.Quaternion(a[4], a[5], a[6], a[7]), qb = new CANNON.Quaternion(b[4], b[5], b[6], b[7]);
+      qa.slerp(qb, k, B.quaternion);
+      B.velocity.set(L(8), L(9), L(10));
+      B.angularVelocity.set(L(11), L(12), L(13));
+    }
   }
 
   // ----- mode Boucle : enregistrer la manche en cours, rejouer les précédentes -----
@@ -395,6 +428,11 @@ export class Physics {
     if (key !== R.lastInp) { R.lastInp = key; R.inp.push([this.mt, I.th, I.st, I.br, I.horn, I.lift || 0]); }
     const seats = c.seats.map((id) => (id ? this.slotOf(id) + 1 : 0)), sk = seats.join(',');
     if (sk !== R.lastSeats) { R.lastSeats = sk; R.seats.push([this.mt, seats]); }
+    // position, rotation et vitesse 10 fois par seconde
+    if (!R.pose.length || this.mt - R.pose[R.pose.length - 1][0] >= 0.1 - 1e-6) {
+      const B = c.body, p = B.position, q = B.quaternion, v = B.velocity, w = B.angularVelocity, r = (x) => Math.round(x * 1000) / 1000;
+      R.pose.push([r(this.mt), r(p.x), r(p.y), r(p.z), r(q.x), r(q.y), r(q.z), r(q.w), r(v.x), r(v.y), r(v.z), r(w.x), r(w.y), r(w.z)]);
+    }
   }
   replay() {
     for (const c of this.cars) {
@@ -409,6 +447,7 @@ export class Physics {
       if (c.seats[0] && c.ghost) c.ghost = c.ghost.map((g, i) => (c.seats[i] ? 0 : g));
       while (P.j < R.push.length && R.push[P.j][0] <= this.mt) {
         const [, from, lx, lz, ldx, ldz] = R.push[P.j++];
+        if (this.ghostDead(c.id, from)) continue;
         const b = c.body, w = b.position.vadd(b.quaternion.vmult(new CANNON.Vec3(lx, 0, lz))), d = b.quaternion.vmult(new CANNON.Vec3(ldx, 0, ldz));
         this.push({ car: c.id, from: `g${c.id}_${from}`, px: w.x, pz: w.z, dx: d.x, dz: d.z, ghost: true });
       }
@@ -421,8 +460,10 @@ export class Physics {
       const l = qi.vmult(new CANNON.Vec3(p.px - b.position.x, 0, p.pz - b.position.z)), d = qi.vmult(new CANNON.Vec3(p.dx, 0, p.dz));
       const R = this.rec, r3 = (v) => Math.round(v * 1000) / 1000;
       const last = R.push[R.push.length - 1];
-      if (!last || last[1] !== p.from || this.mt - last[0] > 0.05) R.push.push([this.mt, p.from, r3(l.x), r3(l.z), r3(d.x), r3(d.z)]);
+      const slot = this.slotOf(p.from);
+      if (!last || last[1] !== slot || this.mt - last[0] > 0.05) R.push.push([this.mt, slot, r3(l.x), r3(l.z), r3(d.x), r3(d.z)]);
     }
+    if (!p.ghost && p.car != null) { const c = this.cars.find((x) => x.id === p.car); if (c && c.follow) c.follow = false; }
     p.until = (this.time || 0) + 0.15;
     this.pushes = this.pushes.filter((q) => !(q.from === p.from && q.car === p.car && q.cone === p.cone));
     this.pushes.push(p);

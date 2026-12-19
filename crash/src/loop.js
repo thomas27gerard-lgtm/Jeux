@@ -4,12 +4,14 @@
 // Objectif : 15 voitures dans le trou à la fin d'une manche, en 20 manches au plus.
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { LOOP, CARDS, loopTime, loopLevel, inHole, HOLE } from './levels.js';
+import { LOOP, CARDS, EVENTS, loopTime, loopLevel, inHole, HOLE } from './levels.js';
 import { Dummy } from './dummy.js';
 import * as A from './audio.js';
 
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const ONCE = ['grue', 'roquette', 'mines', 'muscle', 'blinde', 'turbo'];
+const ONCE = ['grue', 'roquette', 'mines', 'muscle', 'blinde', 'turbo', 'suivante'];
+const countTxt = (n) => (n === 0 ? 'aucune voiture' : n === 1 ? 'une seule voiture' : `${n} voitures`);
+export const loopRecord = () => +(localStorage.getItem('crashtrou-record') || 0);
 const $ = (id) => document.getElementById(id);
 
 const methods = {
@@ -20,12 +22,13 @@ const methods = {
     this.fireCD = 0; this.blastT = 0; this.rocketCD = {}; this.minesLeft = {};
     this.net.on('rocket', (m) => this.spawnRocket(m));
     this.net.on('boom', (m) => this.onBoom(m));
+    this.net.on('boomlite', (m) => { const p = new THREE.Vector3(m.x, m.y, m.z); A.thud(p); A.crash(p, 5); this.fx.dust(p, 6); });
   },
 
   // ---------- hôte ----------
   startLoop() {
     if (!this.isHost) return;
-    this.loop = { m: 0, perm: [], recs: [], dmg: [], double: [], mod: null, score: 0, best: 0, last: null };
+    this.loop = { m: 0, perm: [], recs: [], dmg: [], double: [], mod: null, score: 0, best: 0, last: null, seed: 1 + Math.floor(Math.random() * 1e9), lastEv: -9 };
     this.loopLoad(false);
   },
 
@@ -44,23 +47,34 @@ const methods = {
   loopLoad(isReset) {
     const Lp = this.loop, P = this.phys, hs = this.hs;
     const has = (k) => Lp.perm.includes(k);
-    const lv = { m: Lp.m, perm: [...Lp.perm], mod: Lp.mod, time: loopTime(Lp.perm) };
+    // événement obligatoire de temps en temps (à partir de la manche 2, jamais deux de suite)
+    if (!isReset) {
+      Lp.ev = null;
+      if (Lp.m >= 1 && Lp.m - Lp.lastEv >= 2 && Math.random() < 0.4) {
+        const pool = Object.keys(EVENTS).filter((k) => k !== Lp.mod);
+        Lp.ev = pool[Math.floor(Math.random() * pool.length)]; Lp.lastEv = Lp.m;
+      }
+    }
+    const lv = { m: Lp.m, perm: [...Lp.perm], mod: Lp.mod, ev: Lp.ev, seed: Lp.seed, time: loopTime(Lp.perm) };
     const L = loopLevel(lv);
     L.cars = L.cars.map((c, j) => (j < Lp.m && Lp.dmg[j] ? { ...c, dmg: Lp.dmg[j] } : c));
     P.wear = true;
     P.mods = { dmg: has('blinde') ? 0.5 : 1, power: has('turbo') ? 1.35 : 1, push: has('muscle') ? 1.5 : 1 };
     P.loadLevel(L);
     P.mt = 0;
-    P.cars.forEach((c, j) => { if (j < Lp.m && Lp.recs[j]) { c.rec = Lp.recs[j]; c.rp = null; } });
+    P.cars.forEach((c, j) => { if (j < Lp.m && Lp.recs[j]) { c.rec = Lp.recs[j]; c.rp = null; c.follow = !!(c.rec.pose && c.rec.pose.length); } });
     P.recCar = P.cars[Lp.m];
-    P.rec = { inp: [], push: [], seats: [], foot: [], lastInp: null, lastSeats: null };
+    P.rec = { inp: [], push: [], seats: [], foot: [], pose: [], lastInp: null, lastSeats: null };
     P.slotOf = (id) => this.slotOfId(id);
-    hs.loop = { lv, score: Lp.score, best: Lp.best, double: Lp.double.map((d, j) => (d ? j : -1)).filter((j) => j >= 0), cards: null, votes: {}, mines: [], last: Lp.last };
+    this.ghostState = {};
+    P.ghostDead = (j, slot) => !!this.ghostState[`${j}_${slot}`];
+    hs.loop = { lv, score: Lp.score, best: Lp.best, record: loopRecord(), double: Lp.double.map((d, j) => (d ? j : -1)).filter((j) => j >= 0), cards: null, votes: {}, mines: [], last: Lp.last };
     hs.lv = 0; hs.gen++; hs.s = 'brief'; hs.stT = isReset ? 1.5 : 3; hs.tl = lv.time;
     hs.ih = P.cars.map((c) => c.kind !== 'car');
     hs.lamps = (L.lamps || []).map(([x, z]) => [x, 0, z, 0]);
     this.minesLeft = {}; this.footT = 0; this.saidPause = false; this.said30 = false; this.booms = [];
     this.sayAll(isReset ? 'reset' : Lp.m === 0 ? 'boucle' : 'manche');
+    if (Lp.ev && !isReset) setTimeout(() => this.net.broadcast('say', { k: 'ev', i: Math.floor(Math.random() * 2), n: EVENTS[Lp.ev] }), 4500);
   },
 
   // l'hôte d'avant est parti : on reprend la manche en cours (les rejeux sont perdus)
@@ -69,8 +83,9 @@ const methods = {
     this.loop = { m: hl.lv.m, perm: [...hl.lv.perm], recs: [], dmg: [], double: [], mod: hl.lv.mod, score: hl.score || 0, best: hl.best || 0, last: hl.last };
     (hl.double || []).forEach((j) => { this.loop.double[j] = true; });
     P.wear = true; P.recCar = P.cars[hl.lv.m];
-    P.rec = { inp: [], push: [], seats: [], foot: [], lastInp: null, lastSeats: null };
+    P.rec = { inp: [], push: [], seats: [], foot: [], pose: [], lastInp: null, lastSeats: null };
     P.slotOf = (id) => this.slotOfId(id);
+    this.ghostState = {}; P.ghostDead = (j, slot) => !!this.ghostState[`${j}_${slot}`];
   },
 
   loopUpdate(dt) {
@@ -124,16 +139,37 @@ const methods = {
   },
 
   // fantômes à pied des manches précédentes, à l'instant présent de la manche
+  // on peut leur rouler dessus : ils s'envolent et arrêtent de pousser pour le reste de la manche
   loopGhosts() {
-    const P = this.phys, out = [];
+    const P = this.phys, out = [], GS = (this.ghostState ||= {}), dt = 1 / 30;
     P.cars.forEach((c, j) => {
       const F = c.rec?.foot; if (!F || !F.length) return;
       const rp = (c.rp ||= { i: 0, j: 0, k: 0 });
       rp.f ||= 0;
       while (rp.f < F.length - 1 && F[rp.f + 1][0] <= P.mt) rp.f++;
-      if (P.mt > F[F.length - 1][0] + 0.3) return;
-      for (const g of F[rp.f][1]) out.push([j, ...g]);
+      const alive = P.mt <= F[F.length - 1][0] + 0.3;
+      for (const g of alive ? F[rp.f][1] : []) {
+        const key = `${j}_${g[0]}`;
+        if (GS[key]) continue;
+        // percuté par une voiture qui roule ?
+        const hit = P.cars.find((o) => { const p = o.body.position, v = o.body.velocity; return Math.hypot(v.x, v.z) > 2.5 && Math.hypot(p.x - g[1], p.z - g[3]) < o.V.hx + 0.5 && Math.abs(p.y - g[2] - 0.7) < 1.6; });
+        if (hit) {
+          const v = hit.body.velocity;
+          GS[key] = { x: g[1], y: g[2] + 0.3, z: g[3], vx: v.x * 1.3, vy: 6 + Math.hypot(v.x, v.z) * 0.4, vz: v.z * 1.3, yaw: g[4], t: 0 };
+          A.thud && this.net.broadcast('boomlite', { x: g[1], y: g[2] + 1, z: g[3] });
+          if (!(this.cool.fantome > 0)) { this.cool.fantome = 20; this.sayAll('fantome'); }
+          continue;
+        }
+        out.push([j, ...g, 0]);
+      }
     });
+    // fantômes éjectés : vol balistique, puis ils disparaissent
+    for (const [key, s] of Object.entries(GS)) {
+      if (s.t > 2.5) continue;
+      s.t += dt; s.vy -= 18 * dt; s.x += s.vx * dt; s.y = Math.max(0, s.y + s.vy * dt); s.z += s.vz * dt; s.vx *= 0.98; s.vz *= 0.98;
+      const [j, slot] = key.split('_').map(Number);
+      out.push([j, slot, +s.x.toFixed(2), +s.y.toFixed(2), +s.z.toFixed(2), s.yaw, 0, 1]);
+    }
     return out;
   },
 
@@ -145,9 +181,11 @@ const methods = {
     let score = 0;
     P.cars.forEach((c, j) => { const p = c.body.position; if (c.kind === 'car' && inHole(p.x, p.y, p.z)) score += Lp.double[j] ? 2 : 1; });
     Lp.score = score; Lp.best = Math.max(Lp.best, score);
-    st.loop.score = score; st.loop.best = Lp.best;
-    st.s = 'bilan'; st.stT = 4;
-    this.sayAll(score >= LOOP.goal ? 'reussi' : 'bilan');
+    if (score > loopRecord()) localStorage.setItem('crashtrou-record', String(score));
+    st.loop.score = score; st.loop.best = Lp.best; st.loop.record = loopRecord();
+    st.s = 'bilan'; st.stT = 4.5;
+    if (score >= LOOP.goal) this.sayAll('reussi');
+    else this.net.broadcast('say', { k: 'bilan', i: Math.floor(Math.random() * 3), n: countTxt(score) });
   },
 
   drawCards() {
@@ -156,6 +194,7 @@ const methods = {
       if (ONCE.includes(k)) return !owned.has(k);
       if (k === 'temps' || k === 'nuit') return canTime;
       if (k === 'garage') return Lp.dmg.some((d) => d.some((x) => x > 0.2));
+      if (k === 'suivante') return Lp.m >= 2 && !owned.has(k);
       return true;
     });
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
@@ -187,6 +226,7 @@ const methods = {
     if (!hl) return;
     if (m.a === 'vote') { if (st.s === 'choix' && m.i >= 0 && m.i < 3) hl.votes[from] = m.i; return; }
     if (st.s !== 'play') return;
+    if (m.a === 'skip') { if (hl.lv.perm.includes('suivante')) this.loopEndRound(); return; }
     if (m.a === 'rocket' && hl.lv.perm.includes('roquette')) {
       if ((this.rocketCD[from] || 0) > P.time) return;
       this.rocketCD[from] = (P.time || 0) + 2.8;
@@ -272,6 +312,7 @@ const methods = {
       const o = this.camera.position.clone().addScaledVector(d, 0.8);
       this.net.act('rocket', { x: o.x, y: o.y, z: o.z, dx: d.x, dy: d.y, dz: d.z });
     }
+    if (perm.includes('suivante') && input.startPressed) this.net.act('skip');
     if (perm.includes('mines') && input.minePressed) {
       const f = new THREE.Vector3(-Math.sin(this.me.yaw), 0, -Math.cos(this.me.yaw)).multiplyScalar(0.8).add(this.me.pos);
       this.net.act('mine', { x: f.x, z: f.z });
@@ -285,6 +326,7 @@ const methods = {
     const perm = st.loop.lv.perm, out = [];
     if (perm.includes('roquette')) out.push(['Clic G', 'up', this.fireCD > 0 ? 'Roquette (recharge…)' : 'Roquette']);
     if (perm.includes('mines')) out.push(['G', 'down', 'Poser une mine']);
+    if (perm.includes('suivante')) out.push(['Entrée', 'flip', 'Manche suivante']);
     return out;
   },
 
@@ -315,11 +357,11 @@ const methods = {
         });
       }
       // fantômes à pied
-      for (const [j, slot, x, y, z, yaw, sp] of this.ghosts || []) {
+      for (const [j, slot, x, y, z, yaw, sp, fly] of this.ghosts || []) {
         const d = get(`f${j}_${slot}`, slot, `Manche ${j + 1}`);
         const tp = new THREE.Vector3(x, y, z);
         if (d.group.position.distanceTo(tp) > 3) d.group.position.copy(tp); else d.group.position.lerp(tp, Math.min(1, dt * 12));
-        d.group.quaternion.setFromEuler(new THREE.Euler(0, yaw + Math.PI, 0)); d.pose('walk', dt, sp);
+        d.group.quaternion.setFromEuler(new THREE.Euler(0, yaw + Math.PI, 0)); d.pose(fly ? 'fly' : 'walk', dt, sp);
       }
     }
     for (const [k, d] of this.ghostPool) if (!used.has(k)) d.group.visible = false;
@@ -353,16 +395,9 @@ const methods = {
     const inNow = (st.ih || []).reduce((a, v, i) => a + (v && this.cars[i]?.kind === 'car' ? (dbl.has(i) ? 2 : 1) : 0), 0);
     const timer = st.s === 'brief' ? L.time : st.s === 'play' ? st.tl : 0;
     hud.top(L.name, fmt(timer), `Voitures dans le trou : <b>${st.s === 'play' || st.s === 'brief' ? inNow : hl.score}</b> / ${LOOP.goal}`, st.s === 'play' && st.tl < 15);
-    // état de la voiture : celle où je suis, sinon la voiture de la manche en cours
-    const mine = this.me.mode === 'seat' ? this.cars[this.me.seat.car] : null;
-    const c = mine?.kind === 'car' ? mine : this.cars[hl.lv.m];
-    if (c && c.dmg) {
-      const h = Math.max(0, 1 - c.dmg.reduce((a, b) => a + b, 0) / 3);
-      const pct = Math.round(h * 100), col = c.stage >= 2 ? '#ff4040' : c.stage >= 1 ? '#ff9a3a' : h > 0.6 ? '#4dff7a' : '#ffd21a';
-      const txt = c.stage >= 2 ? 'ÉPAVE : roue arrachée, il faut la grue' : c.stage >= 1 ? 'MOTEUR HS : poussez à 2' : '';
-      const hex = '#' + (c.spec.hex ?? 0xffffff).toString(16).padStart(6, '0');
-      hud.set('carstate', `<span class="dot" style="background:${hex}"></span>Manche ${c.id + 1} : <b style="color:${col}">${pct} %</b><i class="bar"><i style="width:${pct}%;background:${col}"></i></i>${txt ? `<span class="warn">${txt}</span>` : ''}`);
-    } else hud.set('carstate', '');
+    // (l'état de chaque voiture est écrit au-dessus d'elle, voir carmesh.js)
+    const ev = hl.lv.ev ? `<span class="warn">⚠ ${EVENTS[hl.lv.ev]}</span> · ` : '';
+    hud.set('carstate', `${ev}Record : <b>${Math.max(hl.record || 0, loopRecord())}</b> voiture${Math.max(hl.record || 0, loopRecord()) > 1 ? 's' : ''}`);
     hud.set('perks', (hl.lv.perm || []).filter((p, i, a) => a.indexOf(p) === i).map((p) => `<span title="${CARDS[p].t}">${CARDS[p].ic}${p === 'temps' ? '×' + hl.lv.perm.filter((x) => x === 'temps').length : ''}</span>`).join(''));
     const key = [L.name, fmt(timer), hl.score, inNow, st.s].join('|');
     if (key !== this._screenKey) {
@@ -370,7 +405,7 @@ const methods = {
       this.arena.drawScreen({
         title: `MODE BOUCLE · ${L.name.toUpperCase()}`, timer: fmt(timer),
         cars: `VOITURES DANS LE TROU : ${st.s === 'play' ? inNow : hl.score} / ${LOOP.goal}`,
-        note: st.s === 'choix' ? 'CHOISISSEZ UNE CARTE' : st.s === 'bilan' ? 'FIN DE LA MANCHE' : `MEILLEUR SCORE : ${hl.best || 0}`,
+        note: st.s === 'choix' ? 'CHOISISSEZ UNE CARTE' : st.s === 'bilan' ? 'FIN DE LA MANCHE' : hl.lv.ev ? `ÉVÉNEMENT : ${EVENTS[hl.lv.ev].toUpperCase()}` : `RECORD : ${Math.max(hl.record || 0, loopRecord())}`,
         color: st.s === 'play' && st.tl < 15 ? '#ff4040' : '#ffd21a',
       });
     }
@@ -405,12 +440,12 @@ const methods = {
     const L = this.lvl(st), hl = st.loop, hud = this.hud;
     if (s !== 'choix') this._cardsOpen = false;
     if (s === 'brief') {
-      const extra = hl.last ? `Carte choisie : ${CARDS[hl.last].ic} ${CARDS[hl.last].t}` : L.brief;
+      const extra = [hl.last ? `Carte choisie : ${CARDS[hl.last].ic} ${CARDS[hl.last].t}` : L.brief, hl.lv.ev ? `⚠ Événement obligatoire : ${EVENTS[hl.lv.ev]}` : ''].filter(Boolean).join('<br>');
       hud.big(L.name, '#ffd21a', 3, extra); A.alarm();
       this.myMines = 3;
     }
     if (s === 'play') { hud.big('GO !', '#4dff7a', 1); A.beep(true); }
-    if (s === 'bilan') { hud.big(`Manche ${hl.lv.m + 1} terminée`, '#7fd4ff', 3.8, `${hl.score} voiture${hl.score > 1 ? 's' : ''} dans le trou sur ${LOOP.goal}`); A.carIn(); }
+    if (s === 'bilan') { hud.big(`Manche ${hl.lv.m + 1} terminée`, '#7fd4ff', 4.2, `${hl.score} voiture${hl.score > 1 ? 's' : ''} dans le trou sur ${LOOP.goal} (il en faut ${LOOP.goal} en une manche)`); A.carIn(); }
     if (s === 'choix') hud.big('Choisissez une carte', '#ffd21a', 1.5);
     if (s === 'fin') {
       if (hl.win) { hud.big('OBJECTIF ATTEINT !', '#4dff7a', 13, `${hl.score} voitures dans le trou en ${hl.lv.m + 1} manches. Bravo, mannequins.`); A.success(); }

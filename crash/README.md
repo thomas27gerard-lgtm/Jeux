@@ -30,8 +30,10 @@ Les commandes utiles s'affichent en bas à droite de l'écran, avec des icônes.
   **clic gauche / droit** remonter / descendre le crochet, **Espace** accrocher / lâcher.
 - **F5** en jeu (solo, ou l'hôte en multi) : menu pour sauter à n'importe quel essai.
 - **Mode boucle** (écran titre, ou F5 pour l'hôte) : manches d'1 minute. Chaque manche ajoute une voiture (couleur et « Manche N » au-dessus),
-  et toutes les voitures d'avant rejouent leurs commandes (on peut les dévier) en gardant leurs dégâts.
-  Usure : moteur HS (pousser à 2), puis roue arrachée (seule la grue la porte). Objectif : 15 voitures dans le trou, 20 manches max.
+  et toutes les voitures d'avant rejouent leur trajet exact (position et vitesse) tant que rien ne les touche ; un choc les libère. Elles gardent leurs dégâts.
+  L'état de chaque voiture est écrit au-dessus d'elle. Les mannequins fantômes rejouent aussi, et on peut les écraser.
+  Obstacles simples posés au début, événements obligatoires de temps en temps (glace, nuit, laser, sans freins…), carte « manche suivante » (Entrée) dès la manche 3.
+  Usure : moteur HS (pousser à 2), puis roue arrachée (seule la grue la porte). Objectif : 15 voitures dans le trou à la fin d'une même manche, 20 manches max. Record gardé dans le navigateur.
   Entre les manches, on vote pour une carte : grue, +30 s, lance-roquettes (clic gauche à pied), mines (G), gros bras, blindage, moteur gonflé, garage, glace ou nuit (avec récompense).
 - **Mode test** (écran titre) : en solo, choisis n'importe quel essai, sans chrono. En jeu, **N** / **P** passent à l'essai suivant / précédent.
 - Le premier qui monte conduit, les suivants sont passagers. L'hôte lance les essais avec **Entrée**.

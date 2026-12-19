@@ -142,7 +142,7 @@ export class Game {
         if (hs.s === 'attente') break;
         if (!(this.cool.reset > 0)) { this.cool.reset = 2; if (hs.loop) this.loopLoad(true); else this.hostLoad(hs.lv, true); }
         break;
-      case 'vote': case 'rocket': case 'mine':
+      case 'vote': case 'rocket': case 'mine': case 'skip':
         this.loopAct(m, from);
         break;
       case 'lamp': {

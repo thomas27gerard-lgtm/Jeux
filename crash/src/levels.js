@@ -338,9 +338,31 @@ export const CARDS = {
   blinde: { t: 'Blindage', d: 'Toutes les voitures prennent deux fois moins de dégâts.', ic: '🛡️' },
   turbo: { t: 'Moteur gonflé', d: '+35 % de puissance pour toutes les voitures.', ic: '🔥' },
   garage: { t: 'Garage', d: 'Répare toutes les voitures de moitié, tout de suite.', ic: '🔧' },
+  suivante: { t: 'Bouton « manche suivante »', d: 'Débloque la touche Entrée : finir la manche tout de suite, sans attendre la fin de la minute.', ic: '⏭️' },
   glace: { t: 'Patinoire', d: 'Prochaine manche sur la glace. Récompense : la voiture de cette manche compte double.', ic: '🧊', hard: true },
   nuit: { t: 'Panne de courant', d: 'Prochaine manche dans le noir. Récompense : +30 secondes pour toutes les manches.', ic: '🌑', hard: true },
 };
+// événements obligatoires (tirés au hasard de temps en temps, on ne choisit pas)
+export const EVENTS = {
+  glace: 'sol en glace', nuit: 'panne de courant', laser: 'zone laser au milieu',
+  freins: 'la nouvelle voiture n\'a plus de freins', inverse: 'direction inversée sur la nouvelle voiture', moteur: 'la nouvelle voiture n\'a pas de moteur',
+};
+// petit générateur pseudo-aléatoire : mêmes obstacles chez tout le monde
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+// obstacles simples posés au début de la partie (ils restent toute la partie)
+function loopObstacles(seed) {
+  const R = rng(seed), out = [], used = [];
+  for (let tries = 0; out.length < 7 && tries < 200; tries++) {
+    const x = -11 + R() * 23, z = -21 + R() * 42;
+    if (used.some(([ux, uz]) => Math.hypot(ux - x, uz - z) < 7)) continue;
+    used.push([x, z]);
+    const t = R();
+    if (t < 0.4) out.push(barrier(x, z, 4 + R() * 3, R() * Math.PI));
+    else if (t < 0.7) out.push(wallC(x, z, 0.8 + R() * 1.2, 0.8 + R() * 1.2, 1.2));
+    else { for (let i = 0; i < 3; i++) out.push(bollard(x + (i - 1) * 1.6 * Math.cos(t * 9), z + (i - 1) * 1.6 * Math.sin(t * 9))); }
+  }
+  return out;
+}
 export const loopTime = (perm) => Math.min(LOOP.maxTime, LOOP.baseTime + 30 * perm.filter((p) => p === 'temps').length);
 // niveau de la manche m (même résultat chez tout le monde)
 export function loopLevel(d) {
@@ -349,14 +371,16 @@ export function loopLevel(d) {
     const [x, z] = SPOTS[j % SPOTS.length];
     cars.push({ x, z, yaw: L, color: 0, hex: loopColor(j), manche: j });
   }
+  if (d.ev === 'freins' || d.ev === 'inverse' || d.ev === 'moteur') cars[d.m].pannes = [d.ev];
   if (d.perm.includes('grue')) cars.push({ kind: 'grue', x: 4, z: -21, yaw: 0 });
-  const dark = d.mod === 'nuit';
+  const dark = d.mod === 'nuit' || d.ev === 'nuit';
   return {
     loop: true,
     name: `Manche ${d.m + 1} / ${LOOP.rounds}`,
     brief: d.m === 0 ? 'Mettez la voiture dans le trou. Chaque manche sera rejouée ensuite.' : `La voiture de la manche ${d.m + 1} arrive. Les ${d.m} autres rejouent leur trajet.`,
-    time: d.time, ice: d.mod === 'glace', dark,
+    time: d.time, ice: d.mod === 'glace' || d.ev === 'glace', dark,
     lamps: dark ? [[26, -3], [26, 3], [12, -10], [12, 10], [-8, 0]] : undefined,
-    cars, boxes: [], cones: [],
+    zone: d.ev === 'laser' ? { x0: -13, x1: -6, z0: -26, z1: 26 } : undefined,
+    cars, boxes: loopObstacles(d.seed || 1), cones: [],
   };
 }

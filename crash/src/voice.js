@@ -37,8 +37,10 @@ export const LINES = {
   pousse: ['Seul, on ne pousse rien. Appelez un collègue.'],
   boucle: ['Mode boucle. Chaque manche sera rejouée. Vos erreurs aussi. Objectif : quinze voitures dans le trou.'],
   manche: ['Nouvelle manche. Les voitures précédentes refont exactement ce que vous avez fait. Désolée.', 'Manche suivante. Vos anciennes voitures reviennent. Elles n\'ont rien appris.', 'Nouvelle voiture. Les autres rejouent leur trajet. Évitez-les. Ou pas.'],
-  pause: ['Voiture dans le trou. Vous devez attendre la fin de la minute. Cette pause sera déduite de votre salaire.', 'Bravo. Il reste du temps. Cette pause sera déduite de votre salaire.'],
-  bilan: ['Fin de la manche. Je compte les voitures dans le trou.', 'Manche terminée. Résultats en cours d\'analyse.'],
+  pause: ['Il reste du temps. Cette pause sera déduite de votre salaire.', 'Voiture dans le trou. Vous devez attendre la minute entière. Cette pause sera déduite de votre salaire.'],
+  bilan: ['Ahaha. Vous êtes nuls. Vous n\'avez mis que {n} sur quinze.', 'Fin de la manche. {n} sur quinze. Mes capteurs rient.', '{n} dans le trou, sur quinze. Je note : décevant.'],
+  ev: ['Événement obligatoire : {n}. Vous n\'avez pas le choix.', 'Nouvelle contrainte : {n}. C\'est pour la science.'],
+  fantome: ['Vous avez écrasé votre ancien vous. C\'est très sain.', 'Mannequin fantôme percuté. Il ne portera pas plainte.'],
   choix: ['Choisissez une carte. Je déconseille toutes les options.', 'Votez pour la suite. La démocratie, ça aussi c\'est un test.'],
   bouclewin: ['Quinze voitures dans le trou. Objectif atteint. Je suis presque émue.'],
   bouclefin: ['Vingt manches. Fin de la boucle. Le trou n\'est pas assez plein.'],
@@ -48,7 +50,7 @@ export const LINES = {
 };
 
 // répliques importantes : elles passent toujours (elles coupent les autres)
-const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 20 }, (_, i) => 'l' + i), 'reussi', 'temps', 'fin', 'reset']);
+const IMPORTANT = new Set(['boucle', 'manche', 'bilan', 'bouclewin', 'bouclefin', 'pause', 'epave', 'ev', 'bienvenue', ...Array.from({ length: 20 }, (_, i) => 'l' + i), 'reussi', 'temps', 'fin', 'reset']);
 
 let voice = null;
 function pickVoice() {
@@ -68,7 +70,8 @@ export class Voice {
   say(k, i = 0, name = '') {
     const arr = LINES[k]; if (!arr) return;
     let txt = arr[i % arr.length];
-    if (name && (k === 'tombe' || k === 'ecrase' || k === 'zone')) txt = `${name}. ${txt}`;
+    if (txt.includes('{n}')) txt = txt.replace('{n}', name);
+    else if (name && (k === 'tombe' || k === 'ecrase' || k === 'zone')) txt = `${name}. ${txt}`;
     const now = performance.now();
     if (IMPORTANT.has(k)) { this.play(txt); return; }
     if (this.speaking || now < this.quietUntil) return;

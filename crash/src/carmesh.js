@@ -324,22 +324,35 @@ export class CarMesh {
     this.lights[0].visible = front < 0.55; this.lights[1].visible = back < 0.55;
   }
 
-  // « Manche N » au-dessus de la voiture (mode Boucle)
+  // « Manche N » et l'état de la voiture au-dessus d'elle (mode Boucle)
   makeLabel(n, hex) {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 72;
-    const x = c.getContext('2d');
-    x.fillStyle = 'rgba(0,0,0,.55)'; x.beginPath(); x.roundRect(8, 6, 240, 60, 14); x.fill();
-    x.fillStyle = '#' + hex.toString(16).padStart(6, '0'); x.fillRect(20, 18, 14, 36);
-    x.font = '800 36px Arial'; x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText(`Manche ${n}`, 140, 50);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const c = (this.labelCanvas = document.createElement('canvas')); c.width = 320; c.height = 128;
+    const t = (this.labelTex = new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false }));
-    sp.scale.set(1.9, 0.53, 1); sp.renderOrder = 6;
-    this.scene.add(sp); this.label = sp;
+    sp.scale.set(2.2, 0.88, 1); sp.renderOrder = 6;
+    this.scene.add(sp); this.label = sp; this.labelN = n; this.labelHex = hex; this.labelKey = '';
+  }
+  drawLabel() {
+    const h = Math.max(0, 1 - this.dmg.reduce((a, b) => a + b, 0) / 3), pct = Math.round(h * 100);
+    const key = pct + '|' + this.stage;
+    if (key === this.labelKey) return;
+    this.labelKey = key;
+    const x = this.labelCanvas.getContext('2d'), W = 320;
+    x.clearRect(0, 0, W, 128);
+    x.fillStyle = 'rgba(0,0,0,.6)'; x.beginPath(); x.roundRect(6, 4, W - 12, 120, 16); x.fill();
+    x.fillStyle = '#' + this.labelHex.toString(16).padStart(6, '0'); x.fillRect(18, 16, 16, 40);
+    x.font = '800 36px Arial'; x.textAlign = 'left'; x.fillStyle = '#fff'; x.fillText(`Manche ${this.labelN}`, 46, 50);
+    const col = this.stage >= 2 ? '#ff4040' : this.stage >= 1 ? '#ff9a3a' : h > 0.6 ? '#4dff7a' : '#ffd21a';
+    x.fillStyle = '#0008'; x.fillRect(18, 66, 200, 16); x.fillStyle = col; x.fillRect(18, 66, 2 * pct, 16);
+    x.font = '800 26px Arial'; x.fillText(`${pct} %`, 230, 84);
+    x.font = '800 22px Arial'; x.fillStyle = col;
+    x.fillText(this.stage >= 2 ? 'ÉPAVE : la grue !' : this.stage >= 1 ? 'MOTEUR HS : poussez' : 'En état de rouler', 18, 112);
+    this.labelTex.needsUpdate = true;
   }
 
   update(dt, t, fx) {
     const g = this.group;
-    if (this.label) this.label.position.set(this.pos.x, this.pos.y + 1.9 + Math.sin(t * 2 + this.id) * 0.05, this.pos.z);
+    if (this.label) { this.drawLabel(); this.label.position.set(this.pos.x, this.pos.y + 2.1 + Math.sin(t * 2 + this.id) * 0.05, this.pos.z); }
     g.position.copy(this.pos); g.quaternion.copy(this.quat);
     const key = this.dmg.map((d) => Math.round(d * 20)).join(',');
     if (key !== this.dmgKey) { this.dmgKey = key; this.deform(); }
@@ -397,7 +410,7 @@ export class CarMesh {
 
   dispose() {
     this.scene.remove(this.group);
-    if (this.label) { this.scene.remove(this.label); this.label.material.map.dispose(); }
+    if (this.label) { this.scene.remove(this.label); this.labelTex.dispose(); }
     const S = sharedMats(), keep = new Set(Object.values(S));
     this.group.traverse((o) => { if (o.geometry && !keep.has(o.geometry)) o.geometry.dispose(); });
   }
