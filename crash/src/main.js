@@ -32,7 +32,8 @@ $('solo').onclick = () => { A.initAudio(); start(true); };
 // Mode test : solo, choix de l'essai, pas de chrono
 $('testmode').onclick = () => { $('lobby-home').classList.add('hidden'); $('lobby-test').classList.remove('hidden'); };
 $('test-back').onclick = () => { $('lobby-test').classList.add('hidden'); $('lobby-home').classList.remove('hidden'); };
-$('levels').innerHTML = LEVELS.map((L, i) => `<button data-lv="${i}"><b>${i + 1}</b>${L.name.replace(/^Essai n°\d+ : /, '')}</button>`).join('');
+const lvButtons = () => LEVELS.map((L, i) => `<button data-lv="${i}"><b>${i + 1}</b>${L.name.replace(/^Essai n°\d+ : /, '')}</button>`).join('');
+$('levels').innerHTML = lvButtons();
 $('levels').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; A.initAudio(); start(true, +b.dataset.lv); };
 $('create').onclick = async () => {
   A.initAudio();
@@ -77,7 +78,22 @@ const keys = new Set();
 const input = { yaw: 0, pitch: 0, mx: 0, mz: 0, sprint: false, brake: false, horn: false };
 let nextFlag = false, prevFlag = false, jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
 const sens = 0.0023;
+// Menu des essais (F5) : l'hôte (ou le joueur solo) peut sauter à n'importe quel essai
+const lvMenuOpen = () => !$('lvmenu').classList.contains('hidden');
+function toggleLvMenu(open = !lvMenuOpen()) {
+  if (!game || !game.isHost) return;
+  $('lvmenu').classList.toggle('hidden', !open);
+  if (open) {
+    $('lvmenu-list').innerHTML = lvButtons();
+    $('lvmenu-list').querySelector(`[data-lv="${game.hs.lv}"]`)?.classList.add('cur');
+    document.exitPointerLock?.(); keys.clear();
+  } else lock();
+}
+$('lvmenu-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; game.hostLoad(+b.dataset.lv); toggleLvMenu(false); };
 addEventListener('keydown', (e) => {
+  if (e.code === 'F5' && game) { e.preventDefault(); toggleLvMenu(); return; }
+  if (e.code === 'Escape' && lvMenuOpen()) { toggleLvMenu(false); return; }
+  if (lvMenuOpen()) return;
   if (e.target.tagName === 'INPUT') return;
   if (!keys.has(e.code)) {
     if (e.code === 'Space') jumpFlag = true;

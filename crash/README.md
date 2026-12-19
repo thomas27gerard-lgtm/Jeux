@@ -28,6 +28,7 @@ Les commandes utiles s'affichent en bas à droite de l'écran, avec des icônes.
 - Chariot élévateur : **clic gauche / droit** monter / descendre les fourches, **X** basculer.
 - Mini-grue : **X** sortir les pieds. Ensuite **Q D** tourner, **Z S** lever la flèche,
   **clic gauche / droit** remonter / descendre le crochet, **Espace** accrocher / lâcher.
+- **F5** en jeu (solo, ou l'hôte en multi) : menu pour sauter à n'importe quel essai.
 - **Mode test** (écran titre) : en solo, choisis n'importe quel essai, sans chrono. En jeu, **N** / **P** passent à l'essai suivant / précédent.
 - Le premier qui monte conduit, les suivants sont passagers. L'hôte lance les essais avec **Entrée**.
 
