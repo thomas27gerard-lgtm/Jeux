@@ -34,7 +34,7 @@ export class Player {
     const dir = this.moveDir.set(0, 0, 0).addScaledVector(f, input.mz).addScaledVector(r, input.mx);
     if (dir.lengthSq() > 1) dir.normalize();
     if (this.mode === 'fly') dir.set(0, 0, 0);
-    const maxSp = input.sprint ? 10.5 : 5;
+    const maxSp = input.sprint ? 14 : 7.5; // plus rapide à pied (la carte est grande)
     const acc = this.onGround ? 14 : 3;
     v.x += (dir.x * maxSp - v.x) * Math.min(1, acc * dt);
     v.z += (dir.z * maxSp - v.z) * Math.min(1, acc * dt);

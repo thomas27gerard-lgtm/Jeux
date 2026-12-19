@@ -189,3 +189,73 @@ export const nitroTex = () => canvasTex(128, 128, (g, w) => {
   g.fillStyle = '#3ab4ff';
   for (let k = 0; k < 3; k++) { const y = 100 - k * 34; g.beginPath(); g.moveTo(20, y); g.lineTo(64, y - 26); g.lineTo(108, y); g.lineTo(108, y + 12); g.lineTo(64, y - 14); g.lineTo(20, y + 12); g.fill(); }
 });
+
+// muret de circuit : béton gris, bande rouge et blanche en haut (se répète tous les 2 m)
+export const barrierTex = () => canvasTex(128, 64, (g, w, h) => {
+  g.fillStyle = '#b9b9b4'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 200; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  g.fillStyle = '#d8262a'; g.fillRect(0, 4, w / 2, 22);
+  g.fillStyle = '#f2f2f2'; g.fillRect(w / 2, 4, w / 2, 22);
+}, { repeat: [1, 1] });
+
+// le sol du circuit : herbe, boucle d'asphalte (ligne droite au sud, zigzags au nord), dépôt en béton au centre
+export function circuitFloorTex(A, I, hole, TZ) {
+  const S = 6; // pixels par mètre
+  const W = A.hx * 2 * S, H = A.hz * 2 * S;
+  const X = (x) => (x + A.hx) * S, Z = (z) => (z + A.hz) * S;
+  const rect = (g, x0, z0, x1, z1) => g.fillRect(X(x0), Z(z0), (x1 - x0) * S, (z1 - z0) * S);
+  const rrect = (g, x0, z0, x1, z1, r) => { g.beginPath(); g.roundRect(X(x0), Z(z0), (x1 - x0) * S, (z1 - z0) * S, r * S); };
+  return canvasTex(W, H, (g) => {
+    // herbe
+    g.fillStyle = '#5f8a3a'; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '20,40,10' : '170,200,90'},${Math.random() * 0.12})`; const r = 1 + Math.random() * 8; g.fillRect(Math.random() * W, Math.random() * H, r, r); }
+    // la boucle d'asphalte : tout l'extérieur, puis on remet l'herbe au milieu
+    g.fillStyle = '#3d3f43'; rrect(g, -A.hx + 1, -A.hz + 1, A.hx - 1, A.hz - 1, 16); g.fill();
+    for (let i = 0; i < 16000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${Math.random() * 0.06})`; const r = 1 + Math.random() * 3; g.fillRect(Math.random() * W, Math.random() * H, r, r); }
+    // vibreurs rouge et blanc le long du bord intérieur
+    const kerb = (x0, z0, x1, z1) => {
+      const horiz = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+      const len = horiz ? x1 - x0 : z1 - z0;
+      for (let k = 0; k < len; k += 2) { g.fillStyle = (k / 2) % 2 ? '#f2f2f2' : '#d8262a'; horiz ? rect(g, x0 + k, z0, x0 + k + 2, z1) : rect(g, x0, z0 + k, x1, z0 + k + 2); }
+    };
+    kerb(I.x0 - 1.5, I.z0 - 1.6, I.x1 + 1.5, I.z0 - 0.4); kerb(I.x0 - 1.5, I.z1 + 0.4, I.x1 + 1.5, I.z1 + 1.6);
+    kerb(I.x0 - 1.6, I.z0, I.x0 - 0.4, I.z1); kerb(I.x1 + 0.4, I.z0, I.x1 + 1.6, I.z1);
+    // le milieu (le dépôt) : herbe, avec une grande dalle de béton
+    g.fillStyle = '#5f8a3a'; rect(g, I.x0, I.z0, I.x1, I.z1);
+    for (let i = 0; i < 3000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '20,40,10' : '170,200,90'},${Math.random() * 0.12})`; const r = 1 + Math.random() * 8; g.fillRect(X(I.x0) + Math.random() * (I.x1 - I.x0) * S, Z(I.z0) + Math.random() * (I.z1 - I.z0) * S, r, r); }
+    g.fillStyle = '#9a9a94'; rect(g, -48, -54, 48, 34);
+    g.strokeStyle = 'rgba(60,60,60,0.5)'; g.lineWidth = 1;
+    for (let x = -48; x <= 48; x += 6) { g.beginPath(); g.moveTo(X(x), Z(-54)); g.lineTo(X(x), Z(34)); g.stroke(); }
+    for (let z = -54; z <= 34; z += 6) { g.beginPath(); g.moveTo(X(-48), Z(z)); g.lineTo(X(48), Z(z)); g.stroke(); }
+    // chemins d'accès en béton entre le dépôt et le circuit (les passages dans les murets)
+    g.fillStyle = '#8f8f8a'; rect(g, -14, I.z0, 14, -48); rect(g, -10, 30, 10, I.z1);
+    // zone de stockage des accessoires
+    g.strokeStyle = '#ffc61a'; g.lineWidth = 0.3 * S; g.setLineDash([2 * S, 1 * S]); g.strokeRect(X(-36), Z(-50), 54 * S, 30 * S); g.setLineDash([]);
+    g.fillStyle = '#ffc61a'; g.font = `900 ${2.4 * S}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('ACCESSOIRES', X(-9), Z(-21.8));
+    // ligne médiane en pointillés sur toute la boucle
+    g.fillStyle = '#e8e8e2';
+    for (let x = -A.hx + 20; x < A.hx - 20; x += 12) { rect(g, x, TZ - 0.2, x + 6, TZ + 0.2); }
+    // bords blancs de la ligne droite
+    rect(g, -A.hx + 14, -A.hz + 2, A.hx - 14, -A.hz + 2.4); rect(g, -A.hx + 14, I.z0 - 2.4, A.hx - 14, I.z0 - 2);
+    // grille de départ (damier) et numéro
+    for (let z = -A.hz + 2; z < I.z0 - 2; z += 1) for (let k = 0; k < 2; k++) { g.fillStyle = (Math.floor(z) + k) % 2 ? '#111' : '#eee'; rect(g, 106 + k, z, 107 + k, z + 1); }
+    g.save(); g.translate(X(96), Z(TZ)); g.rotate(-Math.PI / 2); g.fillStyle = 'rgba(232,232,226,0.8)'; g.font = `900 ${8 * S}px Arial`; g.fillText('DÉPART', 0, 0); g.restore();
+    // flèches peintes dans les zigzags
+    g.fillStyle = 'rgba(255,198,26,0.7)'; g.font = `900 ${6 * S}px Arial`;
+    for (const x of [-84, -44, 44, 84]) { g.save(); g.translate(X(x), Z((I.z1 + A.hz) / 2)); g.fillText('⟶', 0, 0); g.restore(); }
+    g.fillText('ZIGZAGS', X(0), Z((I.z1 + A.hz) / 2));
+    // traces de pneus sur la ligne droite
+    g.strokeStyle = 'rgba(10,10,10,0.35)'; g.lineWidth = 0.25 * S;
+    for (let i = 0; i < 26; i++) {
+      let x = (Math.random() - 0.5) * A.hx * 1.6, z = TZ + (Math.random() - 0.5) * 22, a = Math.random() * Math.PI * 2;
+      for (const off of [-0.8, 0.8]) {
+        g.beginPath(); let px = x, pz = z, pa = a; g.moveTo(X(px + Math.sin(pa) * off), Z(pz + Math.cos(pa) * off));
+        for (let k = 0; k < 20; k++) { pa += (Math.sin(i * 7 + k) * 0.12); px += Math.cos(pa) * 1.2; pz += Math.sin(pa) * 1.2; g.lineTo(X(px + Math.sin(pa) * off), Z(pz + Math.cos(pa) * off)); }
+        g.stroke();
+      }
+    }
+    // autour du trou : bande jaune et noire
+    g.fillStyle = '#ffc61a'; rect(g, hole.x - hole.hx - 1, hole.z - hole.hz - 1, hole.x + hole.hx + 1, hole.z + hole.hz + 1);
+  });
+}

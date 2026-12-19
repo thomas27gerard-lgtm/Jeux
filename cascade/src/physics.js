@@ -29,7 +29,7 @@ export const VEH = {
     // électrique, roues arrière directrices (le centre de rotation est sur l'essieu avant)
     grip: 1.0, drive: [1, 0], brakeShare: [1, 1], brakeTorque: 5000, handbrake: 0, antiRoll: 60000, turningCircle: 5.2, turnCenter: 0.85,
     comHeight: 0.75, tireHeight: 0.4, dragArea: 1.6,
-    motor: { torque: 160, power: 14, ratio: 14, maxRpm: 9000, inertia: 0.04, limit: 21 },
+    motor: { torque: 220, power: 32, ratio: 14, maxRpm: 9000, inertia: 0.04, limit: 42 }, // plus rapide (carte en circuit)
     fork: { z: 1.5, y0: -0.5, y1: 1.5, d: 0.8 }, // fourches : début à l'avant, hauteur basse / haute, demi-longueur
   },
   // mini-grue sur roues (proportions du modèle shortbase_crane_001)
@@ -40,7 +40,7 @@ export const VEH = {
     vmax: 6, top: 2.4, wheelMass: 120,
     grip: 0.9, drive: [1, 1], brakeShare: [1, 1], brakeTorque: 30000, handbrake: 0, antiRoll: 150000, turningCircle: 20,
     comHeight: 1.2, tireHeight: 0.8, dragArea: 4,
-    motor: { torque: 420, power: 70, ratio: 26, maxRpm: 6000, inertia: 0.3, limit: 21 },
+    motor: { torque: 560, power: 140, ratio: 26, maxRpm: 6000, inertia: 0.3, limit: 40 },
     boom: { pivot: [0, 1.64, -1.26], len: 9.8, a0: 0.05, a1: 1.15 }, // flèche : pivot, longueur, angle mini / maxi
   },
   // remorque (tirée par une voiture, 4 petites roues au milieu)

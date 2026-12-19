@@ -12,7 +12,7 @@ import { Fx } from './fx.js';
 import { Physics, VEH } from './physics.js';
 import { Player } from './player.js';
 import { Voice, randLine } from './voice.js';
-import { LEVELS, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NAMES } from './levels.js';
+import { LEVELS, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NAMES, circuitBoxes } from './levels.js';
 import { PROPS, makePropMesh } from './props.js';
 import { makeRocket } from './items3d.js';
 import * as A from './audio.js';
@@ -80,7 +80,7 @@ export class Game {
     if (this._lk !== st.lv) {
       const L = LEVELS[st.lv] || LEVELS[0];
       this._lk = st.lv;
-      this._lc = { ...L, boxes: L.boxes || [], cones: [], cars: [...L.cars, ...ENGINS], propList: levelProps(st.lv) };
+      this._lc = { ...L, boxes: [...circuitBoxes(), ...(L.boxes || [])], cones: [], cars: [...L.cars, ...ENGINS], propList: levelProps(st.lv) };
     }
     return this._lc;
   }

@@ -84,3 +84,13 @@ Le jeu reconnaît tout seul un téléphone ou une tablette (écran tactile) et a
 - des boutons ronds qui changent selon la situation (à pied, en voiture, chariot, grue, caméraman ; gros bouton rouge pour la photo).
 
 Le jeu se joue à l'horizontale et passe en plein écran. Pour forcer un mode : ajouter `?mobile` ou `?pc` à l'adresse.
+
+## La carte : un circuit
+
+Un circuit fermé autour d'un dépôt :
+- au sud, la grande ligne droite (départ à l'est, le trou à l'ouest) : c'est là que se font les cascades ;
+- au nord, une partie en zigzags (des murets qui dépassent d'un bord puis de l'autre) ;
+- dans les coins, des pans coupés ; quelques piles de pneus sur la ligne droite ;
+- au centre, le dépôt : hangars, grue, chariot élévateur, zone des accessoires, bouton rouge. Des passages dans les murets mènent du dépôt au circuit.
+
+Les engins vont jusqu'à ~40 km/h et on court plus vite à pied (la carte est grande).

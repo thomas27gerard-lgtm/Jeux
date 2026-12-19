@@ -1,13 +1,20 @@
 // L'aérodrome de tournage et les niveaux (les « cascades » à filmer).
 // La physique (hôte), l'affichage et les collisions du mannequin lisent les mêmes données.
 
-// Un vieil aérodrome : une longue piste (axe x), de l'herbe autour, une clôture, des hangars au départ (x > 0).
-export const ARENA = { hx: 130, hz: 34, wallH: 3, mode: 'aero' };
-// le trou (fosse de réception), loin sur la piste
-export const HOLE = { x: -80, z: 0, hx: 5, hz: 6, depth: 6 };
-export const RESET_BUTTON = { x: 121, z: -14 };
-// zone de stockage des accessoires (devant les hangars) : là où on les trouve au début
-export const STORE = { x: 98, z: 0 };
+// Un circuit fermé autour d'un dépôt :
+//  - au sud, la grande ligne droite (axe x, centrée sur z = TZ) : départ à l'est, le trou à l'ouest ;
+//  - à l'est et à l'ouest, les virages ;
+//  - au nord, une partie en zigzags (murets qui dépassent d'un bord puis de l'autre) ;
+//  - au centre, le dépôt : hangars, grue, chariot, accessoires, bouton rouge.
+export const ARENA = { hx: 140, hz: 90, wallH: 3, mode: 'aero' };
+export const TZ = -72; // centre de la ligne droite
+// bords intérieurs du circuit (le dépôt est au milieu)
+export const INFIELD = { x0: -112, x1: 112, z0: -54, z1: 58 };
+// le trou (fosse de réception), loin sur la ligne droite
+export const HOLE = { x: -80, z: TZ, hx: 5, hz: 6, depth: 6 };
+export const RESET_BUTTON = { x: 30, z: -36 };
+// zone de stockage des accessoires (dans le dépôt, face à la ligne droite)
+export const STORE = { x: 0, z: -36 };
 
 export function setArenaMode() { return false; }
 
@@ -48,12 +55,35 @@ export function baseBoxes() {
   b.push({ kind: 'wall', x: -hx - 0.5, y: wallH / 2, z: 0, hx: 0.5, hy: wallH / 2, hz: hz });
   b.push({ kind: 'wall', x: hx + 0.5, y: wallH / 2, z: 0, hx: 0.5, hy: wallH / 2, hz: hz });
   // les deux hangars (derrière le départ, de chaque côté de la piste) et la tour de contrôle
-  for (const z of [-25, 25]) b.push({ kind: 'hangar', x: 116, y: 4, z, hx: 12, hy: 4, hz: 7 });
-  b.push({ kind: 'tower', x: 60, y: 6, z: -29, hx: 2.5, hy: 6, hz: 2.5 });
+  for (const x of [-28, 4]) b.push({ kind: 'hangar', x, y: 4, z: 22, hx: 12, hy: 4, hz: 7 });
+  b.push({ kind: 'tower', x: 80, y: 6, z: -44, hx: 2.5, hy: 6, hz: 2.5 });
   return b;
 }
 
 export const scores = (spec) => !!spec.stunt;
+
+// Murets en béton du circuit (les mêmes pour tous les niveaux)
+export function circuitBoxes() {
+  const o = [];
+  const I = INFIELD, A = ARENA;
+  const along = (x0, x1, z) => o.push(barrier((x0 + x1) / 2, z, x1 - x0)); // muret le long de x
+  const across = (x, z0, z1) => o.push(barrier(x, (z0 + z1) / 2, z1 - z0, Math.PI / 2)); // muret le long de z
+  // bord intérieur sud (le long de la ligne droite), avec des passages vers le dépôt
+  along(I.x0, -52, I.z0); along(-36, -14, I.z0); along(14, 52, I.z0); along(68, I.x1, I.z0);
+  // bord intérieur nord, avec un passage au milieu
+  along(I.x0, -10, I.z1); along(10, I.x1, I.z1);
+  // bords intérieurs est et ouest
+  across(I.x0, I.z0, I.z1); across(I.x1, I.z0, I.z1);
+  // zigzags au nord : un muret part du bord extérieur, le suivant du bord intérieur, etc.
+  const zz = [-92, -68, -44, -20, 20, 44, 68, 92];
+  zz.forEach((x, i) => (i % 2 ? across(x, I.z1, I.z1 + 20) : across(x, A.hz - 20, A.hz)));
+  // pans coupés dans les quatre coins (les virages sont plus ronds)
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) o.push(barrier(sx * (A.hx - 8), sz * (A.hz - 8), 22, sx * sz > 0 ? Math.PI / 4 : -Math.PI / 4));
+  // chicane sur la ligne droite, juste après le départ, et deux piles de pneus
+  o.push({ kind: 'bollard', x: 60, y: 0.5, z: TZ - 10, hx: 0.9, hy: 0.5, hz: 0.9 });
+  o.push({ kind: 'bollard', x: 40, y: 0.5, z: TZ + 10, hx: 0.9, hy: 0.5, hz: 0.9 });
+  return o;
+}
 const barrier = (x, z, len, rotY = 0) => ({ kind: 'barrier', x, y: 0.45, z, hx: len / 2, hy: 0.45, hz: 0.3, rotY });
 
 // ---------- Accessoires débloqués au fil des niveaux (le « hangar ») ----------
@@ -68,7 +98,7 @@ const S = -Math.PI / 2; // regarde vers -x (vers le bout de la piste)
 const stunt = (z = 0, color = 0, extra = {}) => ({ x: 112, z, yaw: S, color, stunt: true, ...extra });
 const cible = (x, z, yaw = 0, color = 3) => ({ x, z, yaw, color, cible: true, tag: 'CIBLE', hex: 0xffffff });
 // engins pour déplacer les gros accessoires
-export const ENGINS = [{ kind: 'chariot', x: 104, z: -12, yaw: S }, { kind: 'grue', x: 104, z: 13, yaw: S }];
+export const ENGINS = [{ kind: 'chariot', x: -42, z: -44, yaw: Math.PI }, { kind: 'grue', x: -42, z: -30, yaw: Math.PI }];
 // accessoire : type, position (près de la zone de stockage par défaut), cap
 const p = (type, x, z, yaw = S) => ({ type, x, z, yaw });
 // rangée d'accessoires identiques dans la zone de stockage
@@ -164,6 +194,18 @@ export const LEVELS = [
   },
 ];
 
+// Les niveaux ont été écrits pour l'ancienne piste (axe x, z = 0, stockage vers x = 95) :
+// on les replace sur le circuit (la piste devient la ligne droite, le stockage va dans le dépôt).
+const inStore = (o) => o.x >= 66 && o.x < 111;
+function place(o) {
+  if (inStore(o)) return { ...o, x: o.x - 95, z: o.z - 36 };
+  return { ...o, z: o.z + TZ };
+}
+for (const L of LEVELS) {
+  L.cars = L.cars.map((c) => ({ ...c, z: c.z + TZ }));
+  if (L.lamps) L.lamps = L.lamps.map(([x, z]) => { const q = place({ x, z }); return [q.x, q.z]; });
+}
+
 // Accessoires disponibles au niveau lv : ceux du niveau + un de chaque débloqué avant (rangés devant les hangars)
 const BIG = ['rampe', 'vrille', 'grande', 'dosdane'];
 export function levelProps(lv) {
@@ -177,13 +219,13 @@ export function levelProps(lv) {
   }
   // la caméra sur pied (photo automatique) est toujours là
   if (!out.some((o) => o.type === 'trepied')) out.push(p('trepied', 100, -4, Math.PI));
-  return out.map((o) => ({ ...o }));
+  return out.map(place);
 }
 export function unlockedBefore(lv) { return LEVELS.slice(0, lv).map((l) => l.unlock).filter(Boolean); }
 
 // points d'apparition des mannequins (devant les hangars)
 export function spawnPoint(i) {
-  return { x: 118 - (i % 2) * 2.5, z: -4 + Math.floor(i / 2) * 2.5 + (i % 2) * 4, yaw: Math.PI / 2 };
+  return { x: 22 + (i % 2) * 2.5, z: -30 + Math.floor(i / 2) * 2.5, yaw: 0 };
 }
 
 export function inHole(x, y, z) {
