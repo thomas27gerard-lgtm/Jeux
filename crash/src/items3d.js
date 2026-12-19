@@ -63,6 +63,18 @@ export function makeItem(kind) {
     add(g, new THREE.CylinderGeometry(0.03, 0.03, 0.1, 10), M(0xbbbbbb, { metalness: 0.8 }), 0, 0, -0.33, R);
     add(g, new THREE.CylinderGeometry(0.045, 0.045, 0.03, 14), M(0xffffff), 0, 0.1, -0.05);
     add(g, new THREE.BoxGeometry(0.19, 0.05, 0.12), M(0xffffff), 0, 0, 0.05).scale.set(1, 1, 1);
+  } else if (kind === 'sniper') {
+    // fusil de précision : long canon, crosse, grosse lunette, bipied replié
+    const dark = M(0x222428, { metalness: 0.6, roughness: 0.35 }), olive = M(0x5a6a3a);
+    add(g, new THREE.CylinderGeometry(0.018, 0.022, 0.8, 10), dark, 0, 0.02, -0.55, R);
+    add(g, new THREE.CylinderGeometry(0.032, 0.032, 0.1, 10), dark, 0, 0.02, -0.97, R);
+    add(g, new THREE.BoxGeometry(0.07, 0.09, 0.42), olive, 0, 0, -0.05);
+    add(g, new THREE.BoxGeometry(0.06, 0.13, 0.26), olive, 0, -0.03, 0.27).rotation.x = -0.15;
+    add(g, new THREE.BoxGeometry(0.04, 0.12, 0.05), dark, 0, -0.1, 0.05).rotation.x = 0.3;
+    add(g, new THREE.CylinderGeometry(0.035, 0.035, 0.3, 14), dark, 0, 0.1, -0.08, R);
+    add(g, new THREE.CylinderGeometry(0.045, 0.035, 0.06, 14), dark, 0, 0.1, -0.25, R);
+    add(g, new THREE.CircleGeometry(0.04, 14), new THREE.MeshStandardMaterial({ color: 0x103050, metalness: 1, roughness: 0.05, emissive: 0x0a2040 }), 0, 0.1, -0.281, 0, Math.PI, 0);
+    for (const s of [-1, 1]) add(g, new THREE.CylinderGeometry(0.008, 0.008, 0.25, 6), dark, s * 0.02, -0.03, -0.75, R + 0.15, 0, s * 0.1);
   } else if (kind === 'laser') {
     // télécommande du satellite : boîtier jaune, antenne, gros bouton rouge
     add(g, new THREE.BoxGeometry(0.16, 0.06, 0.26), M(0xffc61a), 0, 0, 0);
@@ -71,6 +83,7 @@ export function makeItem(kind) {
     add(g, new THREE.SphereGeometry(0.02, 8, 6), G(0xff4040), 0.095, 0.29, 0.14);
     add(g, new THREE.BoxGeometry(0.1, 0.01, 0.06), new THREE.MeshBasicMaterial({ color: 0x40ff80 }), 0, 0.031, 0.07);
   }
+  g.userData.recoil = kind === 'roquette' || kind === 'sniper';
   return g;
 }
 

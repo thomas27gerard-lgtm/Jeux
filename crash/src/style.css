@@ -102,3 +102,7 @@ input { font: inherit; padding: 9px 12px; border-radius: 6px; border: 3px solid 
 #duelmode { background: linear-gradient(90deg, #ff7a1a 50%, #2d7cff 50%); color: #fff; text-shadow: 0 1px 2px #000; }
 #lvmenu-duel { display: block; width: 100%; margin: 0 0 10px; background: linear-gradient(90deg, #ff7a1a 50%, #2d7cff 50%); color: #fff; font-weight: 800; text-shadow: 0 1px 2px #000; }
 #tunnel { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+#scope { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at center, transparent 0 30vh, #000 30.3vh); }
+#scope::before { content: ''; position: absolute; left: 50%; top: 20vh; bottom: 20vh; width: 2px; background: #000; transform: translateX(-1px); }
+#scope::after { content: ''; position: absolute; top: 50%; left: calc(50% - 30vh); width: 60vh; height: 2px; background: #000; transform: translateY(-1px); }
+#scope.hidden { display: none; }

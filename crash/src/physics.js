@@ -213,7 +213,7 @@ export class Physics {
   //  1 = moteur HS (il faut la pousser à 2), 2 = roue arrachée (seule la grue peut la porter)
   applyWear(car) {
     const d = car.dmg;
-    car.veh.power = (1 - 0.45 * d[0]) * this.mods.power;
+    car.veh.power = (1 - 0.45 * d[0]) * this.mods.power * (car.flat ? 0.6 : 1);
     if (!this.wear) return;
     const total = d.reduce((a, b) => a + b, 0);
     const stage = Math.min(this.wearMax, total >= 3.0 ? 2 : d[0] >= 0.75 || total >= 1.6 ? 1 : 0);
@@ -326,6 +326,7 @@ export class Physics {
     let { th, st, br, lift, tilt } = car.input;
     if (this.frozen) { th = 0; br = 1; lift = 0; }
     if (has('inverse')) st = -st;
+    if (car.flat) st = Math.max(-1, Math.min(1, st + (car.flat % 2 ? -0.28 : 0.28))); // pneu crevé : la voiture tire d'un côté
     // grue en mode « levage » : les stabilisateurs sont sortis, on ne roule plus
     if (car.kind === 'grue' && car.mode) {
       car.yawT += st * dt * 0.6;
@@ -507,7 +508,7 @@ export class Physics {
         r(this.forwardSpeed(c)), fl, r(c.input.th), c.pushers,
         r(c.lift), r(c.kind === 'grue' ? c.yawT : c.tilt), r(c.boomA), r(c.cable), c.joint ? 1 : 0, c.mode,
         Math.round(c.veh.rpm), c.veh.gear, Math.round(Math.min(9.9, c.veh.skid()) * 10) / 10, r(c.veh.throttle), c.dmg ? c.dmg.map((d) => Math.round(d * 100) / 100) : 0,
-        c.stage || 0, c.ghost && c.ghost.some(Boolean) ? c.ghost : 0];
+        c.stage || 0, c.ghost && c.ghost.some(Boolean) ? c.ghost : 0, c.flat || 0];
     });
     const cones = this.cones.map(({ body: b }) => [r(b.position.x), r(b.position.y), r(b.position.z), r(b.quaternion.x), r(b.quaternion.y), r(b.quaternion.z), r(b.quaternion.w)]);
     return { cars, cones };

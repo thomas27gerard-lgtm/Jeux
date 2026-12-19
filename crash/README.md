@@ -85,9 +85,9 @@ Le chariot et la mini-grue viennent des packs achetés (dossier `C:\JEUX\JEUX to
 
 Bouton « Crash-Duel » sur l'écran titre (solo contre un robot) ou F5 → Crash-Duel (en ligne : les joueurs 1 et 3 sont Orange, 2 et 4 sont Bleu).
 
-- Très grand hall, trou au milieu. Tremplin au centre, tunnel dans le noir complet à gauche, zone laser à droite (interdite à pied, les voitures passent).
+- Long parcours (184 m) : départ côte à côte à un bout, le trou tout au bout. Muret avec tremplin, bloc de béton traversé par deux tunnels dans le noir complet, zone laser (interdite à pied, les voitures passent), barrières avant le trou.
 - Manche 1 : une voiture par équipe. Dès la manche 2 : deux. Pas de chrono : la première équipe qui a mis toutes ses voitures dans le trou gagne la manche. Premier à 3 manches.
 - On ne peut pas monter dans la voiture adverse ni la pousser, mais on peut la percuter. Voitures neuves à chaque manche. Pas de touche R pour remettre la voiture sur ses roues.
 - Dégâts en 4 paliers au-dessus de chaque voiture : NEUVE, ABÎMÉE, MOTEUR HS (il faut pousser), ÉPAVE (grue ou chariot élévateur, toujours disponibles au milieu ; eux ne se cassent jamais).
-- Caisses « ? » (4, elles reviennent après 25 s) : un objet par joueur, touche **G**. Roquette, mine, rayon de glace, klaxon IEM, nitro, laser orbital. L'équipe qui est menée reçoit de meilleurs objets.
+- Caisses « ? » (4, elles reviennent après 25 s) : un objet par joueur, touche **G**. Roquette, mine, rayon de glace, klaxon IEM, nitro, laser orbital, sniper (clic droit pour la lunette, crève un pneu : la voiture tire d'un côté et perd de la puissance). L'équipe qui est menée reçoit de meilleurs objets.
 - Maj : sprinter.

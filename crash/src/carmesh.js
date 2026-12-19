@@ -288,6 +288,13 @@ export class CarMesh {
       this.wheels[1].pivot.visible = stage < 2;
     }
     this.ghost = Array.isArray(s[31]) ? s[31] : null;
+    const flat = s[32] || 0;
+    if (flat !== (this.flat || 0)) {
+      this.flat = flat;
+      // pneu crevé : la roue est écrasée et on l'affiche dans les pannes
+      this.wheels.forEach((w, i) => { w.pivot.scale.set(1, i === flat - 1 ? 0.62 : 1, i === flat - 1 ? 1.12 : 1); });
+      if (flat && !this.pannes.includes('pneu')) this.pannes = [...this.pannes, 'pneu'];
+    }
   }
 
   // tôle enfoncée selon les dégâts (même résultat chez tout le monde : bruit déterministe)

@@ -262,7 +262,7 @@ export class Game {
       // quaternion : interpolation sphérique
       const qa = new THREE.Quaternion(x[3], x[4], x[5], x[6]), qb = new THREE.Quaternion(y[3], y[4], y[5], y[6]);
       qa.slerp(qb, k); out[3] = qa.x; out[4] = qa.y; out[5] = qa.z; out[6] = qa.w;
-      if (n > 7) { out[16] = y[16]; out[18] = y[18]; out[23] = y[23]; out[24] = y[24]; out[26] = y[26]; out[29] = y[29]; out[30] = y[30]; out[31] = y[31]; }
+      if (n > 7) { out[16] = y[16]; out[18] = y[18]; out[23] = y[23]; out[24] = y[24]; out[26] = y[26]; out[29] = y[29]; out[30] = y[30]; out[31] = y[31]; out[32] = y[32]; }
       return out;
     };
     const snap = { st: b.st, cars: b.cars.map((c, i) => (a.cars[i] ? lerpArr(a.cars[i], c, c.length) : c)), cones: b.cones.map((c, i) => (a.cones[i] ? lerpArr(a.cones[i], c, 7) : c)), ghosts: b.ghosts };
@@ -655,6 +655,7 @@ export class Game {
       this.camPos.copy(cam.position);
       if (me.speed > 6) fov = 80;
     }
+    if (this.scopeOn) fov = 18;
     if (sh > 0) { cam.position.x += (Math.random() - 0.5) * sh; cam.position.y += (Math.random() - 0.5) * sh; cam.rotateZ((Math.random() - 0.5) * sh * 0.3); }
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
     A.setListener(cam.position, new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion));

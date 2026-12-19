@@ -4,7 +4,7 @@
 // On ne monte pas dans la voiture adverse et on ne la pousse pas, mais on peut la percuter et la saboter
 // avec les objets des caisses (l'équipe qui perd reçoit les meilleurs). Voitures neuves à chaque manche.
 import * as THREE from 'three';
-import { DUEL, DUEL_LAYOUTS, DUEL_ITEMS, DUEL_CRATES, DUEL_CRATE_RESPAWN, duelOrder, inHole, HOLE } from './levels.js';
+import { DUEL, DUEL_LAYOUTS, DUEL_ITEMS, DUEL_CRATES, DUEL_CRATE_RESPAWN, duelOrder, inHole, HOLE, DUEL_ROUTE } from './levels.js';
 import * as A from './audio.js';
 import { makeItem, makeRocket, makeSatellite } from './items3d.js';
 
@@ -125,10 +125,10 @@ const methods = {
     this.botWait = (this.botWait ?? 1.2) - dt;
     const c = this.botSeat(); if (!c) return;
     const p = c.body.position, f = c.body.quaternion.vmult(new (c.body.position.constructor)(0, 0, 1));
-    // point de passage : au bout du muret central, puis le trou
-    const sx = p.x >= 0 ? 19 : -19;
+    // points de passage du parcours (côté Bleu), puis le trou
+    const wp = DUEL_ROUTE.find(([x]) => x < p.x - 3);
     let tx = H.x, tz = H.z;
-    if (p.z > 14 && Math.abs(p.x) < 17) { tx = sx; tz = 14; }
+    if (wp) { tx = wp[0]; tz = wp[1]; }
     const cur = Math.atan2(f.x, f.z), want = Math.atan2(tx - p.x, tz - p.z);
     let err = want - cur; err = Math.atan2(Math.sin(err), Math.cos(err));
     const v = Math.hypot(c.body.velocity.x, c.body.velocity.z);
@@ -163,7 +163,7 @@ const methods = {
   },
   rollItem(team) {
     const [o, b] = this.duel.score, behind = (team === 0 ? b - o : o - b) >= 1;
-    const pool = behind ? ['laser', 'laser', 'turbo', 'turbo', 'iem', 'roquette', 'glace'] : ['roquette', 'roquette', 'mine', 'mine', 'glace', 'iem', 'turbo', 'laser'];
+    const pool = behind ? ['laser', 'laser', 'turbo', 'turbo', 'iem', 'roquette', 'glace', 'sniper'] : ['roquette', 'roquette', 'mine', 'mine', 'glace', 'iem', 'turbo', 'laser', 'sniper', 'sniper'];
     return pool[Math.floor(Math.random() * pool.length)];
   },
 
@@ -180,6 +180,27 @@ const methods = {
       const to = o.clone().addScaledVector(d, 110), end = this.rayWorld(o, to) || to, t = o.distanceTo(end) / 28;
       this.net.broadcast('rocket', { x: o.x, y: o.y, z: o.z, ex: +end.x.toFixed(2), ey: +end.y.toFixed(2), ez: +end.z.toFixed(2), dur: +t.toFixed(3) });
       this.duelBooms.push({ t, x: end.x, y: end.y, z: end.z });
+    } else if (item === 'sniper') {
+      // tir instantané : crève le pneu le plus proche de l'impact sur une voiture adverse
+      const d = new THREE.Vector3(m.dx, m.dy, m.dz).normalize();
+      const to = o.clone().addScaledVector(d, 170), wall = this.rayWorld(o, to);
+      let best = null, bt = wall ? o.distanceTo(wall) : 170;
+      P.cars.forEach((c, i) => {
+        if (c.spec.team == null || c.spec.team === team || st.ih[i]) return;
+        const cp = new THREE.Vector3(c.body.position.x, c.body.position.y, c.body.position.z);
+        const t = cp.clone().sub(o).dot(d); if (t < 0 || t > bt + 3.2) return;
+        const hit = o.clone().addScaledVector(d, t);
+        if (hit.distanceTo(cp) < 1.9) { best = { c, hit }; bt = t; }
+      });
+      const end = best ? best.hit : (wall || to);
+      this.net.broadcast('shot', { k: 'sniper', x: o.x, y: o.y, z: o.z, ex: +end.x.toFixed(2), ey: +end.y.toFixed(2), ez: +end.z.toFixed(2), dur: 0.12, car: best ? best.c.id : -1 });
+      if (best) {
+        const b = best.c.body, l = b.quaternion.inverse().vmult(new b.position.constructor(best.hit.x - b.position.x, best.hit.y - b.position.y, best.hit.z - b.position.z));
+        const w = (l.z > 0 ? 0 : 2) + (l.x > 0 ? 0 : 1);
+        best.c.flat = w + 1; P.applyWear(best.c);
+        if (!(this.cool.pneu > 0)) { this.cool.pneu = 8; this.sayAll('pneu'); }
+      }
+      return;
     } else if (item === 'mine') {
       const c = P.cars.find((x) => x.seats.includes(from));
       let x = m.px, z = m.pz;
@@ -268,6 +289,15 @@ const methods = {
       A.iem();
     } else if (m.k === 'mine') {
       g = makeItem('mine'); A.whoosh();
+    } else if (m.k === 'sniper') {
+      // traçante : un trait lumineux de l'arme jusqu'à l'impact
+      const len = a.distanceTo(b);
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, len / 2), new THREE.MeshBasicMaterial({ color: 0xfff2a0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+      tr.position.copy(a); tr.lookAt(b); this.scene.add(tr);
+      this.tracers = this.tracers || []; this.tracers.push({ m: tr, t: 0.35 });
+      A.sniper(); this.fx.sparks(b, 10);
+      if (m.car >= 0) { for (let i = 0; i < 10; i++) this.fx.smoke(b.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, -0.4 + Math.random() * 0.5, (Math.random() - 0.5) * 0.6)), 0x333333); A.pssh(b); }
+      return;
     }
     if (!g) return;
     g.position.copy(a); g.lookAt(b);
@@ -277,6 +307,9 @@ const methods = {
 
   duelInput(dt, input) {
     const st = this.st;
+    const sn = st.duel && st.duel.items?.[this.myId()] === 'sniper' && !(this.me.mode === 'seat' && this.chase);
+    this.scopeOn = !!(sn && input.mouseR);
+    const sc = document.getElementById('scope'); if (sc && sc._on !== this.scopeOn) { sc._on = this.scopeOn; sc.classList.toggle('hidden', !this.scopeOn); }
     if (!st.duel || st.s !== 'play') return;
     if (input.minePressed && st.duel.items?.[this.myId()]) {
       const d = new THREE.Vector3(); this.camera.getWorldDirection(d);
@@ -291,7 +324,7 @@ const methods = {
   duelControls() {
     const st = this.st;
     const it = st.duel?.items?.[this.myId()];
-    return it ? [['G', 'up', `Utiliser : ${DUEL_ITEMS[it].ic} ${DUEL_ITEMS[it].t}`]] : [];
+    return it ? [...(it === 'sniper' ? [['Clic D', 'camera', 'Viser (lunette)']] : []), ['G', 'up', `Utiliser : ${DUEL_ITEMS[it].ic} ${DUEL_ITEMS[it].t}`]] : [];
   },
 
   duelVisuals(dt) {
@@ -356,7 +389,7 @@ Object.assign(methods, {
     const st = this.st, items = (st.duel && st.duel.items) || {}, me = this.me;
     // le mien
     const mineK = items[this.myId()] || null;
-    const showVm = mineK && !(me.mode === 'seat' && this.chase);
+    const showVm = mineK && !(me.mode === 'seat' && this.chase) && !this.scopeOn;
     if (this.vmKind !== mineK) {
       if (this.vm && this.vmKick > 0 && !mineK) this.vmOld = { g: this.vm, t: 0.25 }; else if (this.vm) this.camera.remove(this.vm);
       this.vm = mineK ? makeItem(mineK) : null; this.vmKind = mineK;
@@ -366,7 +399,7 @@ Object.assign(methods, {
       this.vm.visible = !!showVm;
       this.vmIn = Math.min(1, (this.vmIn || 0) + dt * 4);
       const bob = me.mode === 'foot' ? Math.sin(this.t * 9) * Math.min(1, me.speed / 5) * 0.015 : 0;
-      const big = this.vmKind === 'roquette';
+      const big = this.vmKind === 'roquette' || this.vmKind === 'sniper';
       this.vm.scale.setScalar(big ? 0.7 : 1);
       this.vm.position.set(big ? 0.3 : 0.28, (big ? -0.24 : -0.26) - (1 - this.vmIn) * 0.3 + bob, big ? -0.5 : -0.6);
       this.vm.rotation.set(0.04, -0.06, 0);
@@ -375,7 +408,7 @@ Object.assign(methods, {
     if (this.vmOld) {
       // geste : l'objet part vers l'avant
       const o = this.vmOld; o.t -= dt;
-      if (o.g.userData.ammo) { o.g.userData.ammo.visible = false; o.g.position.z += dt * 1.2; o.g.rotation.x += dt * 2; } // recul du lance-roquettes
+      if (o.g.userData.recoil) { if (o.g.userData.ammo) o.g.userData.ammo.visible = false; o.g.position.z += dt * 1.2; o.g.rotation.x += dt * 2; } // recul du lance-roquettes
       else { o.g.position.z -= dt * 3; o.g.position.y += dt * 0.6; } // on lance l'objet
       if (o.t <= 0) { this.camera.remove(o.g); this.vmOld = null; }
     }
@@ -392,6 +425,8 @@ Object.assign(methods, {
       }
       if (h && !st.duel) { h.g.parent?.remove(h.g); this.handItems.delete(id); }
     }
+    // traçantes du sniper
+    this.tracers = (this.tracers || []).filter((t) => { t.t -= dt; t.m.material.opacity = Math.max(0, t.t / 0.35); if (t.t > 0) return true; this.scene.remove(t.m); t.m.geometry.dispose(); return false; });
     // projectiles
     for (const s of this.shots) {
       s.t += dt; const k = Math.min(1, s.t / s.T);

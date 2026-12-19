@@ -19,6 +19,7 @@ export const PANNES = {
   bloquee: 'ROUES BLOQUÉES',
   ecole: 'AUTO-ÉCOLE : 2 VOLANTS',
   roue: 'ROUE ARRACHÉE (GRUE !)',
+  pneu: 'PNEU CREVÉ',
 };
 
 // couleurs des voitures d'essai
@@ -301,7 +302,7 @@ export const RESET_BUTTON = { x: 31.5, z: -9 };
 // deux tailles de labo : le labo d'essais normal, et le grand hall de Crash-Duel (trou au milieu)
 const MODES = {
   lab: { A: { hx: 40, hz: 26 }, H: { x: -21, z: 0, hx: 4, hz: 4.6 }, R: { x: 31.5, z: -9 } },
-  duel: { A: { hx: 72, hz: 48 }, H: { x: 0, z: 0, hx: 5.5, hz: 5.5 }, R: { x: 0, z: -400 } },
+  duel: { A: { hx: 92, hz: 28 }, H: { x: -80, z: 0, hx: 5.5, hz: 6 }, R: { x: 0, z: -400 } },
 };
 // change la taille du labo (renvoie true si elle a changé). Tout le monde lit ARENA et HOLE en direct.
 export function setArenaMode(mode = 'lab') {
@@ -313,7 +314,7 @@ export function setArenaMode(mode = 'lab') {
 
 // tous les points d'apparition des mannequins (à droite, derrière les voitures)
 export function spawnPoint(i) {
-  if (ARENA.mode === 'duel') { const t = i % 2, side = t ? 1 : -1; return { x: -3 + Math.floor(i / 2) * 6, z: side * 43, yaw: t ? 0 : Math.PI }; }
+  if (ARENA.mode === 'duel') { const t = i % 2, side = t ? 1 : -1; return { x: 87, z: side * (5 + Math.floor(i / 2) * 5), yaw: -Math.PI / 2 }; }
   return { x: 28 - (i % 2) * 2.5, z: -4 + Math.floor(i / 2) * 2.5 + (i % 2) * 4, yaw: Math.PI / 2 };
 }
 
@@ -400,11 +401,12 @@ export function loopLevel(d) {
 }
 
 // ---------- Crash-Duel ----------
-// Deux équipes (Orange, Bleu) dans un très grand hall, un trou commun au milieu. Manche 1 : une voiture par équipe,
-// ensuite deux. Pas de chrono : la première équipe qui a mis toutes ses voitures dans le trou gagne la manche.
+// Deux équipes (Orange, Bleu) sur un long parcours : départ côte à côte à un bout, le trou à l'autre bout.
+// Manche 1 : une voiture par équipe, ensuite deux. Pas de chrono : la première équipe qui a mis toutes ses
+// voitures dans le trou gagne la manche. Le parcours est symétrique (Orange à gauche, Bleu à droite).
 export const DUEL = { rounds: 5, win: 3, colors: [0xff7a1a, 0x2d7cff], names: ['ORANGE', 'BLEU'], css: ['#ff9a3a', '#4f9bff'] };
 export const DUEL_LAYOUTS = {
-  normal: { t: 'Le grand hall', d: 'Tremplin au centre, tunnel noir à gauche, zone laser à droite (voitures seulement).' },
+  normal: { t: 'Le parcours', d: 'Tremplin, tunnels noirs, zone laser (voitures seulement), puis le trou tout au bout.' },
   chicane: { t: 'Chicane', d: 'Des barrières en plus partout. Ça va frotter.' },
   glace: { t: 'Patinoire', d: 'Sol en glace. Freinez tôt.' },
   nuit: { t: 'Panne de courant', d: 'Il fait noir. Prenez les lampes.' },
@@ -413,12 +415,16 @@ export const DUEL_LAYOUTS = {
 export const DUEL_ITEMS = {
   roquette: { t: 'Roquette', ic: '🚀' }, mine: { t: 'Mine', ic: '💣' }, glace: { t: 'Rayon de glace', ic: '🧊' },
   iem: { t: 'Klaxon IEM', ic: '📯' }, turbo: { t: 'Turbo', ic: '🔥' }, laser: { t: 'Laser orbital', ic: '🛰️' },
+  sniper: { t: 'Sniper (crève un pneu)', ic: '🎯' },
 };
-export const DUEL_CRATES = [[-18, -21], [18, -21], [-18, 21], [18, 21]];
+export const DUEL_CRATES = [[44, -20], [44, 20], [-40, -18], [-40, 18]];
 export const DUEL_CRATE_RESPAWN = 25; // secondes avant qu'une caisse revienne
-// tunnel noir (un par équipe, côté gauche) et zone laser (côté droit)
-const TUN = { x: -40, w: 4.2, z0: 10, z1: 34, h: 4.6 };
-export function duelTunnels() { return [-1, 1].map((s) => ({ x0: TUN.x - TUN.w, x1: TUN.x + TUN.w, z0: s < 0 ? -TUN.z1 : TUN.z0, z1: s < 0 ? -TUN.z0 : TUN.z1, h: TUN.h })); }
+// le parcours, de la ligne de départ (x = 80) vers le trou (x = -80)
+const TUN = { x0: 12, x1: 34, z0: 6, z1: 14, h: 4.6 };
+export const DUEL_ZONE = { x0: -26, x1: 4, z0: -28, z1: 28, foot: true };
+export function duelTunnels() { return [-1, 1].map((s) => ({ x0: TUN.x0, x1: TUN.x1, z0: s < 0 ? -TUN.z1 : TUN.z0, z1: s < 0 ? -TUN.z0 : TUN.z1, h: TUN.h })); }
+// points de passage du robot (côté Bleu, z > 0)
+export const DUEL_ROUTE = [[56, 18], [38, 10], [8, 10], [-30, 7], [-66, 2]];
 export function duelOrder(seed) {
   const R = rng(seed), rest = ['chicane', 'glace', 'nuit', 'pannes'];
   for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
@@ -426,37 +432,39 @@ export function duelOrder(seed) {
 }
 export function duelLevel(d) {
   const R = rng(d.seed * 31 + d.m), lay = d.layout;
-  const half = []; // côté Orange (z < 0), recopié en miroir pour le côté Bleu
+  const half = []; // côté Orange (z < 0) ; le côté Bleu est le miroir. Les boîtes centrées (z = 0) ne sont pas doublées.
+  const mid = [];
   const C = (x, z, hx, hz, h = 2.2) => ({ kind: 'concrete', x, y: h / 2, z, hx, hy: h / 2, hz });
-  // centre : un muret en travers, et un tremplin pour sauter par-dessus
-  half.push(C(0, -18, 12, 0.35, 1.0));
-  half.push({ kind: 'ramp', x: 0, y: 0.2, z: -24.5, hx: 3.8, hy: 0.6, hz: 3, rotY: Math.PI / 2, rotZ: -0.22 });
-  // gauche : un gros bâtiment traversé par un tunnel sans lumière
-  const T = TUN, zc = -(T.z0 + T.z1) / 2, hzT = (T.z1 - T.z0) / 2;
-  half.push(C((-ARENA_DUEL_HX + T.x - T.w) / 2, zc, (T.x - T.w + ARENA_DUEL_HX) / 2, hzT, T.h));
-  half.push(C((T.x + T.w - 22) / 2, zc, (-22 - T.x - T.w) / 2, hzT, T.h));
-  half.push(C(T.x, zc, T.w + 0.1, hzT, 0.5)); half[half.length - 1].y = T.h + 0.25; // toit
-  // droite (zone laser) : quelques plots
-  for (const [x, z] of [[32, -6], [44, -10], [52, -4]]) half.push(bollard(x, z));
-  if (lay === 'chicane') for (let k = 0; k < 6; k++) half.push(barrier(-26 + R() * 52, -8 - R() * 28, 5 + R() * 3, R() * Math.PI));
-  else for (let k = 0; k < 2; k++) half.push(wallC((k ? 1 : -1) * (30 + R() * 8), -20 - R() * 10, 0.9, 0.9, 1.2));
-  const boxes = [];
+  // 1) un muret en travers, avec un tremplin au milieu pour sauter par-dessus (ou on fait le tour)
+  mid.push(C(50, 0, 0.35, 10, 1.0));
+  mid.push({ kind: 'ramp', x: 56.5, y: 0.2, z: 0, hx: 3.8, hy: 0.6, hz: 3, rotZ: -0.22 });
+  // 2) un gros bloc de béton sur toute la largeur, traversé par deux tunnels sans lumière (un par équipe)
+  const T = TUN, xc = (T.x0 + T.x1) / 2, hxT = (T.x1 - T.x0) / 2;
+  mid.push(C(xc, 0, hxT, T.z0, T.h));
+  half.push(C(xc, -(T.z1 + 28) / 2, hxT, (28 - T.z1) / 2, T.h));
+  half.push({ ...C(xc, -(T.z0 + T.z1) / 2, hxT, (T.z1 - T.z0) / 2 + 0.1, 0.5), y: T.h + 0.25 }); // toit du tunnel
+  // 3) zone laser : interdite à pied, les voitures passent. Quelques plots pour slalomer.
+  for (const [x, z] of [[-4, -8], [-14, -3], [-20, -12]]) half.push(bollard(x, z));
+  // 4) avant le trou : barrières en biais
+  half.push(barrier(-50, -14, 8, 0.5));
+  if (lay === 'chicane') for (let k = 0; k < 5; k++) half.push(barrier(-34 - R() * 34, -4 - R() * 20, 5 + R() * 3, R() * Math.PI));
+  else for (let k = 0; k < 2; k++) half.push(wallC(-36 - R() * 30, -16 - R() * 8, 0.9, 0.9, 1.2));
+  const boxes = [...mid];
   for (const b of half) { boxes.push(b); boxes.push({ ...b, z: -b.z, rotY: b.rotY ? -b.rotY : 0 }); }
-  // voitures : une par équipe à la manche 1, deux ensuite
+  // voitures côte à côte sur la ligne de départ : une par équipe à la manche 1, deux ensuite
   const n = d.m === 0 ? 1 : 2, cars = [];
   for (let t = 0; t < 2; t++) for (let k = 0; k < n; k++) {
-    const side = t ? 1 : -1, x = n === 1 ? 0 : k ? 5 : -5;
-    cars.push({ x, z: side * 37, yaw: t ? Math.PI : 0, color: 0, hex: DUEL.colors[t], team: t, tag: `${DUEL.names[t]}${n > 1 ? ' ' + (k + 1) : ''}`, pannes: lay === 'pannes' && k === n - 1 ? ['moteur'] : undefined });
+    const side = t ? 1 : -1, z = side * (n === 1 ? 8 : k ? 13 : 5);
+    cars.push({ x: 78, z, yaw: -Math.PI / 2, color: 0, hex: DUEL.colors[t], team: t, tag: `${DUEL.names[t]}${n > 1 ? ' ' + (k + 1) : ''}`, pannes: lay === 'pannes' && k === n - 1 ? ['moteur'] : undefined });
   }
   // chariot élévateur et grue, à tout le monde, toujours là (on les pousse, on ne les casse pas)
-  cars.push({ kind: 'chariot', x: -25, z: 0, yaw: Math.PI / 2 }, { kind: 'grue', x: 24, z: 0, yaw: -Math.PI / 2 });
+  cars.push({ kind: 'grue', x: 42, z: 0, yaw: -Math.PI / 2 }, { kind: 'chariot', x: -40, z: 0, yaw: -Math.PI / 2 });
   const dark = lay === 'nuit';
   return {
     duel: true, arena: 'duel', name: `Manche ${d.m + 1} : ${DUEL_LAYOUTS[lay].t}`, brief: DUEL_LAYOUTS[lay].d,
-    time: 0, ice: lay === 'glace', dark, lamps: dark ? [[-8, -40], [8, -40], [-8, 40], [8, 40], [0, -12], [0, 12]] : undefined,
-    zone: { x0: 26, x1: 60, z0: -14, z1: 14, foot: true },
+    time: 0, ice: lay === 'glace', dark, lamps: dark ? [[84, -14], [84, 14], [40, -20], [40, 20], [-30, -10], [-30, 10], [-60, 0]] : undefined,
+    zone: DUEL_ZONE,
     tunnels: duelTunnels(),
     cars, boxes, cones: [],
   };
 }
-const ARENA_DUEL_HX = 72;

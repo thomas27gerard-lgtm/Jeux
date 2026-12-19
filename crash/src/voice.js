@@ -39,6 +39,7 @@ export const LINES = {
   duelmanche: ['Manche suivante. Voitures neuves. Rancunes intactes.', 'Nouvelle manche. Le terrain a changé. Pas vous.', 'Manche suivante. Deux voitures par équipe. Deux fois plus de dégâts.'],
   duelpremier: ['Manche gagnée. L\'autre équipe regarde.', 'Toutes les voitures sont dans le trou. Manche terminée.', 'Manche gagnée. Les perdants recevront de meilleurs objets. Par pitié.'],
   duelfin: ['Fin du duel. Les perdants nettoieront le trou.', 'Duel terminé. Je transmets les résultats à vos familles.'],
+  pneu: ['Pneu crevé. Excellent tir. Je n\'ai rien vu.', 'Un pneu en moins. La voiture va tirer d\'un côté. Comme vous.'],
   objet: ['{n}.', 'Objet utilisé : {n}.', '{n}. Le labo décline toute responsabilité.'],
   boucle: ['Mode boucle. Chaque manche sera rejouée. Vos erreurs aussi. Objectif : quinze voitures dans le trou.'],
   manche: ['Nouvelle manche. Les voitures précédentes refont exactement ce que vous avez fait. Désolée.', 'Manche suivante. Vos anciennes voitures reviennent. Elles n\'ont rien appris.', 'Nouvelle voiture. Les autres rejouent leur trajet. Évitez-les. Ou pas.'],
