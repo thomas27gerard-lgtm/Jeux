@@ -78,7 +78,7 @@ export class Hud {
     const box = $('pops'); if (!box) return;
     const e = document.createElement('div');
     e.className = 'pop' + (pts >= 400 ? ' big' : '');
-    e.innerHTML = `${txt} <b>+${pts}</b>`;
+    e.innerHTML = pts ? `${txt} <b>+${pts}</b>` : txt;
     box.appendChild(e);
     while (box.children.length > 6) box.firstChild.remove();
     setTimeout(() => e.remove(), 2600);

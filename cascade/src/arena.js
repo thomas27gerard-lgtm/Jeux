@@ -2,7 +2,7 @@
 // et les obstacles de chaque niveau.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ARENA, HOLE, baseBoxes, RESET_BUTTON, setArenaMode, INFIELD, TZ } from './levels.js';
+import { ARENA, HOLE, baseBoxes, RESET_BUTTON, setArenaMode, INFIELD, TZ, RING } from './levels.js';
 import * as T from './textures.js';
 
 const mat = (o) => new THREE.MeshStandardMaterial(o);
@@ -27,8 +27,12 @@ export class Arena {
     this.mode = ARENA.mode;
     this.cams = []; this.colliders = this.colliders.filter((c) => c.level);
     const dark = this.dark; this.dark = null;
+    const aero = ARENA.mode === 'aero';
+    this.skyHex = aero ? SKY : 0x1b2028;
+    this.scene.background.setHex(this.skyHex); this.scene.fog.color.setHex(this.skyHex);
+    this.scene.fog.near = aero ? 140 : 400; this.scene.fog.far = aero ? 360 : 900;
     this.buildFloor();
-    this.buildAero();
+    if (aero) this.buildAero(); else this.buildLab();
     this.buildRigs();
     this.buildScreen();
     this.buildResetButton();
@@ -74,7 +78,7 @@ export class Arena {
     const geo = new THREE.ShapeGeometry(shape);
     const uv = geo.attributes.uv, pos = geo.attributes.position;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (pos.getX(i) + hx) / (2 * hx), (pos.getY(i) + hz) / (2 * hz));
-    const floor = new THREE.Mesh(geo, mat({ map: T.circuitFloorTex(ARENA, INFIELD, H, TZ), roughness: 0.85, metalness: 0.0 }));
+    const floor = new THREE.Mesh(geo, mat({ map: ARENA.mode === 'aero' ? T.circuitFloorTex(ARENA, INFIELD, H, TZ) : T.floorTex(hx, hz, H), roughness: ARENA.mode === 'aero' ? 0.85 : 0.55, metalness: ARENA.mode === 'aero' ? 0 : 0.05 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
     this.shell.add(floor);
     this.floor = floor;
@@ -199,6 +203,72 @@ export class Arena {
     sh.add(eye);
   }
 
+  // le hall du labo d'É.V.A. (murs, salle de contrôle, plafond, néons) : modes course au trou et course de chars
+  buildLab() {
+    const { hx, hz, wallH } = ARENA;
+    const wm = (w) => mat({ map: T.wallTex(w / 3, wallH / 3), roughness: 0.7 });
+    const hzm = (w) => mat({ map: T.hazardTex(w / 1.5, 1), roughness: 0.6 });
+    const blue = mat({ color: 0x1f4fc4, roughness: 0.5 });
+    const wall = (x, z, w, rotY) => {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, wallH), wm(w)); m.position.y = wallH / 2; m.receiveShadow = true; g.add(m);
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.9), hzm(w)); band.position.set(0, 0.45, 0.02); g.add(band);
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.35), blue); stripe.position.set(0, 3.0, 0.02); g.add(stripe);
+      this.shell.add(g);
+      return g;
+    };
+    const back = wall(0, -hz, hx * 2, 0);
+    wall(0, hz, hx * 2, Math.PI);
+    wall(-hx, 0, hz * 2, Math.PI / 2);
+    wall(hx, 0, hz * 2, -Math.PI / 2);
+    // grand texte sur le mur du fond
+    const title = new THREE.Mesh(new THREE.PlaneGeometry(26, 1.6), new THREE.MeshBasicMaterial({ map: T.textTex('CENTRE D\'ESSAIS DE SÉCURITÉ PASSIVE', { w: 2048, h: 128, bg: '#e9ecef', fg: '#1f3a8a' }) }));
+    title.position.set(6, 4.6, 0.03); back.add(title);
+    // salle de contrôle vitrée (avec ÉVA, l'IA du labo)
+    // vitre de la salle de contrôle : écrans et silhouettes d'ingénieurs
+    const roomTex = T.canvasTex(1024, 222, (g, w, h) => {
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0d2446'); gr.addColorStop(1, '#06101f'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 9; i++) { g.fillStyle = ['#2be0ff', '#7fffb0', '#ffd21a'][i % 3]; g.globalAlpha = 0.8; g.fillRect(40 + i * 108, 70 + (i % 2) * 14, 70, 44); }
+      g.globalAlpha = 1; g.fillStyle = '#020610';
+      for (const x of [150, 420, 700, 880]) { g.beginPath(); g.arc(x, 128, 22, 0, 7); g.fill(); g.fillRect(x - 34, 150, 68, 80); }
+      g.fillStyle = 'rgba(255,255,255,0.08)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(260, 0); g.lineTo(120, h); g.lineTo(0, h); g.fill();
+    });
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(12, 2.6), new THREE.MeshBasicMaterial({ map: roomTex }));
+    win.position.set(-hx * 0.5 + 7, 6.6, 0.04); back.add(win);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(12.4, 3.0, 0.2), mat({ color: 0x2a2f38 })); frame.position.set(-hx * 0.5 + 7, 6.6, -0.09); back.add(frame);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.6), new THREE.MeshBasicMaterial({ map: T.textTex('SALLE DE CONTRÔLE', { bg: '#1f3a8a', fg: '#fff' }) }));
+    sign.position.set(-hx * 0.5 + 7, 8.3, 0.05); back.add(sign);
+    // l'« œil » d'ÉVA : un gros anneau lumineux qui pulse quand elle parle
+    const eye = (this.eye = new THREE.Group());
+    eye.position.set(-hx * 0.5, 6.4, -hz + 0.6);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.16, 12, 48), mat({ color: 0x222, metalness: 0.7, roughness: 0.3 }));
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(1.05, 40), new THREE.MeshStandardMaterial({ color: 0x050505, emissive: 0x28e0ff, emissiveIntensity: 0.4 }));
+    lens.position.z = 0.02; this.eyeLens = lens;
+    const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.35, 32), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    pupil.position.z = 0.05; this.eyePupil = pupil;
+    const evaTxt = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.4), new THREE.MeshBasicMaterial({ map: T.textTex('É.V.A.', { bg: '#e9ecef', fg: '#222' }) }));
+    evaTxt.position.y = -1.7;
+    eye.add(ring, lens, pupil, evaTxt);
+    this.shell.add(eye);
+    // plafond
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2 + 2, hz * 2 + 2), mat({ color: 0x3a414c, roughness: 0.9 }));
+    ceil.rotation.x = Math.PI / 2; ceil.position.y = wallH + 3.6; this.shell.add(ceil);
+    for (const [x, z, w, d, ry] of [[0, -hz, hx * 2, 3.6, 0], [0, hz, hx * 2, 3.6, Math.PI], [-hx, 0, hz * 2, 3.6, Math.PI / 2], [hx, 0, hz * 2, 3.6, -Math.PI / 2]]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat({ color: 0x4a515c, roughness: 0.9 })); m.position.set(x, wallH + d / 2, z); m.rotation.y = ry; this.shell.add(m);
+    }
+    // charpente du plafond
+    const trussMat = mat({ color: 0x3a3f48, metalness: 0.6, roughness: 0.4 });
+    for (let x = -hx; x <= hx; x += 8) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.6, hz * 2), trussMat); b.position.set(x, wallH + 3, 0); this.shell.add(b);
+    }
+    for (const z of [-hz / 2, hz / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, 0.4, 0.4), trussMat); b.position.set(0, wallH + 2.6, z); this.shell.add(b); }
+    // rangées de néons au plafond
+    const neon = (this.neonMat = new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    for (let x = -hx + 4; x <= hx; x += 8) for (let z = -hz + 5; z <= hz - 4; z += 6) {
+      const n = new THREE.Mesh(new THREE.BoxGeometry(3, 0.1, 0.35), neon); n.position.set(x, wallH + 2.3, z); this.shell.add(n);
+    }
+  }
+
   // projecteurs sur pied et caméras haute vitesse sur trépied
   buildRigs() {
     const dark = mat({ color: 0x23262c, metalness: 0.5, roughness: 0.5 });
@@ -216,7 +286,7 @@ export class Arena {
       this.colliders.push({ x, y: 2.7, z, hx: 0.5, hy: 2.7, hz: 0.5 });
     };
     const look = (x, z) => Math.atan2(H.x - x, H.z - z);
-    for (const [x, z] of [[H.x + 9, H.z - 11], [H.x + 9, H.z + 11], [H.x - 9, H.z - 11], [H.x - 9, H.z + 11]]) lightRig(x, z, look(x, z));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const x = H.x + sx * (H.hx + 4), z = H.z + sz * (H.hz + 5); lightRig(x, z, look(x, z)); }
     // caméras sur trépied
     const camRig = (x, z) => {
       const g = new THREE.Group(); g.position.set(x, 0, z);
@@ -238,20 +308,20 @@ export class Arena {
       this.colliders.push({ x, y: 0.9, z, hx: 0.35, hy: 0.9, hz: 0.35 });
       this.cams.push({ g, yaw, pitch, rec, aimYaw: 0, aimPitch: 0 });
     };
-    for (const [x, z] of [[H.x + 6, -7.5], [H.x + 6, 7.5], [H.x - 2, -8], [H.x - 2, 8], [H.x - 8, 0], [H.x + 30, -16], [H.x + 30, 16]]) camRig(x, H.z + z);
+    for (const [x, z] of [[H.hx + 1.5, -H.hz - 1.5], [H.hx + 1.5, H.hz + 1.5], [-H.hx - 1.5, -H.hz - 1.5], [-H.hx - 1.5, H.hz + 1.5], [-H.hx - 3, 0], ...(ARENA.mode === 'aero' ? [[30, -16], [30, 16]] : [])]) camRig(H.x + x, H.z + z);
   }
 
   // écran géant : numéro d'essai, chrono, voitures
   buildScreen() {
     const c = (this.screenCanvas = document.createElement('canvas')); c.width = 1024; c.height = 512;
     const tex = (this.screenTex = new THREE.CanvasTexture(c)); tex.colorSpace = THREE.SRGBColorSpace;
-    const g = new THREE.Group(); g.position.set(60, 6.5, -50); g.rotation.y = Math.PI;
+    const g = new THREE.Group(); if (ARENA.mode === 'aero') { g.position.set(60, 6.5, -50); g.rotation.y = Math.PI; } else { g.position.set(ARENA.hx * 0.35, 6.5, -ARENA.hz + 0.6); }
     for (const x of [-5, 5]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 6.5, 0.3), mat({ color: 0x333 })); leg.position.set(x, -3.25, -0.3); g.add(leg); }
     const frame = new THREE.Mesh(new THREE.BoxGeometry(12.6, 6.6, 0.3), mat({ color: 0x15171b })); g.add(frame);
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(12, 6), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); scr.position.z = 0.16; g.add(scr);
     this.shell.add(g);
     // deuxième écran sur le mur de gauche (visible en allant vers le trou)
-    const g2 = g.clone(); g2.position.set(-50, 6.5, -50); this.shell.add(g2);
+    if (ARENA.mode === 'aero') { const g2 = g.clone(); g2.position.set(-50, 6.5, -50); this.shell.add(g2); }
     this.drawScreen({ title: 'EN ATTENTE', timer: '--:--', cars: '', note: 'Préparez la cascade.' });
   }
 
@@ -299,13 +369,13 @@ export class Arena {
     for (const sp of this.spots) sp.intensity = dark ? 0 : 260;
     this.pitGlow.intensity = dark ? 6 : 30;
     this.neonMat.color.setHex(dark ? 0xffd890 : 0xcfcfcf);
-    this.scene.background.setHex(dark ? 0x05070c : SKY); this.scene.fog.color.setHex(dark ? 0x05070c : SKY);
+    this.scene.background.setHex(dark ? 0x05070c : this.skyHex ?? SKY); this.scene.fog.color.setHex(dark ? 0x05070c : this.skyHex ?? SKY);
     for (const b of this.beacons) b.visible = !dark;
   }
 
   // obstacles du niveau
   buildLevel(lvl) {
-    setArenaMode(lvl.arena || 'lab');
+    setArenaMode(lvl.arena || 'aero');
     if (this.mode !== ARENA.mode) this.buildShell();
     for (const o of [...this.levelGroup.children]) { this.levelGroup.remove(o); o.traverse?.((m) => m.geometry?.dispose()); }
     this.colliders = this.colliders.filter((c) => !c.level);
@@ -323,6 +393,23 @@ export class Arena {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), ice);
         m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, 0.015, (z0 + z1) / 2); m.receiveShadow = true; this.levelGroup.add(m);
       }
+    }
+    // course de chars : bornes dorées au bout de l'île centrale (comme les « metae » des cirques romains) et obélisques
+    if (lvl.arena === 'ring') {
+      const gold = mat({ color: 0xd8a72a, roughness: 0.35, metalness: 0.6 }), stone = mat({ color: 0xcfc6b0, roughness: 0.8 });
+      for (const sx of [-1, 1]) {
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 1.2, 20), stone); base.position.set(sx * (RING.sx - 4), 0.6, 0); this.levelGroup.add(base);
+        for (const dz of [-1.6, 0, 1.6]) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.9, 6.5, 14), gold); c.position.set(sx * (RING.sx - 4), 4.4, dz); c.castShadow = true; this.levelGroup.add(c); }
+        const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.3, 11, 4), stone); ob.position.set(sx * 20, 5.5, 0); ob.rotation.y = Math.PI / 4; ob.castShadow = true; this.levelGroup.add(ob);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.4, 4), gold); tip.position.set(sx * 20, 11.7, 0); tip.rotation.y = Math.PI / 4; this.levelGroup.add(tip);
+      }
+    }
+    // ligne de départ en damier (course de chars)
+    if (lvl.startLine) {
+      const S = lvl.startLine, len = Math.abs(S.z1 - S.z0);
+      const chk = T.canvasTex(64, 64, (g, s) => { for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { g.fillStyle = (i + j) % 2 ? '#111' : '#f4f4f4'; g.fillRect(i * 8, j * 8, 8, 8); } }, { repeat: [1, len / 3] });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(3, len), mat({ map: chk, roughness: 0.7 }));
+      m.rotation.x = -Math.PI / 2; m.position.set(S.x, 0.02, (S.z0 + S.z1) / 2); m.receiveShadow = true; this.levelGroup.add(m);
     }
     if (lvl.zone) {
       const Z = lvl.zone, w = Z.x1 - Z.x0, d = Z.z1 - Z.z0;

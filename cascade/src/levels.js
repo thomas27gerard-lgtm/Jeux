@@ -16,7 +16,21 @@ export const RESET_BUTTON = { x: 30, z: -36 };
 // zone de stockage des accessoires (dans le dépôt, face à la ligne droite)
 export const STORE = { x: 0, z: -36 };
 
-export function setArenaMode() { return false; }
+// trois décors : le circuit (cascades), et deux halls du labo d'É.V.A. (course au trou, course de chars)
+const MODES = {
+  aero: { A: { hx: 140, hz: 90, wallH: 3 }, H: { x: -80, z: TZ, hx: 5, hz: 6 }, R: { x: 30, z: -36 } },
+  lab: { A: { hx: 66, hz: 36, wallH: 9 }, H: { x: -50, z: 0, hx: 7, hz: 8 }, R: { x: 0, z: -400 } },
+  ring: { A: { hx: 76, hz: 46, wallH: 9 }, H: { x: 0, z: 0, hx: 7, hz: 5 }, R: { x: 0, z: -400 } },
+};
+// change de décor (renvoie true si ça change). Tout le monde lit ARENA, HOLE, RESET_BUTTON en direct.
+export function setArenaMode(mode = 'aero') {
+  if (ARENA.mode === mode || !MODES[mode]) return false;
+  const M = MODES[mode];
+  Object.assign(ARENA, M.A, { mode }); Object.assign(HOLE, M.H); Object.assign(RESET_BUTTON, M.R);
+  return true;
+}
+// course de chars : l'île centrale (la « spina ») et les dépôts des deux équipes
+export const RING = { sx: 46, sz: 12, depots: [{ x: -64, z: -36 }, { x: 64, z: 36 }] };
 
 export const PANNES = {
   moteur: 'MOTEUR HS',
@@ -55,8 +69,10 @@ export function baseBoxes() {
   b.push({ kind: 'wall', x: -hx - 0.5, y: wallH / 2, z: 0, hx: 0.5, hy: wallH / 2, hz: hz });
   b.push({ kind: 'wall', x: hx + 0.5, y: wallH / 2, z: 0, hx: 0.5, hy: wallH / 2, hz: hz });
   // les deux hangars (derrière le départ, de chaque côté de la piste) et la tour de contrôle
-  for (const x of [-28, 4]) b.push({ kind: 'hangar', x, y: 4, z: 22, hx: 12, hy: 4, hz: 7 });
-  b.push({ kind: 'tower', x: 80, y: 6, z: -44, hx: 2.5, hy: 6, hz: 2.5 });
+  if (ARENA.mode === 'aero') {
+    for (const x of [-28, 4]) b.push({ kind: 'hangar', x, y: 4, z: 22, hx: 12, hy: 4, hz: 7 });
+    b.push({ kind: 'tower', x: 80, y: 6, z: -44, hx: 2.5, hy: 6, hz: 2.5 });
+  }
   return b;
 }
 
@@ -225,6 +241,9 @@ export function unlockedBefore(lv) { return LEVELS.slice(0, lv).map((l) => l.unl
 
 // points d'apparition des mannequins (devant les hangars)
 export function spawnPoint(i) {
+  const t = i % 2, k = Math.floor(i / 2);
+  if (ARENA.mode === 'lab') return { x: 63.5, z: (t ? 1 : -1) * (6 + k * 2.5), yaw: Math.PI / 2 };
+  if (ARENA.mode === 'ring') { const d = RING.depots[t]; return { x: d.x + (t ? -1 : 1) * (4 + k * 2.5), z: d.z, yaw: t ? Math.PI / 2 : -Math.PI / 2 }; }
   return { x: 22 + (i % 2) * 2.5, z: -30 + Math.floor(i / 2) * 2.5, yaw: 0 };
 }
 

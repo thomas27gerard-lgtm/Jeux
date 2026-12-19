@@ -94,3 +94,8 @@ Un circuit fermé autour d'un dépôt :
 - au centre, le dépôt : hangars, grue, chariot élévateur, zone des accessoires, bouton rouge. Des passages dans les murets mènent du dépôt au circuit.
 
 Les engins vont jusqu'à ~40 km/h et on court plus vite à pied (la carte est grande).
+
+## Modes de jeu (choix sur l'écran titre)
+- **Cascades** : les 12 niveaux de tournage. En multijoueur, un joueur porte l'appareil photo en main (clic gauche = la photo, clic droit = zoom). En solo, caméra sur pied.
+- **Course au trou** (décor labo É.V.A.) : 50 voitures (orange / bleu, alternance au hasard), en panne ou non (pneu crevé, moteur HS, roue en moins, double volant, remorque, direction inversée). La première équipe qui met toutes ses voitures dans le trou gagne. En solo : 25 voitures orange contre la montre (record gardé).
+- **Course de chars** (anneau rectangulaire) : une voiture par équipe, 2 tours, premier à 5 points. Entre les manches, chaque équipe reçoit un accessoire à son dépôt et le pose sur la piste. En solo, l'équipe bleue est un pilote automatique.

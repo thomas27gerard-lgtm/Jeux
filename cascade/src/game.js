@@ -4,15 +4,16 @@
 // -> 'result' (la photo et les points) -> niveau suivant (réussi) ou on recommence (raté).
 import * as THREE from 'three';
 import { IS_MOBILE } from './touch.js';
+import { GM_NAMES, TEAMS, CHARS_LAPS, CHARS_WIN, CHAR_PROPS, trouLevel, charsLevel, charsAI, charsGift, ringAngle, lapsOf } from './modes.js';
 import { Arena } from './arena.js';
 import { CarMesh } from './carmesh.js';
 import { EnginMesh } from './enginmesh.js';
-import { Dummy } from './dummy.js';
+import { Dummy, makeHandCam } from './dummy.js';
 import { Fx } from './fx.js';
 import { Physics, VEH } from './physics.js';
 import { Player } from './player.js';
 import { Voice, randLine } from './voice.js';
-import { LEVELS, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NAMES, circuitBoxes } from './levels.js';
+import { LEVELS, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NAMES, circuitBoxes, inHole, overHole } from './levels.js';
 import { PROPS, makePropMesh } from './props.js';
 import { makeRocket } from './items3d.js';
 import * as A from './audio.js';
@@ -26,7 +27,7 @@ const ENGIN_NAME = { chariot: 'chariot élévateur', grue: 'grue', remorque: 're
 const esc = (t) => String(t).replace(/[<>&"]/g, '');
 
 export class Game {
-  constructor({ renderer, hud, net, solo, myName, startLv = 0 }) {
+  constructor({ renderer, hud, net, solo, myName, startLv = 0, gm = 'cascade' }) {
     this.renderer = renderer; this.hud = hud; this.net = net; this.solo = solo; this.myName = myName;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -36,6 +37,9 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 600);
     this.scene.add(this.camera);
     this.photoCam = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 600);
+    // l'appareil photo du caméraman, tenu en main (vue subjective)
+    this.handCam = makeHandCam(); this.handCam.position.set(0.3, -0.27, -0.55); this.handCam.rotation.set(0.05, -0.12, 0); this.handCam.visible = false;
+    this.camera.add(this.handCam);
     this.arena = new Arena(this.scene);
     this.fx = new Fx(this.scene);
     this.voice = new Voice(hud);
@@ -45,7 +49,7 @@ export class Game {
     this.dummies = new Map();
     this.myDummy = new Dummy(this.scene, this.mySlot, myName);
     this.myDummy.group.visible = false;
-    this.st = { s: 'attente', lv: 0, gen: 0, stT: 0, tl: 0, seats: [], lamps: [], ev: [], stats: {}, score: 0 };
+    this.st = { s: 'attente', lv: 0, gen: 0, stT: 0, tl: 0, seats: [], lamps: [], ev: [], stats: {}, score: 0, gm, seed: 1 + Math.floor(Math.random() * 1e9), cnt: [0, 0], pts: [0, 0], laps: [0, 0], manche: 1, placed: [] };
     this.hs = null;
     this.shownGen = -1;
     this.buf = [];
@@ -58,7 +62,8 @@ export class Game {
     if (this.isHost) this.becomeHost(null);
     this.respawn();
     this.bindNet();
-    if (this.isHost) { this.sayAll('bienvenue'); if (solo) this.hostLoad(startLv); }
+    { const lb = document.querySelector('#sub b'); if (lb) lb.textContent = gm === 'cascade' ? 'LA RÉAL' : 'É.V.A.'; }
+    if (this.isHost) { this.sayAll(gm === 'cascade' ? 'bienvenue' : gm + '_intro'); if (solo && gm === 'cascade') this.hostLoad(startLv); }
   }
 
   // ---------- réseau ----------
@@ -77,10 +82,16 @@ export class Game {
   }
   // le niveau complet (voitures + engins, accessoires du hangar)
   lvl(st = this.st) {
+    const gm = st.gm || 'cascade';
+    if (gm !== 'cascade') {
+      const key = `${gm}|${st.gen}|${st.seed}`;
+      if (this._lk !== key) { this._lk = key; this._lc = gm === 'trou' ? trouLevel(st) : charsLevel(st); }
+      return this._lc;
+    }
     if (this._lk !== st.lv) {
       const L = LEVELS[st.lv] || LEVELS[0];
       this._lk = st.lv;
-      this._lc = { ...L, boxes: [...circuitBoxes(), ...(L.boxes || [])], cones: [], cars: [...L.cars, ...ENGINS], propList: levelProps(st.lv) };
+      this._lc = { ...L, arena: 'aero', boxes: [...circuitBoxes(), ...(L.boxes || [])], cones: [], cars: [...L.cars, ...ENGINS], propList: levelProps(st.lv) };
     }
     return this._lc;
   }
@@ -99,12 +110,19 @@ export class Game {
       this.phys.cars.forEach((c, i) => { c.seats = [...(snap.st.seats[i] || c.seats)]; });
       this.phys.score = this.hs.score || 0;
       Object.assign(this.phys.stats, this.hs.stats || {});
-      this.phys.take = this.hs.s === 'take'; this.phys.lockStunt = this.hs.s !== 'take';
-      if (this.hs.s !== 'prep' && this.hs.s !== 'attente') this.phys.lockProps();
+      const gm = this.hs.gm || 'cascade';
+      this.phys.take = this.hs.s === 'take'; this.phys.lockStunt = gm === 'cascade' ? this.hs.s !== 'take' : !(this.hs.s === 'jeu' || this.hs.s === 'course');
+      if (gm === 'cascade' && this.hs.s !== 'prep' && this.hs.s !== 'attente') this.phys.lockProps();
+      if (gm !== 'cascade') {
+        for (const c of this.phys.cars) if (c.body.position.y < -30) this.phys.retire(c); // voitures déjà comptées
+        this.modeSetup();
+        for (const c of this.phys.cars) if (c.spec.char && snap.st.angs) { c.ang = snap.st.angs[c.spec.team] ?? c.ang; }
+      }
     } else {
       this.hs = { ...this.st, ev: [], lamps: [] };
       this.phys.loadLevel(this.lvl(this.hs));
       this.phys.lockStunt = true;
+      if ((this.hs.gm || 'cascade') !== 'cascade') this.modeSetup();
     }
   }
   // position d'un joueur (pour porter un accessoire)
@@ -121,10 +139,19 @@ export class Game {
     const hs = this.hs;
     const car = P.cars[m.car];
     const from = m.from || this.net.id || 1;
-    const prepping = hs.s === 'prep' || hs.s === 'attente';
+    const gm = hs.gm || 'cascade';
+    // quand peut-on porter / tourner des accessoires, et pousser ?
+    const prepping = gm === 'cascade' ? hs.s === 'prep' || hs.s === 'attente' : gm === 'trou' ? true : hs.s === 'pose' || hs.s === 'attente';
+    const canPush = gm === 'cascade' ? prepping : true;
     switch (m.a) {
       case 'drive':
-        if (car && car.seats[0] === from) car.input = { th: m.th, st: m.st, br: m.br, horn: m.horn, lift: m.lift || 0, tilt: m.tilt || 0, boost: m.boost || 0 };
+        if (car?.spec.ecole && !this.solo) {
+          // auto-école (double volant) : le conducteur a les pédales, le passager avant a le volant (et un frein)
+          const si = car.seats.indexOf(from), I = car.input;
+          if (si === 0) { I.th = m.th; I.horn = m.horn; I.br0 = m.br; }
+          else if (si === 1) { I.st = m.st; I.br1 = m.br; }
+          I.br = I.br0 || I.br1 ? 1 : 0;
+        } else if (car && car.seats[0] === from) car.input = { th: m.th, st: m.st, br: m.br, horn: m.horn, lift: m.lift || 0, tilt: m.tilt || 0, boost: m.boost || 0 };
         if (car && m.hornPress) this.hornSpam();
         break;
       case 'hook': if (car?.kind === 'grue' && car.seats[0] === from && car.mode) P.toggleHook(car); break;
@@ -133,8 +160,10 @@ export class Game {
         break;
       case 'enter': {
         if (!car || P.cars.some((c) => c.seats.includes(from))) break;
-        if (from === hs.cam && (hs.s === 'count' || hs.s === 'take')) break; // le caméraman filme, il ne conduit pas
-        if (!prepping && car.kind !== 'car') break; // pendant la prise, les engins sont rangés
+        if (gm === 'cascade' && from === hs.cam && (hs.s === 'count' || hs.s === 'take')) break; // le caméraman filme, il ne conduit pas
+        if (gm === 'cascade' && !prepping && car.kind !== 'car') break; // pendant la prise, les engins sont rangés
+        if (car.done) break;
+        if (car.spec.team != null && car.spec.team !== this.teamOf(from)) break; // on ne conduit que les voitures de son équipe
         const s = car.seats.findIndex((x) => !x);
         if (s >= 0) car.seats[s] = from;
         P.dropProp(from);
@@ -148,16 +177,17 @@ export class Game {
         }
         break;
       case 'push':
-        if (car && prepping) P.push({ car: m.car, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz });
-        else if (m.prop != null && prepping) P.push({ prop: m.prop, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz });
+        if (car && canPush) P.push({ car: m.car, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz });
+        else if (m.prop != null && canPush) P.push({ prop: m.prop, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz });
         break;
       case 'grab': if (prepping) P.grabProp(m.i, from); break;
       case 'drop': P.dropProp(from); break;
       case 'rot': if (prepping) P.rotateProp(m.i, from); break;
       case 'flip':
-        if (car && car.seats.includes(from) && (prepping || hs.s === 'take')) P.flip(car);
+        if (car && car.seats.includes(from) && (gm !== 'cascade' || prepping || hs.s === 'take')) P.flip(car);
         break;
       case 'start':
+        if (gm !== 'cascade') { this.modeStart(); break; }
         if (hs.s === 'attente') this.hostLoad(hs.lv || 0);
         else if (hs.s === 'prep') this.hostAction();
         else if (hs.s === 'take' && hs.tl > 1.5) this.cut = true; // « Coupez ! » à la main
@@ -182,6 +212,13 @@ export class Game {
     }
   }
 
+  // équipe d'un joueur (orange = 0, bleu = 1) : d'après sa place dans la partie
+  teamOf(id) {
+    if (this.solo) return 0;
+    const p = this.net.roster.find((q) => q.id === id);
+    return (p?.slot ?? 0) % 2;
+  }
+
   hornSpam() {
     const now = this.t;
     this.hornLog = this.hornLog.filter((x) => now - x < 3); this.hornLog.push(now);
@@ -194,6 +231,103 @@ export class Game {
     const ids = this.net.roster.filter((p) => p.online !== false).map((p) => p.id).sort((a, b) => a - b);
     if (ids.length < 2) return 0;
     return ids[att % ids.length];
+  }
+
+  // ---------- modes Course au trou / Course de chars (hôte) ----------
+  // nouvelle génération du décor du mode (nouvelle partie, ou nouvelle manche)
+  modeReload() {
+    const hs = this.hs, P = this.phys;
+    hs.gen++;
+    P.loadLevel(this.lvl(hs));
+    P.lockStunt = true; P.take = false;
+    this.modeSetup();
+  }
+  modeSetup() {
+    const hs = this.hs, P = this.phys;
+    if (hs.gm !== 'chars') return;
+    // une équipe sans joueur est conduite par le pilote automatique
+    const teams = this.solo ? [0] : [...new Set(this.net.roster.filter((p) => p.online !== false).map((p) => (p.slot ?? 0) % 2))];
+    for (const c of P.cars) {
+      if (!c.spec.char) continue;
+      c.ai = teams.includes(c.spec.team) ? null : charsAI;
+      const p = c.body.position; c.raw = c.ang = ringAngle(p.x, p.z);
+    }
+  }
+  // Entrée de l'hôte : départ, manche suivante, ou nouvelle partie
+  modeStart() {
+    const hs = this.hs;
+    if (hs.s === 'attente' || hs.s === 'pose') { hs.s = 'count'; hs.stT = 3; this.sayAll('action_eva'); }
+    else if (hs.s === 'fin') {
+      Object.assign(hs, { seed: 1 + Math.floor(Math.random() * 1e9), cnt: [0, 0], pts: [0, 0], laps: [0, 0], manche: 1, placed: [], gifts: null, win: null, tl: 0, s: 'attente' });
+      this.modeReload();
+      this.sayAll(hs.gm + '_intro');
+    }
+  }
+  modeEv(txt) { const hs = this.hs; hs.evId = (hs.evId || 0) + 1; hs.ev.push([hs.evId, txt, 0]); if (hs.ev.length > 10) hs.ev.splice(0, hs.ev.length - 10); }
+  modeTick(dt) {
+    const hs = this.hs, P = this.phys;
+    hs.stT -= dt;
+    P.events = [];
+    if (hs.s === 'count' && hs.stT <= 0) { hs.s = hs.gm === 'trou' ? 'jeu' : 'course'; hs.tl = 0; P.lockStunt = false; this.modeSetup(); }
+    if (hs.gm === 'trou') {
+      if (hs.s === 'jeu') hs.tl += dt;
+      const cnt = [0, 0], need = [0, 0];
+      for (const c of P.cars) {
+        const t = c.spec.team; if (t == null) continue;
+        need[t]++;
+        if (c.done) { cnt[t]++; continue; }
+        // une voiture qui reste au fond du trou est comptée, puis elle disparaît (place pour les suivantes)
+        const cp = c.body.position;
+        if (hs.s === 'jeu' && c.kind === 'car' && (inHole(cp.x, cp.y, cp.z) || (overHole(cp.x, cp.z) && cp.y < -0.2))) {
+          c.holeT = (c.holeT || 0) + dt;
+          if (c.holeT > 1.2) { P.retire(c); cnt[t]++; this.modeEv(`<span style="color:${TEAMS[t].css}">${TEAMS[t].name}</span> : ${cnt[t]} / ${need[t]}`); if (!(this.cool.trou > 0)) { this.cool.trou = 6; this.sayAll('trou_eva'); } }
+        }
+      }
+      hs.cnt = cnt; hs.need = need;
+      if (hs.s === 'jeu') {
+        const done = (this.solo ? [0] : [0, 1]).filter((t) => need[t] > 0 && cnt[t] >= need[t]);
+        if (done.length) {
+          hs.s = 'fin'; hs.win = done[0]; this.sayAll(this.solo ? 'fin_solo' : 'gagne_' + done[0]);
+          if (this.solo) { const best = +(localStorage.getItem('tass-trou') || 0); if (!best || hs.tl < best) localStorage.setItem('tass-trou', String(Math.round(hs.tl))); hs.best = Math.round(Math.min(best || 1e9, hs.tl)); }
+        }
+      }
+      return;
+    }
+    // course de chars
+    if (hs.s === 'course') {
+      hs.tl += dt;
+      for (const c of P.cars) {
+        if (!c.spec.char) continue;
+        const p = c.body.position, a = ringAngle(p.x, p.z);
+        let d = a - c.raw; d = Math.atan2(Math.sin(d), Math.cos(d));
+        c.ang += d; c.raw = a;
+        hs.laps[c.spec.team] = Math.min(CHARS_LAPS, lapsOf(c.ang));
+        (hs.angs ||= [0, 0])[c.spec.team] = +c.ang.toFixed(3);
+        if (c.ang >= -Math.PI / 2 + Math.PI * 2 * CHARS_LAPS && hs.s === 'course') {
+          const t = c.spec.team;
+          hs.pts[t]++; hs.win = t; hs.s = 'manche'; hs.stT = 4;
+          this.sayAll('manche_' + t);
+        }
+      }
+    }
+    if (hs.s === 'manche' && hs.stT <= 0) {
+      if (hs.pts[hs.win] >= CHARS_WIN) { hs.s = 'fin'; this.sayAll('gagne_' + hs.win); return; }
+      // on garde les accessoires là où ils sont, et chaque équipe en reçoit un nouveau à son dépôt
+      for (const pr of P.props) if (pr.holder) P.dropProp(pr.holder);
+      const placed = [];
+      for (const pr of P.props) {
+        if (pr.dead) continue;
+        if (!pr.body) { placed.push({ type: pr.type, x: pr.x, z: pr.z, yaw: pr.yaw }); continue; }
+        const b = pr.body, y = pr.P.box && b.position.y > pr.P.box[1] + 0.3 ? b.position.y : undefined;
+        placed.push({ type: pr.type, x: +b.position.x.toFixed(2), z: +b.position.z.toFixed(2), yaw: +P.yawOf(b).toFixed(3), ...(y != null ? { y: +y.toFixed(2) } : {}) });
+      }
+      const r = () => CHAR_PROPS[Math.floor(Math.random() * CHAR_PROPS.length)];
+      hs.gifts = [r(), r()];
+      hs.gifts.forEach((g, t) => placed.push(...charsGift(g, t)));
+      hs.placed = placed; hs.manche++; hs.laps = [0, 0]; hs.s = 'pose'; hs.tl = 0;
+      this.modeReload();
+      this.sayAll('pose');
+    }
   }
 
   hostLoad(lv, isReset = false) {
@@ -230,42 +364,51 @@ export class Game {
     this.slowT -= dt;
     this.timeScale += ((this.slowT > 0 ? 0.4 : 1) - this.timeScale) * Math.min(1, dt * 8);
     P.step(dt * this.timeScale);
-    st.stT -= dt;
-    if (st.s === 'prep' && this.cool.prep < 0 && !this.saidPrep) { this.saidPrep = true; this.sayAll('prep'); }
-    if (st.s !== 'prep') this.saidPrep = false;
-    if (st.s === 'count' && st.stT <= 0) {
-      st.s = 'take'; st.tl = 0; this.calm = 0; this.cut = false;
-      P.take = true; P.lockStunt = false; P.resetStats();
-      for (const c of P.cars) if (c.spec.stunt && !c.seats[0]) c.robot = true;
-    }
-    if (st.s === 'take') {
-      st.tl += dt; // temps écoulé (pas affiché)
-      // la prise s'arrête quand toutes les voitures se sont arrêtées un moment
-      const moving = P.cars.some((c) => c.kind === 'car' && !c.dead && (c.seats[0] || c.robot) && c.body.velocity.length() > 1.5);
-      this.calm = moving ? 0 : this.calm + dt;
-      if (!st.ended && ((st.tl > TAKE_MIN && this.calm > CALM_TIME) || this.cut || st.tl > TAKE_MAX)) { st.ended = true; st.stT = 1.5; }
-      // exploits : points et petits textes
-      for (const e of P.events) {
-        st.evId = (st.evId || 0) + 1;
-        st.ev.push([st.evId, e.txt, e.pts]);
-        if (e.txt === 'TONNEAU' || e.txt === 'SALTO') { this.slowT = 0.6; if (!(this.cool.tonneau > 0)) { this.cool.tonneau = 8; this.sayAll('tonneau'); } }
-        if (e.txt === 'DANS LE TROU' && !(this.cool.trou > 0)) { this.cool.trou = 8; this.sayAll('trou'); this.slowT = 0.8; }
-        if (e.txt.includes('ÉJECTÉ') && !(this.cool.ej > 0)) { this.cool.ej = 8; this.sayAll('ejecte'); this.slowT = 0.7; }
+    const gm = st.gm || 'cascade';
+    if (gm === 'cascade') {
+      st.stT -= dt;
+      if (st.s === 'prep' && this.cool.prep < 0 && !this.saidPrep) { this.saidPrep = true; this.sayAll('prep'); }
+      if (st.s !== 'prep') this.saidPrep = false;
+      if (st.s === 'count' && st.stT <= 0) {
+        st.s = 'take'; st.tl = 0; this.calm = 0; this.cut = false;
+        P.take = true; P.lockStunt = false; P.resetStats();
+        for (const c of P.cars) if (c.spec.stunt && !c.seats[0]) c.robot = true;
       }
-      if (st.ev.length > 10) st.ev.splice(0, st.ev.length - 10);
-      P.events = [];
-      st.score = P.score; st.stats = { ...P.stats };
-      // photo pas prise à temps : la caméra sur pied déclenche toute seule
-      if (st.ended && !st.photo && !this.autoShot) {
-        this.autoShot = true;
-        // la meilleure image vue par la caméra sur pied pendant la prise, sinon une photo tout de suite
-        const c = this.cand;
-        if (c) { this.net.broadcast('photoimg', { img: c.img, name: 'Caméra sur pied (auto)' }); this.net.act('photo', { mult: c.mult, tags: c.tags, name: 'Caméra sur pied (auto)', auto: true }); }
-        else this.takePhoto(true);
-      }
-      if (st.ended && st.stT <= -2 && !st.photo) st.photo = { mult: 1, tags: [['Photo automatique', 0]], name: 'Caméra sur pied', auto: true };
-      if (st.photo && st.ended && st.stT <= 0) this.hostResult();
-    } else { P.events = []; this.autoShot = false; }
+      if (st.s === 'take') {
+        st.tl += dt; // temps écoulé (pas affiché)
+        // la prise s'arrête quand toutes les voitures se sont arrêtées un moment
+        const moving = P.cars.some((c) => c.kind === 'car' && !c.dead && (c.seats[0] || c.robot) && c.body.velocity.length() > 1.5);
+        this.calm = moving ? 0 : this.calm + dt;
+        if (!st.ended && ((st.tl > TAKE_MIN && this.calm > CALM_TIME) || this.cut || st.tl > TAKE_MAX)) { st.ended = true; st.stT = 1.5; }
+        // exploits : points et petits textes
+        for (const e of P.events) {
+          st.evId = (st.evId || 0) + 1;
+          st.ev.push([st.evId, e.txt, e.pts]);
+          if (e.txt === 'TONNEAU' || e.txt === 'SALTO') { this.slowT = 0.6; if (!(this.cool.tonneau > 0)) { this.cool.tonneau = 8; this.sayAll('tonneau'); } }
+          if (e.txt === 'DANS LE TROU' && !(this.cool.trou > 0)) { this.cool.trou = 8; this.sayAll('trou'); this.slowT = 0.8; }
+          if (e.txt.includes('ÉJECTÉ') && !(this.cool.ej > 0)) { this.cool.ej = 8; this.sayAll('ejecte'); this.slowT = 0.7; }
+        }
+        if (st.ev.length > 10) st.ev.splice(0, st.ev.length - 10);
+        P.events = [];
+        st.score = P.score; st.stats = { ...P.stats };
+        // photo pas prise à temps : la caméra sur pied déclenche toute seule
+        if (st.ended && !st.photo && !this.autoShot && st.cam) {
+          // un joueur tient l'appareil : pas de photo automatique, il fallait viser et cliquer !
+          this.autoShot = true;
+          st.photo = { mult: 1, tags: [['Pas de photo prise !', 0]], name: esc(this.nameOf(st.cam)).slice(0, 16), auto: true };
+          this.sayAll('rate');
+        }
+        if (st.ended && !st.photo && !this.autoShot) {
+          this.autoShot = true;
+          // la meilleure image vue par la caméra sur pied pendant la prise, sinon une photo tout de suite
+          const c = this.cand;
+          if (c) { this.net.broadcast('photoimg', { img: c.img, name: 'Caméra sur pied (auto)' }); this.net.act('photo', { mult: c.mult, tags: c.tags, name: 'Caméra sur pied (auto)', auto: true }); }
+          else this.takePhoto(true);
+        }
+        if (st.ended && st.stT <= -2 && !st.photo) st.photo = { mult: 1, tags: [['Photo automatique', 0]], name: 'Caméra sur pied', auto: true };
+        if (st.photo && st.ended && st.stT <= 0) this.hostResult();
+      } else { P.events = []; this.autoShot = false; }
+    } else this.modeTick(dt);
     // explosions et nitro : effets chez tout le monde
     for (const b of P.booms) { this.net.broadcast('boom', b); if (!b.nitro && !(this.cool.boum > 0)) { this.cool.boum = 6; this.sayAll('boum'); } }
     P.booms = [];
@@ -277,20 +420,22 @@ export class Game {
       this.net.broadcast('eject', { car: c.id, ids: c.ejectReq, vx: v.x, vy: v.y, vz: v.z });
       c.seats = c.seats.map(() => 0); c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
     }
-    if (st.s === 'result' && st.stT <= 0) {
-      if (st.res.ok) {
-        if (st.lv + 1 < LEVELS.length) this.hostLoad(st.lv + 1);
-        else { st.s = 'fin'; st.stT = 12; this.sayAll('fin'); }
-      } else this.hostLoad(st.lv, true);
+    if (gm === 'cascade') {
+      if (st.s === 'result' && st.stT <= 0) {
+        if (st.res.ok) {
+          if (st.lv + 1 < LEVELS.length) this.hostLoad(st.lv + 1);
+          else { st.s = 'fin'; st.stT = 12; this.sayAll('fin'); }
+        } else this.hostLoad(st.lv, true);
+      }
+      if (st.s === 'fin' && st.stT <= 0) this.hostLoad(0);
     }
-    if (st.s === 'fin' && st.stT <= 0) this.hostLoad(0);
     // instantané
     const snap = P.snapshot();
     st.seats = P.cars.map((c) => [...c.seats]);
     snap.st = { ...st, ev: [...st.ev], lamps: st.lamps.map((l) => [+l[0].toFixed(2), +l[1].toFixed(2), +l[2].toFixed(2), l[3]]) };
     this.applySnap(snap, true);
     this.snapT -= dt;
-    if (this.snapT <= 0 && this.net.online) { this.snapT = SNAP_DT; this.net.send({ t: 's', ...snap, T: performance.now() }); }
+    if (this.snapT <= 0 && this.net.online) { this.snapT = SNAP_DT; this.net.send({ t: 's', ...snap, cars: this.deltaCars(snap.cars, st.gen), T: performance.now() }); }
   }
 
   // fin de la prise : points x photo, défi réussi ?
@@ -307,7 +452,29 @@ export class Game {
     if (ok) { const best = +(localStorage.getItem('tass-lv') || 0); if (st.lv + 1 > best) localStorage.setItem('tass-lv', String(st.lv + 1)); }
   }
 
+  // beaucoup de voitures : celles qui ne bougent pas sont envoyées comme 0 (image complète chaque seconde)
+  deltaCars(cars, gen) {
+    this.keyT = (this.keyT || 0) + 1;
+    const key = this.sentGen !== gen || this.keyT >= 30 || cars.length < 12;
+    if (key) { this.keyT = 0; this.sentGen = gen; this.sentCars = cars; return cars; }
+    const near = (a, b, n, e) => { for (let i = 0; i < n; i++) if (Math.abs(a[i] - b[i]) > e) return false; return true; };
+    const out = cars.map((c, i) => {
+      const p = this.sentCars[i];
+      if (p && Math.abs(c[7]) < 0.05 && Math.abs(c[8]) < 0.05 && Math.abs(c[9]) < 0.05 && near(c, p, 7, 0.004) && JSON.stringify(c.slice(16)) === JSON.stringify(p.slice(16))) return 0;
+      this.sentCars[i] = c;
+      return c;
+    });
+    return out;
+  }
   receiveSnap(m) {
+    if (m.cars) {
+      if (this.fullGen !== m.st.gen) { this.fullGen = m.st.gen; this.fullCars = null; }
+      const base = this.fullCars;
+      if (m.cars.some((c) => c === 0) && !base) return; // on attend une image complète
+      m.cars = m.cars.map((c, i) => (c === 0 ? base[i] : c));
+      if (m.cars.some((c) => !c)) return;
+      this.fullCars = m.cars;
+    }
     m.at = performance.now() / 1000;
     this.buf.push(m);
     if (this.buf.length > 30) this.buf.shift();
@@ -398,12 +565,62 @@ export class Game {
     this.shake = Math.max(this.shake, Math.max(0, 1.2 - d / 40));
   }
 
+  modeEnterLabel(st) {
+    if (st.s === 'attente') return st.gm === 'trou' ? 'COMMENCER LA COURSE' : 'COMMENCER (manche 1)';
+    if (st.s === 'pose') return `PARTEZ ! (manche ${st.manche || 1})`;
+    if (st.s === 'fin') return 'REJOUER';
+    return '';
+  }
+  modeHud(st) {
+    const hud = this.hud, gm = st.gm, T = TEAMS;
+    const mmss = (t) => `${Math.floor((t || 0) / 60)}:${String(Math.floor((t || 0) % 60)).padStart(2, '0')}`;
+    const team = (t, txt) => `<b style="color:${T[t].css}">${T[t].name} ${txt}</b>`;
+    const solo = this.solo, myT = this.teamOf(this.myId());
+    let phase = '', line = '', scr = {};
+    if (gm === 'trou') {
+      const c = st.cnt || [0, 0], n = st.need || [0, 0];
+      phase = { attente: 'En attente', count: 'PRÊTS…', jeu: '● COURSE EN COURS', fin: 'TERMINÉ' }[st.s] || '';
+      line = solo ? `${team(0, `${c[0]} / ${n[0]}`)} voitures dans le trou${st.best ? ` · record : ${mmss(st.best)}` : ''}`
+        : `${team(0, `${c[0]} / ${n[0]}`)} &nbsp;·&nbsp; ${team(1, `${c[1]} / ${n[1]}`)} · Ton équipe : ${team(myT, '')}`;
+      scr = { title: 'COURSE AU TROU', timer: mmss(st.tl), cars: solo ? `${c[0]} / ${n[0]} DANS LE TROU` : `${c[0]} ORANGE · ${c[1]} BLEU`, note: 'Mettez toutes vos voitures dans le trou !' };
+    } else {
+      const p = st.pts || [0, 0], l = st.laps || [0, 0];
+      phase = { attente: 'En attente', count: 'PRÊTS…', course: '● COURSE', manche: 'ARRIVÉE !', pose: 'POSE TON ACCESSOIRE', fin: 'TERMINÉ' }[st.s] || '';
+      line = `${team(0, `${p[0]} pt${p[0] > 1 ? 's' : ''}`)} (tour ${Math.min(CHARS_LAPS, l[0] + 1)}/${CHARS_LAPS}) &nbsp;·&nbsp; ${team(1, `${p[1]} pt${p[1] > 1 ? 's' : ''}`)} (tour ${Math.min(CHARS_LAPS, l[1] + 1)}/${CHARS_LAPS}) · premier à ${CHARS_WIN} · ${solo ? 'tu es ' : 'Ton équipe : '}${team(myT, '')}`;
+      scr = { title: `COURSE DE CHARS · MANCHE ${st.manche || 1}`, timer: `${p[0]} - ${p[1]}`, cars: phase, note: `${CHARS_LAPS} tours · voiture cassée ? grue, chariot ou poussez à deux` };
+    }
+    hud.top(`${GM_NAMES[gm]} <span class="phase ${st.s === 'jeu' || st.s === 'course' ? 'take' : st.s}">${phase}</span>`, st.s === 'jeu' || st.s === 'course' ? mmss(st.tl) : st.s === 'count' ? String(Math.max(1, Math.ceil(st.stT))) : '', line, false);
+    this.arena.drawScreen({ ...scr, color: st.s === 'jeu' || st.s === 'course' ? '#ff4040' : '#7fd4ff' });
+    const intro = gm === 'trou' ? (solo ? 'Mets les 25 voitures ORANGE dans le trou le plus vite possible.' : 'Deux équipes, 25 voitures chacune. La première équipe qui a mis toutes ses voitures dans le trou gagne.') + '<br>Certaines sont en panne (pneu crevé, moteur HS, double volant, remorque…) : poussez-les à deux, ou prenez le chariot et la grue.'
+      : `Une voiture par équipe, ${CHARS_LAPS} tours de piste. La première arrivée marque 1 point (premier à ${CHARS_WIN}).<br>Après chaque manche, chaque équipe pose un nouvel accessoire sur la piste. Voiture cassée ? grue, chariot, ou poussez-la à deux.`;
+    { const sb = document.getElementById('start'); if (sb && sb.dataset.gm !== gm) { sb.dataset.gm = gm; sb.textContent = 'Commencer la partie'; } }
+    hud.wait(st.s === 'attente', `${intro}<br><br>` + (this.isHost ? (IS_MOBILE ? 'Appuie sur <b>Commencer</b>.' : 'Appuie sur <b>Entrée</b> pour commencer.') : 'L\'hôte va lancer la partie…'), this.isHost, solo ? '' : this.net.code);
+  }
+  modeState(s, st, prev) {
+    const hud = this.hud, T = TEAMS;
+    hud.result(null); hud.toggle('polaroid', false);
+    const team = (t) => `<span style="color:${T[t].css}">${T[t].name}</span>`;
+    if (s === 'jeu' || s === 'course') A.alarm();
+    if (s === 'manche') { hud.big(`${T[st.win].name} GAGNE LA MANCHE !`, T[st.win].css, 4, `Score : ${team(0)} ${st.pts[0]} - ${st.pts[1]} ${team(1)}`); A.success(); }
+    if (s === 'pose') {
+      const g = st.gifts || [], my = this.teamOf(this.myId());
+      const nm = (k) => (PROPS[k]?.name || k).toLowerCase();
+      hud.big(`Manche ${st.manche} : posez vos accessoires`, '#ffc61a', 6, `Ton équipe (${team(my)}) reçoit : <b>${nm(g[my])}</b>, à votre dépôt.<br>Posez-le sur la piste pour gêner l'autre équipe (grue pour les structures), puis l'hôte appuie sur Entrée.`);
+      A.alarm();
+    }
+    if (s === 'fin') {
+      if (st.gm === 'trou' && this.solo) hud.big('TOUTES DANS LE TROU !', '#7fd4ff', 10, `Temps : <b>${Math.floor(st.tl / 60)} min ${Math.floor(st.tl % 60)} s</b>${st.best ? ` · record : ${Math.floor(st.best / 60)} min ${st.best % 60} s` : ''}<br>Entrée pour rejouer.`);
+      else hud.big(`L'ÉQUIPE ${T[st.win].name} GAGNE !`, T[st.win].css, 10, st.gm === 'chars' ? `Score final : ${st.pts[0]} - ${st.pts[1]}. Entrée pour rejouer.` : 'Toutes leurs voitures sont dans le trou. Entrée pour rejouer.');
+      A.success();
+    }
+  }
   onState(s, st, prev) {
+    if (st.gm && st.gm !== 'cascade') { this.modeState(s, st, prev); return; }
     const L = LEVELS[st.lv];
     const me = this.myId();
     this.hud.result(null);
     if (s === 'prep') {
-      const camTxt = st.cam ? (st.cam === me ? 'C\'est TOI qui tiens la caméra : ne monte pas en voiture, place-toi bien pour la photo.' : `Caméraman : ${esc(this.nameOf(st.cam))}`) : 'Photo : la caméra sur pied. Porte-la (F) là où ça va casser, puis F en voiture pour déclencher (sinon elle choisit seule).';
+      const camTxt = st.cam ? (st.cam === me ? 'C\'est TOI qui tiens l\'appareil photo : ne monte pas en voiture. Pendant la prise, vise et clique (clic droit = zoom). Une seule photo, et sans photo pas de bonus !' : `Caméraman : ${esc(this.nameOf(st.cam))}`) : 'Photo : la caméra sur pied. Porte-la (F) là où ça va casser, puis F en voiture pour déclencher (sinon elle choisit seule).';
       this.hud.big(`Niveau ${st.lv + 1} : ${L.name}`, '#ffc61a', 5, `${L.brief}<br><b>Défi :</b> ${L.goal.t} · <b>Objectif :</b> ${L.target} pts<br>${camTxt}`);
       A.alarm();
     }
@@ -544,7 +761,7 @@ export class Game {
     this.camZoom = isCam && me.mode !== 'seat' && input.mouseR && (st.s === 'take' || st.s === 'count');
     if (isCam && me.mode !== 'seat' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(false);
     if (!st.cam && me.mode === 'foot' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(true);
-    if (input.startPressed && this.isHost && (st.s === 'attente' || st.s === 'prep')) this.net.act('start');
+    if (input.startPressed && this.isHost && (st.s === 'attente' || st.s === 'prep' || ((st.gm || 'cascade') !== 'cascade' && (st.s === 'pose' || st.s === 'fin')))) this.net.act('start');
     if (input.chasePressed) this.chase = !this.chase;
     // conduite
     if (me.mode === 'seat') {
@@ -747,11 +964,19 @@ export class Game {
 
   updateVisuals(dt) {
     const t = this.t;
+    // son moteur : seulement les 8 véhicules les plus proches qui bougent ou ont quelqu'un dedans
+    const eye = this.camera.position, loud = new Set();
+    if (this.cars.length > 12) {
+      const live = this.cars.filter((c) => c.kind !== 'remorque' && c.pos.y > -20 && (c.seats.some(Boolean) || Math.abs(c.speed) > 0.6 || (c.flags & 4)));
+      live.sort((a, b) => a.pos.distanceToSquared(eye) - b.pos.distanceToSquared(eye));
+      for (const c of live.slice(0, 8)) loud.add(c);
+    }
     for (const c of this.cars) {
       c.update(dt, t, this.fx);
       const grounded = c.susp.some((s) => s < c.V.rest - 0.005);
       const engin = c.kind !== 'car';
-      if (c.kind !== 'remorque') A.engine({ id: c.id, kind: c.kind, pos: c.pos, speed: c.speed, rpm: c.rpm, gear: c.gear, thr: c.thr, th: (c.flags & 8) || (c.flags & 16), lifting: c.flags & 16, horn: c.flags & 4, skid: grounded ? c.skid : 0, dead: c.pannes.includes('moteur') || c.pannes.includes('bloquee'), dmg: c.dmg ? c.dmg[0] : 0 }, dt);
+      if (this.cars.length > 12 && !loud.has(c)) A.releaseEngine(c.id);
+      else if (c.kind !== 'remorque') A.engine({ id: c.id, kind: c.kind, pos: c.pos, speed: c.speed, rpm: c.rpm, gear: c.gear, thr: c.thr, th: (c.flags & 8) || (c.flags & 16), lifting: c.flags & 16, horn: c.flags & 4, skid: grounded ? c.skid : 0, dead: c.pannes.includes('moteur') || c.pannes.includes('bloquee'), dmg: c.dmg ? c.dmg[0] : 0 }, dt);
       if (c.headlight) c.headlight.intensity = c.seats.some(Boolean) || Math.abs(c.speed) > 0.5 || c.spec.stunt ? 60 : 20;
       if (engin && grounded && c.skid > 2.5 && Math.random() < 0.5) this.fx.dust(c.pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 1);
       // flamme de la fusée
@@ -775,6 +1000,7 @@ export class Game {
       let dy = (d.tyaw ?? 0) - d.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); d.yaw += dy * Math.min(1, dt * 12);
       d.d.group.position.copy(d.pos);
       d.d.group.quaternion.setFromEuler(new THREE.Euler(0, d.yaw + Math.PI, 0));
+      d.d.setCam(id === this.st.cam && (this.st.gm || 'cascade') === 'cascade');
       d.d.pose(d.mode === 'fly' ? 'fly' : 'walk', dt, d.sp || 0);
     }
     const md = this.myDummy;
@@ -855,15 +1081,18 @@ export class Game {
   updateHud(dt) {
     const st = this.st, L = this.lvl(st), hud = this.hud, me = this.me, id = this.myId();
     hud.update(dt);
+    if (this._gmLbl !== st.gm) { this._gmLbl = st.gm; const lb = document.querySelector('#sub b'); if (lb) lb.textContent = (st.gm || 'cascade') === 'cascade' ? 'LA RÉAL' : 'É.V.A.'; }
     const isCam = st.cam === id;
     const timer = st.s === 'count' ? String(Math.max(1, Math.ceil(st.stT))) : st.s === 'take' ? '● REC' : '';
     // « 3, 2, 1, Action ! » en grand pour tout le monde
-    const cd = st.s === 'count' ? Math.max(1, Math.ceil(st.stT)) : st.s === 'take' ? 0 : -1;
+    const cd = st.s === 'count' ? Math.max(1, Math.ceil(st.stT)) : (st.s === 'take' || st.s === 'jeu' || st.s === 'course') ? 0 : -1;
     if (cd !== this.lastCd) {
       if (cd > 0) { hud.big(`<span style="font-size:2.6em">${cd}</span>`, '#ffd21a', 1.1); A.beep(); }
-      else if (cd === 0 && this.lastCd > 0) { hud.big('ACTION !', '#ff4040', 1.6, 'Ça tourne !'); A.beep(true); }
+      else if (cd === 0 && this.lastCd > 0) { hud.big(st.gm === 'cascade' || !st.gm ? 'ACTION !' : 'PARTEZ !', '#ff4040', 1.6, st.gm === 'trou' ? 'Tout dans le trou !' : st.gm === 'chars' ? `${CHARS_LAPS} tours !` : 'Ça tourne !'); A.beep(true); }
       this.lastCd = cd;
     }
+    if (st.gm && st.gm !== 'cascade') this.modeHud(st);
+    else {
     const phase = { attente: 'En attente', prep: 'PRÉPARATION', count: 'ACTION !', take: '● PRISE EN COURS', result: 'COUPEZ !', fin: 'Fin du tournage' }[st.s] || '';
     const g = L.goal, val = (st.stats || {})[g.k] || 0, ok = val >= g.n;
     hud.top(`Niveau ${st.lv + 1}/${LEVELS.length} : ${L.name} <span class="phase ${st.s}">${phase}</span>`, timer,
@@ -876,14 +1105,16 @@ export class Game {
       note: g.t, color: st.s === 'take' ? '#ff4040' : '#ffd21a',
     });
     hud.wait(st.s === 'attente', this.isHost ? (IS_MOBILE ? 'Appuie sur <b>Commencer le tournage</b>.' : 'Appuie sur <b>Entrée</b> pour commencer le tournage (ou <b>F5</b> pour choisir le niveau).') : 'L\'hôte va lancer le tournage…', this.isHost, this.solo ? '' : this.net.code);
+    }
     // viseur du caméraman
     hud.viewfinder(isCam && me.mode !== 'seat' && (st.s === 'take' || st.s === 'count'), this.camZoom, !!st.photo || this.photoDone);
+    this.handCam.visible = isCam && me.mode === 'foot' && !this.camZoom;
     const held = this.heldProp();
     const carryingLamp = (st.lamps || []).some((l) => l[3] === id);
     if (me.mode === 'seat') {
       const c = this.cars[me.seat.car];
       const drv = me.seat.idx === 0;
-      hud.prompt(st.s === 'prep' && c.spec?.stunt && drv ? 'Voiture bloquée jusqu\'à « Action ! » (l\'hôte appuie sur <b>Entrée</b>)' : '');
+      hud.prompt(c.spec?.team != null && drv && (st.s === 'attente' || st.s === 'pose' || st.s === 'count') ? 'Voiture bloquée jusqu\'au départ (l\'hôte appuie sur <b>Entrée</b>)' : st.s === 'prep' && c.spec?.stunt && drv ? 'Voiture bloquée jusqu\'à « Action ! » (l\'hôte appuie sur <b>Entrée</b>)' : '');
       let ctl;
       if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket ? [['Maj', 'up', `Fusée (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !st.cam && !st.photo ? [['F', 'camera', 'PHOTO (caméra sur pied)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
@@ -891,12 +1122,14 @@ export class Game {
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher (se soude au sol)' : 'Accrocher'], ...(c.attached ? [['R', 'rotate', 'Tourner la charge']] : []), ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       if (IS_MOBILE && this.isHost && st.s === 'prep' && drv) ctl.push(['Entrée', 'camera', 'ACTION !']);
+      if (this.isHost && (st.gm || 'cascade') !== 'cascade') { const k = this.modeEnterLabel(st); if (k) ctl.push(['Entrée', 'camera', k]); }
       if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);
       hud.controls(ctl);
       hud.speed(c.kind === 'car' ? Math.abs(c?.speed || 0) * 3.6 : null, c?.pannes.length ? c.pannes.map((p) => `⚠ ${PANNES[p] || p}`).join('<br>') : '', c.kind === 'car' ? c.gear : null, c.kind === 'car' ? c.rpm : 0);
     } else {
       const n = me.mode === 'foot' ? this.nearestCar() : null;
-      const prepping = st.s === 'prep' || st.s === 'attente';
+      const gmode = st.gm || 'cascade';
+      const prepping = gmode === 'cascade' ? st.s === 'prep' || st.s === 'attente' : gmode === 'trou' ? true : st.s === 'pose' || st.s === 'attente';
       let p = '';
       if (me.mode === 'foot' && this.nearReset()) p = '<b>E</b> : bouton rouge (recommencer le niveau)';
       else if (held >= 0) p = `Tu portes : <b>${PROPS[this.props[held].userData.type].name}</b> · <b>F</b> poser · <b>R</b> tourner`;
@@ -907,13 +1140,14 @@ export class Game {
       else if (!prepping && !isCam && st.s === 'take' && !st.cam && !st.photo) p = '<b>Clic</b> : prendre la photo (caméra sur pied)';
       hud.prompt(p);
       const ctl = [['ZQSD', 'walk', 'Marcher'], ['Maj', 'run', 'Sprinter'], ['Espace', 'jump', 'Sauter'], ['E', 'door', 'Monter']];
-      if (prepping) ctl.push(['F', 'lamp', held >= 0 ? 'Poser' : 'Porter un accessoire'], ...(held >= 0 ? [['R', 'rotate', 'Tourner l\'accessoire']] : []));
+      if (prepping && this.props.length) ctl.push(['F', 'lamp', held >= 0 ? 'Poser' : 'Porter un accessoire'], ...(held >= 0 ? [['R', 'rotate', 'Tourner l\'accessoire']] : []));
       if ((L.lamps || []).length) ctl.push(['F', 'lamp', carryingLamp ? 'Poser la lampe' : 'Prendre une lampe']);
       if (isCam && (st.s === 'take' || st.s === 'count')) ctl.push(['Clic D', 'camera', 'Zoom'], ['Clic G', 'camera', 'PHOTO (une seule !)']);
       if (this.isHost && st.s === 'prep') ctl.push(['Entrée', 'camera', 'ACTION ! (lancer la prise)']);
       if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);
       if (!isCam && st.s === 'take' && !st.cam && !st.photo && !this.photoDone) ctl.push(['Clic G', 'camera', 'PHOTO (caméra sur pied)']);
-      if (IS_MOBILE && this.isHost) ctl.push(['F5', 'flip', 'Niveaux']);
+      if (IS_MOBILE && this.isHost && gmode === 'cascade') ctl.push(['F5', 'flip', 'Niveaux']);
+      if (this.isHost && gmode !== 'cascade') { const k = this.modeEnterLabel(st); if (k) ctl.push(['Entrée', 'camera', k]); }
       hud.controls(ctl);
       hud.speed(null);
     }
@@ -927,7 +1161,7 @@ export class Game {
     this.renderer.render(this.scene, this.camera);
     // l'hôte garde la meilleure image de la caméra sur pied (photo automatique si personne ne déclenche)
     const st = this.st;
-    if (this.isHost && st.s === 'take' && !st.photo && this.t - (this.candT || 0) > 0.3) {
+    if (this.isHost && st.s === 'take' && !st.photo && !st.cam && this.t - (this.candT || 0) > 0.3) {
       this.candT = this.t;
       const cam = this.setupTripod(), sc = this.photoScore(cam);
       if (sc.mult > (this.cand?.mult || 0) + 0.25) {

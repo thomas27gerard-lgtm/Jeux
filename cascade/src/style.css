@@ -201,3 +201,7 @@ body.mobile #hud #result .box { max-height: 92vh; overflow: auto; }
   #result .photo img { width: 200px; }
   #lvmenu .box { max-height: 90vh; overflow: auto; padding: 10px 14px; }
 }
+.gmode { display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 10px 0 0; }
+.gmode span { opacity: .8; margin-right: 4px; }
+.gmode button { opacity: .55; font-size: .9em; padding: 7px 12px; }
+.gmode button.on { opacity: 1; outline: 3px solid #ffd21a; }

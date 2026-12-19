@@ -121,10 +121,11 @@ export class Physics {
 
   loadLevel(lvl) {
     this.clearLevel();
-    setArenaMode(lvl.arena || 'lab');
+    setArenaMode(lvl.arena || 'aero');
     if (this.baseMode !== ARENA.mode) this.buildBase();
     for (const b of lvl.boxes) this.levelStatics.push(this.addStatic(b));
     this.ice = !!lvl.ice;
+    this.wear = !!lvl.wear; // modes du labo : les dégâts s'aggravent (moteur HS, roue arrachée)
     lvl.cars.forEach((c, i) => this.addCar(i, c));
     // remorques : attelées à leur voiture
     for (const t of this.cars) {
@@ -176,6 +177,7 @@ export class Physics {
     // dégâts par zone : avant, arrière, gauche, droite, toit (0 = neuve, 1 = épave)
     if (isCar) {
       car.dmg = spec.dmg ? [...spec.dmg] : [0, 0, 0, 0, 0];
+      car.flat = spec.flat || 0;
       car.stage = 0;
       this.applyWear(car);
       body.addEventListener('collide', (e) => this.onCrash(car, e));
@@ -325,7 +327,7 @@ export class Physics {
   // accrocher / décrocher une voiture au crochet
   toggleHook(car) {
     if (car.craneProp) { this.releaseCrane(car); return 'drop'; }
-    if (car.joint) { this.world.removeConstraint(car.joint); car.joint = null; car.jointProp = null; return 'drop'; }
+    if (car.joint) { this.world.removeConstraint(car.joint); car.joint = null; car.jointProp = null; car.jointCar = null; return 'drop'; }
     const hp = this.hookPos(car);
     let best = null, bd = 2.4;
     for (const c of this.cars) {
@@ -360,6 +362,7 @@ export class Physics {
     best.follow = false;
     car.joint = new CANNON.PointToPointConstraint(car.hook, new CANNON.Vec3(0, 0, 0), best.body, new CANNON.Vec3(0, 1.0, -0.2), 2e5);
     this.world.addConstraint(car.joint);
+    car.jointCar = best;
     return 'grab';
   }
 
@@ -369,7 +372,9 @@ export class Physics {
     let { th, st, br, lift, tilt } = car.input;
     if (this.frozen) { th = 0; br = 1; lift = 0; }
     // préparation : les voitures de cascade attendent le « Action ! » (frein serré)
-    if (this.lockStunt && car.spec.stunt) { th = 0; br = 1; }
+    if (this.lockStunt && (car.spec.stunt || car.spec.team != null)) { th = 0; br = 1; }
+    // pilote automatique (course de chars en solo)
+    else if (car.ai && !car.seats[0]) { const o = car.ai(car); th = o.th; st = o.st; br = 0; }
     // prise sans conducteur : le robot cascadeur fonce tout droit
     if (this.take && car.spec.stunt && !car.seats[0] && car.robot) {
       th = 1; br = 0;
@@ -410,7 +415,7 @@ export class Physics {
       const f = car.body.quaternion.vmult(new CANNON.Vec3(0, 0, 5200 * (th >= 0 ? 1 : 0.3)));
       car.body.applyForce(f, car.body.position);
     }
-    const driver = car.kind !== 'remorque' && !!(car.seats[0] || (car.ghost && car.ghost[0]) || (car.robot && this.take));
+    const driver = car.kind !== 'remorque' && !car.done && !!(car.seats[0] || (car.ghost && car.ghost[0]) || (car.robot && this.take) || (car.ai && !this.lockStunt));
     const pushed = car.pushers >= 2;
     // frein à main (Espace) ; en auto-école, Espace est la pédale de frein (double commande)
     const footBrake = car.spec.ecole || car.kind !== 'car' || this.frozen ? br : 0;
@@ -734,7 +739,7 @@ export class Physics {
     // un baril secoué violemment (même par une roue qui roule dessus) explose
     for (const pr of this.props) if (pr.type === 'baril' && !pr.dead && !pr.armed && pr.body.type === CANNON.Body.DYNAMIC && pr.body.velocity.lengthSquared() > 16) this.armBarrel(pr, 0.05);
     for (const c of this.cars) {
-      if (c.kind !== 'car') continue;
+      if (c.kind !== 'car' || c.done) continue;
       const T = c.tr, b = c.body, p = b.position;
       if (p.y < -20 || Math.abs(p.x) > ARENA.hx + 3 || Math.abs(p.z) > ARENA.hz + 3) { // sortie du terrain : on la repose
         p.set(Math.max(-ARENA.hx + 5, Math.min(ARENA.hx - 5, p.x)), 2, Math.max(-ARENA.hz + 5, Math.min(ARENA.hz - 5, p.z)));
@@ -856,6 +861,21 @@ export class Physics {
       b.collisionFilterMask = G_CAR | G_ENGIN | G_CONE | G_PROP;
       b.aabbNeedsUpdate = true;
     }
+  }
+
+  // course au trou : une voiture comptée disparaît (on la range sous le sol, figée), avec sa remorque
+  retire(car) {
+    const gone = (c) => {
+      c.done = true; c.seats = c.seats.map(() => 0);
+      if (c.hitch) { this.world.removeConstraint(c.hitch); c.hitch = null; }
+      const b = c.body;
+      b.type = CANNON.Body.STATIC; b.mass = 0; b.updateMassProperties();
+      b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+      b.position.set(c.spec.x, -40, c.spec.z); b.collisionFilterMask = 0; b.aabbNeedsUpdate = true;
+    };
+    gone(car);
+    for (const t of this.cars) if (t.kind === 'remorque' && t.spec.tow === car.id && !t.done) gone(t);
+    for (const c of this.cars) if (c.joint && c.jointCar?.done) { this.world.removeConstraint(c.joint); c.joint = null; c.jointCar = null; }
   }
 
   // remet un véhicule sur ses roues

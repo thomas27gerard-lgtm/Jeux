@@ -112,7 +112,7 @@ function makeEngine(kind) {
   const skf2 = ctx.createBiquadFilter(); skf2.type = 'peaking'; skf2.frequency.value = 3100; skf2.gain.value = 9; skf2.Q.value = 6;
   const skg = ctx.createGain(); skg.gain.value = 0;
   sk.connect(skf); skf.connect(skf2); skf2.connect(skg); skg.connect(p); sk.start();
-  return { kind, p, out, lp, lfo, lfoDepth, osc, clean, dirty, sub, subG, exF, exG, whine, whineG, hg, skg, skf, crankT: 0, gear: 1, popT: 0, prevThr: 0, offT: 0, limT: 0 };
+  return { srcs: [lfo, osc, sub, ex, whine, h1, h2, sk], kind, p, out, lp, lfo, lfoDepth, osc, clean, dirty, sub, subG, exF, exG, whine, whineG, hg, skg, skf, crankT: 0, gear: 1, popT: 0, prevThr: 0, offT: 0, limT: 0 };
 }
 
 // car : { id, pos, speed, rpm, gear, thr, horn, skid, dead, kind, dmg }
@@ -167,8 +167,15 @@ export function engine(car, dt) {
   e.skg.gain.setTargetAtTime(Math.min(0.22, sk * 0.04), t, 0.05);
   e.skf.frequency.setTargetAtTime(1500 + Math.min(1, sk / 6) * 900, t, 0.05);
 }
+// libère le son d'un véhicule lointain (beaucoup de voitures dans la salle)
+export function releaseEngine(id) {
+  const e = engines.get(id); if (!e) return;
+  try { e.p.disconnect(); } catch {}
+  for (const s of e.srcs) { try { s.stop(); } catch {} }
+  engines.delete(id);
+}
 export function stopEngines() {
-  for (const e of engines.values()) { e.out.gain.value = 0; e.whineG.gain.value = 0; e.hg.gain.value = 0; e.skg.gain.value = 0; try { e.p.disconnect(); } catch {} }
+  for (const e of engines.values()) { e.out.gain.value = 0; e.whineG.gain.value = 0; e.hg.gain.value = 0; e.skg.gain.value = 0; try { e.p.disconnect(); } catch {} for (const s of e.srcs) { try { s.stop(); } catch {} } }
   engines.clear();
 }
 

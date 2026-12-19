@@ -28,10 +28,15 @@ const urlCode = new URLSearchParams(location.search).get('code');
 if (urlCode) $('jcode').value = urlCode.toUpperCase();
 const myName = () => { const n = pname.value.trim() || 'Cascadeur'; localStorage.setItem('tass-name', n); return n; };
 const err = (m) => { $('lobby-err').textContent = m; };
+// mode de jeu choisi sur l'écran titre (solo et « Créer une partie ») ; ceux qui rejoignent suivent l'hôte
+let gmSel = localStorage.getItem('tass-gm') || 'cascade';
+const drawModes = () => { for (const b of document.querySelectorAll('.gmode button')) b.classList.toggle('on', b.dataset.gm === gmSel); };
+for (const box of document.querySelectorAll('.gmode')) box.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; gmSel = b.dataset.gm; localStorage.setItem('tass-gm', gmSel); drawModes(); };
+drawModes();
 
 $('solo').onclick = () => { A.initAudio(); start(true); };
 // Mode test : solo, choix de l'essai, pas de chrono
-$('testmode').onclick = () => { $('lobby-home').classList.add('hidden'); $('lobby-test').classList.remove('hidden'); };
+$('testmode').onclick = () => { gmSel = 'cascade'; drawModes(); $('lobby-home').classList.add('hidden'); $('lobby-test').classList.remove('hidden'); };
 $('test-back').onclick = () => { $('lobby-test').classList.add('hidden'); $('lobby-home').classList.remove('hidden'); };
 const lvButtons = () => LEVELS.map((L, i) => `<button data-lv="${i}"><b>${i + 1}</b>${L.name}</button>`).join('');
 $('levels').innerHTML = lvButtons();
@@ -53,6 +58,7 @@ function showRoom() {
   $('room-code').textContent = net.code;
   $('room-link').value = `${location.origin}${location.pathname}?code=${net.code}`;
   drawRoster(net.roster);
+  $('room-gmode').classList.toggle('hidden', !net.isHost); $('room-mode-tip').textContent = net.isHost ? 'Choisis le mode de jeu :' : 'Le créateur de la partie choisit le mode.';
 }
 function drawRoster(r) {
   $('roster').innerHTML = r.map((p) => `<div style="color:${DUMMY_CSS[p.slot % 4]}">${p.name.replace(/</g, '')}${p.online ? '' : ' (déco)'}</div>`).join('');
@@ -64,11 +70,11 @@ $('start').onclick = () => { startFlag = true; };
 net.on('status', (s) => { if (s === 'perdu') hud.big('Connexion perdue', '#f88', 4); });
 
 let modelsReady = loadModels().catch(() => {});
-async function start(solo, startLv = 0) {
+async function start(solo, startLv = 0, gm = gmSel) {
   await modelsReady;
   $('title').classList.add('hidden');
   hud.show();
-  game = new Game({ renderer, hud, net, solo, myName: myName(), startLv });
+  game = new Game({ renderer, hud, net, solo, myName: myName(), startLv, gm });
   window.__game = game;
   touch?.show(true);
   lock();
@@ -95,6 +101,7 @@ function toggleLvMenu(open = !lvMenuOpen()) {
 $('lvmenu-close').onclick = () => toggleLvMenu(false);
 $('lvmenu-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; game.hostLoad(+b.dataset.lv); toggleLvMenu(false); };
 addEventListener('keydown', (e) => {
+  if (e.code === 'F5' && game && (game.st.gm || 'cascade') !== 'cascade') { e.preventDefault(); return; }
   if (e.code === 'F5' && game) { e.preventDefault(); toggleLvMenu(); return; }
   if (e.code === 'Escape' && lvMenuOpen()) { toggleLvMenu(false); return; }
   if (lvMenuOpen()) return;

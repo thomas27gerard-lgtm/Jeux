@@ -34,11 +34,21 @@ export const LINES = {
   retourne: ['Voiture remise sur ses roues.'],
   pousse: ['Les structures sont soudées au sol. Prenez la grue.'],
   lourd: ["Trop lourd pour vos petits bras. C'est soudé au sol. La grue, s'il vous plaît."],
+  trou_intro: ["Bonjour, sujets de test. Ici É.V.A. Vous êtes de retour au laboratoire. Cinquante voitures, deux équipes, un trou. Je vous laisse faire le calcul.", "Bienvenue au laboratoire. Aujourd'hui, nous testons votre capacité à jeter des voitures dans un trou. Les résultats seront publiés. Probablement."],
+  chars_intro: ["Bienvenue sur l'anneau de test. Une voiture par équipe, deux tours. Les perdants nettoieront la piste. À la main.", "Course de chars, version laboratoire. Pas de chevaux. Juste des voitures, et beaucoup de regrets."],
+  action_eva: ['Trois. Deux. Un. Le test commence.', 'Départ. Essayez de ne pas décevoir la science.'],
+  trou_eva: ['Une voiture de plus dans le trou. La science vous remercie.', 'Plongeon réussi. Note : sept sur dix.', 'Dans le trou. Excellent. Continuez à détruire le matériel.', "Encore une. Ce trou n'a pas de fond. Enfin, je crois."],
+  gagne_0: ["L'équipe orange gagne. L'équipe bleue recevra un gâteau. Il n'y a pas de gâteau.", "Victoire de l'équipe orange. Les bleus, vos résultats ont été ajoutés à votre dossier."],
+  gagne_1: ["L'équipe bleue gagne. L'équipe orange recevra un gâteau. Il n'y a pas de gâteau.", "Victoire de l'équipe bleue. Les orange, vos résultats ont été ajoutés à votre dossier."],
+  fin_solo: ['Toutes les voitures sont dans le trou. Vous avez battu, au moins, votre propre médiocrité.', "Test terminé. Le trou est plein. Vous, vous êtes vidé."],
+  manche_0: ["Manche pour l'équipe orange.", "Les orange passent la ligne en premier. Les bleus, c'était une stratégie ?"],
+  manche_1: ["Manche pour l'équipe bleue.", "Les bleus passent la ligne en premier. Les orange, vous faisiez du tourisme ?"],
+  pose: ["Pause. Chaque équipe reçoit un accessoire. Placez-le là où il fera le plus mal.", "Nouvel accessoire livré au dépôt. Rendez la piste plus dangereuse. C'est pour la science."],
   fin: ['Tous les niveaux sont tournés. Vous êtes les meilleurs cascadeurs du pays. On recommence ?'],
 };
 
 // répliques importantes : elles passent toujours (elles coupent les autres)
-const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 12 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset']);
+const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 12 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset', 'trou_intro', 'chars_intro', 'action_eva', 'gagne_0', 'gagne_1', 'fin_solo', 'manche_0', 'manche_1', 'pose']);
 
 let voice = null;
 function pickVoice() {

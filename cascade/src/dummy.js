@@ -87,7 +87,35 @@ export class Dummy {
     legL.kn.rotation.x = Math.max(0, -Math.cos(this.walkT)) * a * 1.2; legR.kn.rotation.x = Math.max(0, Math.cos(this.walkT)) * a * 1.2;
     armL.sh.rotation.set(-s * a * 0.9, 0, 0.12); armR.sh.rotation.set(s * a * 0.9, 0, -0.12);
     armL.el.rotation.x = armR.el.rotation.x = -0.3 - a * 0.4;
+    if (this.cam) { armL.sh.rotation.set(-1.2, 0, -0.35); armR.sh.rotation.set(-1.2, 0, 0.35); armL.el.rotation.x = armR.el.rotation.x = -0.7; }
+  }
+
+  // le caméraman tient l'appareil à deux mains devant lui
+  setCam(on) {
+    if (!!this.cam === !!on) return;
+    if (on) {
+      const g = (this.cam = makeHandCam());
+      g.position.set(0, 0.52, 0.3); this.torso.add(g);
+    } else { this.torso.remove(this.cam); this.cam = null; }
   }
 
   dispose() { this.scene.remove(this.group); }
+}
+
+// petit appareil photo / caméra de tournage (aussi affiché en vue subjective)
+export function makeHandCam() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.17, 0.14), new THREE.MeshStandardMaterial({ color: 0x1c1d21, roughness: 0.5 }));
+  g.add(body);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.12, 16), new THREE.MeshStandardMaterial({ color: 0x0c0c0e, metalness: 0.7, roughness: 0.2 }));
+  lens.rotation.x = Math.PI / 2; lens.position.set(0.03, 0, 0.12); g.add(lens);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.045, 16), new THREE.MeshStandardMaterial({ color: 0x224466, metalness: 1, roughness: 0 }));
+  glass.position.set(0.03, 0, 0.181); g.add(glass);
+  const flash = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.02), new THREE.MeshBasicMaterial({ color: 0xeeeeee }));
+  flash.position.set(-0.08, 0.06, 0.075); g.add(flash);
+  const rec = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
+  rec.position.set(0.1, 0.07, 0.07); g.add(rec);
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.02, 0.02), new THREE.MeshStandardMaterial({ color: 0xffc61a }));
+  strap.position.set(0, 0.09, -0.02); g.add(strap);
+  return g;
 }
