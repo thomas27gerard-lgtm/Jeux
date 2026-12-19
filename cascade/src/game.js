@@ -1,0 +1,935 @@
+// La partie : niveaux de cascade, préparation, prise, points, photo, réseau.
+// L'hôte fait tourner la physique et envoie l'état ~30 fois par seconde ; les autres l'affichent.
+// Déroulement d'un niveau : 'prep' (on installe le décor) -> 'count' (Moteur… Action !) -> 'take' (la prise)
+// -> 'result' (la photo et les points) -> niveau suivant (réussi) ou on recommence (raté).
+import * as THREE from 'three';
+import { Arena } from './arena.js';
+import { CarMesh } from './carmesh.js';
+import { EnginMesh } from './enginmesh.js';
+import { Dummy } from './dummy.js';
+import { Fx } from './fx.js';
+import { Physics, VEH } from './physics.js';
+import { Player } from './player.js';
+import { Voice, randLine } from './voice.js';
+import { LEVELS, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NAMES } from './levels.js';
+import { PROPS, makePropMesh } from './props.js';
+import { makeRocket } from './items3d.js';
+import * as A from './audio.js';
+
+const SNAP_DT = 1 / 30;
+const INTERP = 0.085; // retard d'affichage chez les invités (s)
+const PREP_TIME = 240, TAKE_TIME = 35, RESULT_TIME = 11;
+const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const ENGIN_NAME = { chariot: 'chariot élévateur', grue: 'grue', remorque: 'remorque' };
+const esc = (t) => String(t).replace(/[<>&"]/g, '');
+
+export class Game {
+  constructor({ renderer, hud, net, solo, myName, startLv = 0 }) {
+    this.renderer = renderer; this.hud = hud; this.net = net; this.solo = solo; this.myName = myName;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 600);
+    this.scene.add(this.camera);
+    this.photoCam = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 600);
+    this.arena = new Arena(this.scene);
+    this.fx = new Fx(this.scene);
+    this.voice = new Voice(hud);
+    this.me = new Player();
+    this.mySlot = solo ? 0 : net.slot;
+    this.cars = []; this.props = []; this.lamps = [];
+    this.dummies = new Map();
+    this.myDummy = new Dummy(this.scene, this.mySlot, myName);
+    this.myDummy.group.visible = false;
+    this.st = { s: 'attente', lv: 0, gen: 0, stT: 0, tl: 0, seats: [], lamps: [], ev: [], stats: {}, score: 0 };
+    this.hs = null;
+    this.shownGen = -1;
+    this.buf = [];
+    this.t = 0; this.snapT = 0; this.pT = 0; this.driveT = 0;
+    this.shake = 0; this.chase = false; this.camPos = new THREE.Vector3(); this.timeScale = 1; this.slowT = 0;
+    this.lastVel = []; this.hornLog = []; this.cool = {}; this.seenEv = 0; this.booms = [];
+    this.prevSeat = null; this.lastDrive = '';
+    this.snapCanvas = document.createElement('canvas'); this.snapCanvas.width = 640; this.snapCanvas.height = 360;
+    this.isHost = net.isHost;
+    if (this.isHost) this.becomeHost(null);
+    this.respawn();
+    this.bindNet();
+    if (this.isHost) { this.sayAll('bienvenue'); if (solo) this.hostLoad(startLv); }
+  }
+
+  // ---------- réseau ----------
+  bindNet() {
+    const n = this.net;
+    n.on('s', (m) => { if (!this.isHost) this.receiveSnap(m); });
+    n.on('p', (m) => this.receivePlayer(m));
+    n.on('act', (m) => { if (this.isHost) this.hostAct(m); });
+    n.on('say', (m) => this.voice.say(m.k, m.i, m.n));
+    n.on('eject', (m) => { if ((m.ids || []).includes(this.myId())) this.ejected = { car: m.car, v: new THREE.Vector3(m.vx, m.vy, m.vz) }; });
+    n.on('boom', (m) => this.onBoom(m));
+    n.on('photoimg', (m) => this.onPhotoImg(m));
+    n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
+    n.on('host', (id) => { if (id === n.id && !this.isHost && !this.solo) this.becomeHost(this.lastSnap); });
+    n.on('left', (id) => { const d = this.dummies.get(id); if (d) { d.d.dispose(); this.dummies.delete(id); } });
+  }
+  // le niveau complet (voitures + engins, accessoires du hangar)
+  lvl(st = this.st) {
+    if (this._lk !== st.lv) {
+      const L = LEVELS[st.lv] || LEVELS[0];
+      this._lk = st.lv;
+      this._lc = { ...L, boxes: L.boxes || [], cones: [], cars: [...L.cars, ...ENGINS], propList: levelProps(st.lv) };
+    }
+    return this._lc;
+  }
+  sayAll(k, name = '') { this.net.broadcast('say', { k, i: randLine(k), n: name }); }
+  myId() { return this.solo ? 1 : this.net.id; }
+
+  becomeHost(snap) {
+    this.isHost = true;
+    this.phys = new Physics();
+    this.phys.solo = this.solo;
+    this.phys.holderPose = (id) => this.holderPose(id);
+    if (snap) {
+      this.hs = { ...snap.st, ev: [...snap.st.ev], lamps: (snap.st.lamps || []).map((l) => [...l]) };
+      this.phys.loadLevel(this.lvl(this.hs));
+      this.phys.restore(snap);
+      this.phys.cars.forEach((c, i) => { c.seats = [...(snap.st.seats[i] || c.seats)]; });
+      this.phys.score = this.hs.score || 0;
+      Object.assign(this.phys.stats, this.hs.stats || {});
+      this.phys.take = this.hs.s === 'take'; this.phys.lockStunt = this.hs.s !== 'take';
+      if (this.hs.s !== 'prep' && this.hs.s !== 'attente') this.phys.lockProps();
+    } else {
+      this.hs = { ...this.st, ev: [], lamps: [] };
+      this.phys.loadLevel(this.lvl(this.hs));
+      this.phys.lockStunt = true;
+    }
+  }
+  // position d'un joueur (pour porter un accessoire)
+  holderPose(id) {
+    if (id === this.myId()) return this.me.mode === 'foot' ? { x: this.me.pos.x, y: this.me.pos.y, z: this.me.pos.z, yaw: this.me.yaw } : null;
+    const d = this.dummies.get(id);
+    if (!d || !d.target || d.mode === 'seat') return null;
+    return { x: d.target.x, y: d.target.y, z: d.target.z, yaw: d.tyaw || 0 };
+  }
+
+  // l'hôte reçoit une action d'un joueur (ou de lui-même)
+  hostAct(m) {
+    const P = this.phys; if (!P) return;
+    const hs = this.hs;
+    const car = P.cars[m.car];
+    const from = m.from || this.net.id || 1;
+    const prepping = hs.s === 'prep' || hs.s === 'attente';
+    switch (m.a) {
+      case 'drive':
+        if (car && car.seats[0] === from) car.input = { th: m.th, st: m.st, br: m.br, horn: m.horn, lift: m.lift || 0, tilt: m.tilt || 0, boost: m.boost || 0 };
+        if (car && m.hornPress) this.hornSpam();
+        break;
+      case 'hook': if (car?.kind === 'grue' && car.seats[0] === from && car.mode) P.toggleHook(car); break;
+      case 'mode':
+        if (car?.kind === 'grue' && car.seats[0] === from && (car.mode || Math.abs(P.forwardSpeed(car)) < 2.5)) car.mode = car.mode ? 0 : 1;
+        break;
+      case 'enter': {
+        if (!car || P.cars.some((c) => c.seats.includes(from))) break;
+        if (from === hs.cam && (hs.s === 'count' || hs.s === 'take')) break; // le caméraman filme, il ne conduit pas
+        if (!prepping && car.kind !== 'car') break; // pendant la prise, les engins sont rangés
+        const s = car.seats.findIndex((x) => !x);
+        if (s >= 0) car.seats[s] = from;
+        P.dropProp(from);
+        break;
+      }
+      case 'exit':
+        for (const c of P.cars) {
+          const i = c.seats.indexOf(from); if (i < 0) continue;
+          c.seats[i] = 0;
+          if (i === 0) c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
+        }
+        break;
+      case 'push':
+        if (car && prepping) P.push({ car: m.car, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz });
+        else if (m.prop != null && prepping) P.push({ prop: m.prop, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz });
+        break;
+      case 'grab': if (prepping) P.grabProp(m.i, from); break;
+      case 'drop': P.dropProp(from); break;
+      case 'rot': if (prepping) P.rotateProp(m.i, from); break;
+      case 'flip':
+        if (car && car.seats.includes(from) && (prepping || hs.s === 'take')) P.flip(car);
+        break;
+      case 'start':
+        if (hs.s === 'attente') this.hostLoad(hs.lv || 0);
+        else if (hs.s === 'prep') this.hostAction();
+        break;
+      case 'reset':
+        this.net.broadcast('press');
+        if (!(this.cool.reset > 0)) { this.cool.reset = 2; this.hostLoad(hs.lv, true); }
+        break;
+      case 'photo':
+        if (hs.s === 'take' && !hs.photo) {
+          hs.photo = { mult: Math.max(0.5, Math.min(6, +m.mult || 1)), tags: (m.tags || []).slice(0, 8).map((t) => [esc(t[0]).slice(0, 40), +t[1] || 0]), name: esc(m.name || '').slice(0, 16), auto: !!m.auto };
+          hs.stT = 2.5;
+          this.sayAll(hs.photo.mult <= 0.6 ? 'rate' : 'photo');
+        }
+        break;
+      case 'lamp': {
+        const l = hs.lamps[m.i]; if (!l) break;
+        if (l[3] === from) { l[0] = m.x; l[1] = m.y; l[2] = m.z; l[3] = 0; }
+        else if (!l[3] && !hs.lamps.some((o) => o[3] === from)) l[3] = from;
+        break;
+      }
+    }
+  }
+
+  hornSpam() {
+    const now = this.t;
+    this.hornLog = this.hornLog.filter((x) => now - x < 3); this.hornLog.push(now);
+    if (this.hornLog.length >= 7 && !(this.cool.klaxon > 0)) { this.sayAll('klaxon'); this.cool.klaxon = 40; this.hornLog = []; }
+  }
+
+  // qui tient la caméra pour ce niveau (chacun son tour) ; personne en solo (caméra sur pied)
+  pickCam(att) {
+    if (this.solo) return 0;
+    const ids = this.net.roster.filter((p) => p.online !== false).map((p) => p.id).sort((a, b) => a - b);
+    if (ids.length < 2) return 0;
+    return ids[att % ids.length];
+  }
+
+  hostLoad(lv, isReset = false) {
+    const P = this.phys, hs = this.hs;
+    hs.lv = lv; hs.gen++;
+    const L = this.lvl(hs);
+    P.loadLevel(L);
+    P.take = false; P.lockStunt = true;
+    hs.att = (hs.att || 0) + 1;
+    hs.s = 'prep'; hs.stT = PREP_TIME; hs.tl = 0;
+    hs.cam = this.pickCam(hs.att);
+    hs.score = 0; hs.ev = []; hs.photo = null; hs.res = null; hs.stats = { ...P.stats };
+    hs.lamps = (L.lamps || []).map(([x, z]) => [x, 0, z, 0]);
+    this.sayAll(isReset ? 'reset' : 'l' + lv);
+    this.cool.prep = 7;
+  }
+
+  // « Action ! » : on fige le décor, compte à rebours, puis la prise
+  hostAction() {
+    const hs = this.hs, P = this.phys;
+    hs.s = 'count'; hs.stT = 3.2;
+    P.lockProps();
+    for (const c of P.cars) {
+      // pendant la prise, les engins restent garés
+      if (c.kind !== 'car') { c.seats = c.seats.map(() => 0); c.input = { th: 0, st: 0, br: 1, horn: 0, lift: 0, tilt: 0 }; }
+    }
+    hs.lamps.forEach((l) => { l[3] = 0; });
+    this.sayAll('action');
+  }
+
+  hostUpdate(dt) {
+    const st = this.hs, P = this.phys, L = this.lvl(st);
+    for (const k in this.cool) this.cool[k] -= dt;
+    this.slowT -= dt;
+    this.timeScale += ((this.slowT > 0 ? 0.4 : 1) - this.timeScale) * Math.min(1, dt * 8);
+    P.step(dt * this.timeScale);
+    st.stT -= dt;
+    if (st.s === 'prep' && this.cool.prep < 0 && !this.saidPrep) { this.saidPrep = true; this.sayAll('prep'); }
+    if (st.s !== 'prep') this.saidPrep = false;
+    if (st.s === 'prep' && st.stT <= 0) this.hostAction();
+    if (st.s === 'count' && st.stT <= 0) {
+      st.s = 'take'; st.tl = TAKE_TIME;
+      P.take = true; P.lockStunt = false; P.resetStats();
+      for (const c of P.cars) if (c.spec.stunt && !c.seats[0]) c.robot = true;
+    }
+    if (st.s === 'take') {
+      st.tl -= dt;
+      // exploits : points et petits textes
+      for (const e of P.events) {
+        st.evId = (st.evId || 0) + 1;
+        st.ev.push([st.evId, e.txt, e.pts]);
+        if (e.txt === 'TONNEAU' || e.txt === 'SALTO') { this.slowT = 0.6; if (!(this.cool.tonneau > 0)) { this.cool.tonneau = 8; this.sayAll('tonneau'); } }
+        if (e.txt === 'DANS LE TROU' && !(this.cool.trou > 0)) { this.cool.trou = 8; this.sayAll('trou'); this.slowT = 0.8; }
+        if (e.txt.includes('ÉJECTÉ') && !(this.cool.ej > 0)) { this.cool.ej = 8; this.sayAll('ejecte'); this.slowT = 0.7; }
+      }
+      if (st.ev.length > 10) st.ev.splice(0, st.ev.length - 10);
+      P.events = [];
+      st.score = P.score; st.stats = { ...P.stats };
+      // photo pas prise à temps : la caméra sur pied déclenche toute seule
+      if (st.tl <= 0 && !st.photo && !this.autoShot) {
+        this.autoShot = true;
+        // la meilleure image vue par la caméra sur pied pendant la prise, sinon une photo tout de suite
+        const c = this.cand;
+        if (c) { this.net.broadcast('photoimg', { img: c.img, name: 'Caméra sur pied (auto)' }); this.net.act('photo', { mult: c.mult, tags: c.tags, name: 'Caméra sur pied (auto)', auto: true }); }
+        else this.takePhoto(true);
+      }
+      if (st.tl <= -2 && !st.photo) st.photo = { mult: 1, tags: [['Photo automatique', 0]], name: 'Caméra sur pied', auto: true };
+      if (st.photo && st.stT <= 0) this.hostResult();
+    } else { P.events = []; this.autoShot = false; }
+    // explosions et nitro : effets chez tout le monde
+    for (const b of P.booms) { this.net.broadcast('boom', b); if (!b.nitro && !(this.cool.boum > 0)) { this.cool.boum = 6; this.sayAll('boum'); } }
+    P.booms = [];
+    // éjections : les cascadeurs sortent de la voiture (ils s'envolent chez eux)
+    for (const c of P.cars) {
+      if (!c.ejectReq || c.ejectSent) continue;
+      c.ejectSent = true;
+      const v = c.body.velocity;
+      this.net.broadcast('eject', { car: c.id, ids: c.ejectReq, vx: v.x, vy: v.y, vz: v.z });
+      c.seats = c.seats.map(() => 0); c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
+    }
+    if (st.s === 'result' && st.stT <= 0) {
+      if (st.res.ok) {
+        if (st.lv + 1 < LEVELS.length) this.hostLoad(st.lv + 1);
+        else { st.s = 'fin'; st.stT = 12; this.sayAll('fin'); }
+      } else this.hostLoad(st.lv, true);
+    }
+    if (st.s === 'fin' && st.stT <= 0) this.hostLoad(0);
+    // instantané
+    const snap = P.snapshot();
+    st.seats = P.cars.map((c) => [...c.seats]);
+    snap.st = { ...st, ev: [...st.ev], lamps: st.lamps.map((l) => [+l[0].toFixed(2), +l[1].toFixed(2), +l[2].toFixed(2), l[3]]) };
+    this.applySnap(snap, true);
+    this.snapT -= dt;
+    if (this.snapT <= 0 && this.net.online) { this.snapT = SNAP_DT; this.net.send({ t: 's', ...snap, T: performance.now() }); }
+  }
+
+  // fin de la prise : points x photo, défi réussi ?
+  hostResult() {
+    const st = this.hs, L = this.lvl(st), P = this.phys;
+    const g = L.goal, val = P.stats[g.k] || 0;
+    const goalOk = val >= g.n;
+    const total = Math.round(P.score * st.photo.mult);
+    const ok = goalOk && total >= L.target;
+    st.res = { pts: P.score, mult: st.photo.mult, total, target: L.target, goalOk, val: Math.round(val), ok, unlock: ok ? L.unlock || null : null };
+    st.s = 'result'; st.stT = RESULT_TIME;
+    P.take = false; P.lockStunt = true;
+    this.sayAll(ok ? 'reussi' : 'rejete');
+    if (ok) { const best = +(localStorage.getItem('tass-lv') || 0); if (st.lv + 1 > best) localStorage.setItem('tass-lv', String(st.lv + 1)); }
+  }
+
+  receiveSnap(m) {
+    m.at = performance.now() / 1000;
+    this.buf.push(m);
+    if (this.buf.length > 30) this.buf.shift();
+    this.lastSnap = m;
+  }
+
+  clientUpdate() {
+    if (!this.buf.length) return;
+    const rt = performance.now() / 1000 - INTERP;
+    let a = this.buf[0], b = this.buf[0];
+    for (let i = 0; i < this.buf.length - 1; i++) { if (this.buf[i].at <= rt && this.buf[i + 1].at >= rt) { a = this.buf[i]; b = this.buf[i + 1]; break; } }
+    if (rt > this.buf[this.buf.length - 1].at) a = b = this.buf[this.buf.length - 1];
+    const k = a === b ? 0 : (rt - a.at) / (b.at - a.at);
+    if (a.st.gen !== b.st.gen) { this.applySnap(b, false); return; }
+    const lerpPose = (x, y, extra) => {
+      const out = [...y];
+      for (let i = 0; i < 3; i++) out[i] = x[i] + (y[i] - x[i]) * k;
+      const qa = new THREE.Quaternion(x[3], x[4], x[5], x[6]), qb = new THREE.Quaternion(y[3], y[4], y[5], y[6]);
+      qa.slerp(qb, k); out[3] = qa.x; out[4] = qa.y; out[5] = qa.z; out[6] = qa.w;
+      if (extra) for (const i of [7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 20, 21, 22, 28]) if (x[i] != null && typeof y[i] === 'number') out[i] = x[i] + (y[i] - x[i]) * k;
+      return out;
+    };
+    const snap = {
+      st: b.st,
+      cars: b.cars.map((c, i) => (a.cars[i] ? lerpPose(a.cars[i], c, true) : c)),
+      props: (b.props || []).map((c, i) => (a.props?.[i] ? lerpPose(a.props[i], c, false) : c)),
+    };
+    this.applySnap(snap, b !== this.appliedRaw);
+    this.appliedRaw = b;
+  }
+
+  applySnap(snap, fresh) {
+    const st = snap.st;
+    const prev = this.st;
+    if (st.gen !== this.shownGen) this.buildLevel(st);
+    if (prev.s !== st.s || prev.gen !== st.gen) this.onState(st.s, st, prev);
+    this.st = st;
+    snap.cars.forEach((s, i) => {
+      const c = this.cars[i]; if (!c) return;
+      c.apply(s); c.raw = s; c.seats = st.seats[i] || c.seats;
+    });
+    (snap.props || []).forEach((s, i) => {
+      const g = this.props[i]; if (!g) return;
+      g.position.set(s[0], s[1], s[2]); g.quaternion.set(s[3], s[4], s[5], s[6]);
+      g.userData.holder = s[7] || 0; g.visible = !s[8]; g.userData.kmh = s[9] || 0;
+    });
+    // nouveaux exploits : petits textes à l'écran
+    for (const [id, txt, pts] of st.ev || []) {
+      if (id <= this.seenEv) continue;
+      this.seenEv = id;
+      this.hud.pop(txt, pts);
+    }
+    if (fresh) this.detectImpacts();
+    this.syncSeat();
+  }
+
+  detectImpacts() {
+    const now = this.t;
+    if (this.lastImpactCheck && now - this.lastImpactCheck < SNAP_DT * 0.9) return;
+    this.lastImpactCheck = now;
+    this.cars.forEach((c, i) => {
+      const lv = this.lastVel[i];
+      if (lv) {
+        const dv = Math.hypot(c.vel.x - lv.x, c.vel.y - lv.y, c.vel.z - lv.z);
+        if (dv > 3.2) {
+          A.crash(c.pos, dv);
+          this.fx.sparks(c.pos.clone().add(new THREE.Vector3(0, 0.2, 0)), Math.min(40, Math.round(dv * 2.5)));
+          this.fx.dust(c.pos, 6);
+          const mine = this.me.seat?.car === i;
+          const d = mine ? 0 : this.me.pos.distanceTo(c.pos);
+          this.shake = Math.max(this.shake, Math.min(1, dv / 10) * Math.max(0, 1 - d / 30) * (mine ? 1.4 : 0.8));
+        }
+      }
+      this.lastVel[i] = c.vel.clone();
+    });
+  }
+
+  onBoom(m) {
+    const p = new THREE.Vector3(m.x, m.y, m.z);
+    if (m.nitro) { A.whoosh?.(); for (let i = 0; i < 10; i++) this.fx.spawn(p, { color: 0x40b0ff, size: 0.8, grow: 1.5, life: 0.5, opacity: 0.8, additive: true, vel: new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3) }); return; }
+    this.booms.push({ p, t: this.t });
+    A.crash(p, 40); A.crash(p, 25);
+    this.fx.flash(p);
+    for (let i = 0; i < 26; i++) this.fx.spawn(p, { color: [0xffd040, 0xff7a10, 0xff3010][i % 3], size: 1.2, grow: 3.2, life: 0.7 + Math.random() * 0.5, opacity: 0.95, additive: true, vel: new THREE.Vector3((Math.random() - 0.5) * 12, Math.random() * 9, (Math.random() - 0.5) * 12) });
+    for (let i = 0; i < 16; i++) this.fx.spawn(p.clone().add(new THREE.Vector3(0, 1, 0)), { color: 0x222222, size: 1.5, grow: 4, life: 2.5 + Math.random(), opacity: 0.55, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 2 + Math.random() * 3, (Math.random() - 0.5) * 3) });
+    this.fx.sparks(p, 40);
+    const d = this.me.pos.distanceTo(p);
+    this.shake = Math.max(this.shake, Math.max(0, 1.2 - d / 40));
+  }
+
+  onState(s, st, prev) {
+    const L = LEVELS[st.lv];
+    const me = this.myId();
+    this.hud.result(null);
+    if (s === 'prep') {
+      const camTxt = st.cam ? (st.cam === me ? 'C\'est TOI qui tiens la caméra : ne monte pas en voiture, place-toi bien pour la photo.' : `Caméraman : ${esc(this.nameOf(st.cam))}`) : 'Photo : la caméra sur pied. Porte-la (F) là où ça va casser, puis F en voiture pour déclencher (sinon elle choisit seule).';
+      this.hud.big(`Niveau ${st.lv + 1} : ${L.name}`, '#ffc61a', 5, `${L.brief}<br><b>Défi :</b> ${L.goal.t} · <b>Objectif :</b> ${L.target} pts<br>${camTxt}`);
+      A.alarm();
+    }
+    if (s === 'count') { this.hud.big('MOTEUR…', '#fff', 1.1); A.beep(); setTimeout(() => { if (this.st.s === 'count') { this.hud.big('ÇA TOURNE…', '#ffc61a', 1.1); A.beep(); } }, 1100); setTimeout(() => { if (this.st.s === 'count') { this.hud.big('ACTION !', '#4dff7a', 1.2); A.beep(true); } }, 2200); }
+    if (s === 'take') { this.photoDone = false; this.cand = null; }
+    this.hud.toggle('polaroid', false);
+    if (s === 'result') {
+      this.hud.big('COUPEZ !', '#ff5050', 1.2);
+      A.flashPop();
+      this.hud.result(st, L, this.lastPhoto, LEVELS.length);
+      if (st.res?.ok) A.success(); else A.fail();
+    }
+    if (s === 'fin') { this.hud.big('TOUS LES NIVEAUX SONT TOURNÉS', '#7fd4ff', 10, 'Bravo, les cascadeurs ! On recommence depuis le début dans un instant.'); A.success(); }
+  }
+  nameOf(id) { return this.net.roster.find((p) => p.id === id)?.name || 'quelqu\'un'; }
+
+  buildLevel(st) {
+    this.shownGen = st.gen;
+    const L = this.lvl(st);
+    this.arena.buildLevel(L);
+    this.arena.setDark(!!L.dark);
+    for (const c of this.cars) c.dispose();
+    A.stopEngines();
+    this.cars = L.cars.map((spec, i) => {
+      const kind = spec.kind || 'car', V = VEH[kind];
+      const c = kind === 'car' ? new CarMesh(this.scene, spec, i) : new EnginMesh(this.scene, spec, i);
+      c.apply([spec.x, V.spawnY - 0.08, spec.z, 0, Math.sin(spec.yaw / 2), 0, Math.cos(spec.yaw / 2), 0, 0, 0, 0, V.rest, V.rest, V.rest, V.rest, 0, 0, 0]);
+      if (spec.rocket) { const r = makeRocket(3.2); r.position.set(0, 1.45, -0.3); c.group.add(r); c.rocket = r; }
+      if (L.dark && kind !== 'remorque') {
+        const sp = new THREE.SpotLight(0xffe6b0, 60, 40, 0.5, 0.7, 1.4);
+        const front = kind === 'car' ? 2.1 : V.hz + 0.2;
+        sp.position.set(0, 0.25, front); sp.target.position.set(0, -0.6, front + 10);
+        c.group.add(sp, sp.target); c.headlight = sp;
+      }
+      return c;
+    });
+    this.lastVel = [];
+    for (const g of this.props) this.scene.remove(g);
+    this.props = L.propList.map((sp) => {
+      const g = makePropMesh(sp.type);
+      g.userData.type = sp.type;
+      const P = PROPS[sp.type];
+      g.position.set(sp.x, sp.y ?? (P.box ? P.box[1] : 0), sp.z); g.rotation.y = sp.yaw;
+      this.scene.add(g);
+      return g;
+    });
+    for (const l of this.lamps) this.scene.remove(l);
+    this.lamps = (L.lamps || []).map(() => this.makeLamp());
+    this.seenEv = 0; this.booms = [];
+    this.me.mode = 'foot'; this.me.seat = null; this.prevSeat = null; this.ejected = null;
+    this.respawn();
+  }
+
+  makeLamp() {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.16), new THREE.MeshStandardMaterial({ color: 0xffc61a, roughness: 0.5 }));
+    body.position.y = 0.14; g.add(body);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.02), new THREE.MeshBasicMaterial({ color: 0xfff2c8 }));
+    glass.position.set(0, 0.16, 0.085); g.add(glass);
+    const light = new THREE.PointLight(0xffdca0, 30, 22, 1.3); light.position.set(0, 0.6, 0.15); g.add(light);
+    g.userData.light = light;
+    this.scene.add(g);
+    return g;
+  }
+
+  respawn() {
+    const sp = spawnPoint(this.mySlot);
+    this.me.pos.set(sp.x, 0, sp.z); this.me.vel.set(0, 0, 0); this.me.mode = 'foot';
+    this.me.yaw = sp.yaw;
+    this.wantYaw = sp.yaw;
+  }
+
+  // ---------- mon siège ----------
+  syncSeat() {
+    const id = this.myId();
+    let seat = null;
+    this.cars.forEach((c, i) => { const s = (c.seats || []).indexOf(id); if (s >= 0) seat = { car: i, idx: s }; });
+    const had = this.prevSeat;
+    if (seat && (!had || had.car !== seat.car || had.idx !== seat.idx)) {
+      const c = this.cars[seat.car];
+      this.me.mode = 'seat'; this.me.seat = seat; this.wantYaw = Math.PI; this.wantPitch = -0.08;
+      this.chase = c.kind !== 'car';
+      A.door(c.pos);
+    }
+    if (!seat && had) {
+      const c = this.cars[had.car];
+      if (c && this.ejected && this.ejected.car === had.car) {
+        // éjecté par le pare-brise : on vole !
+        const v = this.ejected.v; this.ejected = null;
+        const p = c.seatWorld(had.idx);
+        this.me.pos.set(p.x, p.y + 0.4, p.z);
+        this.me.vel.set(v.x * 1.05, Math.max(5, v.y + 6), v.z * 1.05);
+        this.me.mode = 'fly'; this.me.flyT = 1.6; this.me.onGround = false; this.me.seat = null;
+        this.shake = 1.2; this.hud.hit();
+      } else {
+        if (c) {
+          const [sx, , sz] = c.V.seats[had.idx];
+          const side = new THREE.Vector3((Math.sign(sx) || 1) * (c.V.hx + 0.6), 0, sz).applyQuaternion(c.quat).add(c.pos);
+          this.me.pos.set(side.x, Math.max(0, c.pos.y - 0.7), side.z);
+          this.me.vel.set(c.vel.x, 0, c.vel.z);
+          this.wantYaw = c.yaw() + Math.PI;
+          A.door(c.pos);
+        }
+        this.me.mode = 'foot'; this.me.seat = null;
+      }
+      this.chase = false;
+    }
+    this.prevSeat = seat;
+  }
+
+  // ---------- boucle ----------
+  update(dt, input) {
+    this.t += dt;
+    if (this.wantYaw != null) { input.yaw = this.wantYaw; input.pitch = this.wantPitch ?? -0.05; this.wantYaw = null; this.wantPitch = null; }
+    if (this.isHost) this.hostUpdate(dt); else this.clientUpdate();
+    const me = this.me, st = this.st, id = this.myId();
+    const prepping = st.s === 'prep' || st.s === 'attente';
+    const isCam = st.cam === id;
+    // E : bouton rouge, ou monter / descendre
+    if (input.enterPressed) {
+      if (me.mode === 'seat') this.net.act('exit');
+      else if (me.mode === 'foot') {
+        if (this.nearReset()) this.net.act('reset');
+        else { const n = this.nearestCar(); if (n) this.net.act('enter', { car: n.id }); }
+      }
+    }
+    // F : porter / poser (lampe ou petit accessoire) ; en voiture (sans caméraman) : photo avec la caméra sur pied
+    if (input.lampPressed) {
+      if (me.mode === 'foot') this.carryPress(prepping);
+      else if (me.mode === 'seat' && st.s === 'take' && !st.cam && !st.photo && !this.photoDone) this.takePhoto(true);
+    }
+    // R à pied : tourner l'accessoire porté (ou le gros accessoire le plus proche)
+    if (input.flipPressed && me.mode === 'foot' && prepping) {
+      const held = this.heldProp();
+      if (held >= 0) this.net.act('rot', { i: held });
+      else { const b = this.nearestBig(); if (b >= 0) this.net.act('rot', { i: b }); }
+    }
+    // le caméraman : clic gauche = photo (une seule par prise), clic droit = zoom
+    this.camZoom = isCam && me.mode !== 'seat' && input.mouseR && (st.s === 'take' || st.s === 'count');
+    if (isCam && me.mode !== 'seat' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(false);
+    if (!st.cam && me.mode === 'foot' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(true);
+    if (input.startPressed && this.isHost && (st.s === 'attente' || st.s === 'prep')) this.net.act('start');
+    if (input.chasePressed) this.chase = !this.chase;
+    // conduite
+    if (me.mode === 'seat') {
+      const c = this.cars[me.seat.car];
+      me.yaw = input.yaw; me.pitch = input.pitch;
+      input.yaw = Math.max(Math.PI - 2.3, Math.min(Math.PI + 2.3, input.yaw));
+      if (c && me.seat.idx === 0) {
+        const engin = c.kind !== 'car';
+        const d = {
+          th: input.mz, st: -input.mx, br: input.brake && !(c.kind === 'grue' && c.mode) ? 1 : 0,
+          horn: (engin ? input.hornKey : input.horn) ? 1 : 0,
+          lift: engin ? (input.mouseL ? 1 : 0) - (input.mouseR ? 1 : 0) : 0,
+          tilt: c.kind === 'chariot' && input.xHeld ? 1 : 0,
+          boost: input.sprint ? 1 : 0,
+        };
+        const key = Object.values(d).join(',');
+        this.driveT -= dt;
+        if (key !== this.lastDrive || this.driveT <= 0 || input.hornPressed) {
+          this.net.act('drive', { car: me.seat.car, ...d, hornPress: input.hornPressed && !engin ? 1 : 0 });
+          this.lastDrive = key; this.driveT = 0.1;
+        }
+        if (c.kind === 'grue') {
+          if (input.xPressed) this.net.act('mode', { car: me.seat.car });
+          if (input.jumpPressed && c.mode) this.net.act('hook', { car: me.seat.car });
+        }
+      }
+      if (input.flipPressed) this.net.act('flip', { car: me.seat.car });
+    } else {
+      me.yaw = input.yaw; me.pitch = input.pitch;
+      if (this.camZoom) { input.mz *= 0.4; input.mx *= 0.4; }
+      me.update(dt, input, {
+        colliders: this.arena.colliders, cars: this.cars, walk: this.arena.walk,
+        props: this.walkProps(),
+        onPush: (car, px, pz, dx, dz) => { this.pushCar = car; this.net.act('push', { car: car.id, px, pz, dx, dz }); },
+        onPushProp: (pr, px, pz, dx, dz) => { this.pushProp = pr; this.net.act('push', { prop: pr.i, px, pz, dx, dz }); },
+        onHit: (car, sp) => { A.thud(me.pos); A.crash(me.pos, sp); this.hud.hit(); this.shake = 1; if (!(this.cool.ecrase > 0)) { this.cool.ecrase = 15; this.net.broadcast('say', { k: 'ecrase', i: randLine('ecrase'), n: this.myName }); } },
+        onPit: () => { this.respawn(); if (!(this.cool.tombe > 0)) { this.cool.tombe = 15; this.net.broadcast('say', { k: 'tombe', i: randLine('tombe'), n: this.myName }); } },
+        onStep: () => A.step(), onJump: () => A.jump(), onLand: (v) => { A.thud(me.pos); this.shake = Math.max(this.shake, Math.min(0.6, v / 25)); },
+      });
+    }
+    if (!this.isHost) for (const k in this.cool) this.cool[k] -= dt;
+    // envoyer ma position
+    this.pT -= dt;
+    if (this.pT <= 0 && this.net.online) {
+      this.pT = 1 / 15;
+      const p = me.pos;
+      this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName });
+    }
+    this.updateVisuals(dt);
+    this.updateHud(dt);
+  }
+
+  // accessoires pour les collisions du mannequin (sauf les plats et ceux qu'on porte)
+  walkProps() {
+    const L = this.lvl(this.st), out = [];
+    this.props.forEach((g, i) => {
+      const type = L.propList[i]?.type, P = PROPS[type];
+      if (!P || P.flat || !g.visible || g.userData.holder) return;
+      const f = new THREE.Vector3(0, 0, 1).applyQuaternion(g.quaternion);
+      out.push({ i, type, P, big: !!P.big, x: g.position.x, y: g.position.y, z: g.position.z, yaw: Math.atan2(f.x, f.z) });
+    });
+    return out;
+  }
+  heldProp() { return this.props.findIndex((g) => g.userData.holder === this.myId()); }
+  nearestBig() {
+    const L = this.lvl(this.st); let best = -1, bd = 1e9;
+    this.props.forEach((g, i) => {
+      const P = PROPS[L.propList[i]?.type]; if (!P?.big) return;
+      const d = Math.hypot(g.position.x - this.me.pos.x, g.position.z - this.me.pos.z) - Math.max(P.hx, P.hz);
+      if (d < 2 && d < bd) { bd = d; best = i; }
+    });
+    return best;
+  }
+  nearestSmall() {
+    const L = this.lvl(this.st); let best = -1, bd = 2.2;
+    this.props.forEach((g, i) => {
+      const P = PROPS[L.propList[i]?.type]; if (!P || P.big || !g.visible || g.userData.holder) return;
+      const d = Math.hypot(g.position.x - this.me.pos.x, g.position.z - this.me.pos.z) - (P.r || P.fz || 0) * 0.7;
+      if (d < bd) { bd = d; best = i; }
+    });
+    return best;
+  }
+  carryPress(prepping) {
+    const st = this.st, id = this.myId();
+    const lampMine = (st.lamps || []).findIndex((l) => l[3] === id);
+    if (lampMine >= 0) {
+      const f = new THREE.Vector3(-Math.sin(this.me.yaw), 0, -Math.cos(this.me.yaw)).multiplyScalar(0.7).add(this.me.pos);
+      this.net.act('lamp', { i: lampMine, x: f.x, y: this.me.pos.y, z: f.z }); return;
+    }
+    if (this.heldProp() >= 0) { this.net.act('drop'); return; }
+    if (!prepping) { const l = this.nearestLamp(); if (l >= 0) this.net.act('lamp', { i: l }); return; }
+    const sm = this.nearestSmall(), l = this.nearestLamp();
+    if (l >= 0 && (sm < 0)) { this.net.act('lamp', { i: l }); return; }
+    if (sm >= 0) { this.net.act('grab', { i: sm }); return; }
+    if (this.nearestBig() >= 0) { this.hud.big('Trop lourd !', '#ff7a6a', 1.8, 'Chariot élévateur, grue, ou pousser à deux. <b>R</b> pour le tourner.'); }
+  }
+
+  nearReset() { return Math.hypot(this.me.pos.x - RESET_BUTTON.x, this.me.pos.z - RESET_BUTTON.z) < 2.3; }
+
+  nearestCar() {
+    let best = null, bd = 4.2;
+    const st = this.st, isCam = st.cam === this.myId() && (st.s === 'count' || st.s === 'take');
+    if (isCam) return null;
+    for (const c of this.cars) {
+      if (c.upright() < 0.3) continue;
+      if (c.kind !== 'car' && !(st.s === 'prep' || st.s === 'attente')) continue;
+      const d = Math.hypot(c.pos.x - this.me.pos.x, c.pos.z - this.me.pos.z) - (c.V.hz - 2);
+      if (d < bd && Math.abs(c.pos.y - this.me.pos.y) < 2.8 && (c.seats || []).some((x) => !x)) { bd = d; best = c; }
+    }
+    return best;
+  }
+
+  nearestLamp() {
+    let best = -1, bd = 1.8;
+    (this.st.lamps || []).forEach((l, i) => {
+      if (l[3]) return;
+      const d = Math.hypot(l[0] - this.me.pos.x, l[2] - this.me.pos.z);
+      if (d < bd) { bd = d; best = i; }
+    });
+    return best;
+  }
+
+  receivePlayer(m) {
+    if (m.from === this.net.id) return;
+    let d = this.dummies.get(m.from);
+    if (!d) { d = { d: new Dummy(this.scene, m.slot ?? 0, m.n || 'Joueur'), pos: new THREE.Vector3(m.x, m.y, m.z), yaw: m.yaw }; this.dummies.set(m.from, d); }
+    d.target = new THREE.Vector3(m.x, m.y, m.z); d.tyaw = m.yaw; d.mode = m.m; d.sp = m.sp; d.slot = m.slot ?? 0;
+  }
+
+  // ---------- la photo ----------
+  // tripod = photo prise par la caméra sur pied (solo, ou fin du temps) ; sinon par le caméraman (ma vue)
+  takePhoto(tripod) {
+    this.photoDone = true;
+    this.pendingPhoto = { tripod };
+  }
+  // ce que voit la photo : plus il y a de spectacle dans le cadre, plus le multiplicateur est gros
+  photoScore(cam) {
+    cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const eye = cam.getWorldPosition(new THREE.Vector3());
+    const vis = (p, r) => fr.intersectsSphere(new THREE.Sphere(p, r)) && p.distanceTo(eye) < 260;
+    const tags = []; let mult = 1, n = 0, close = false, air = 0, roof = 0, wreck = 0;
+    for (const c of this.cars) {
+      if (c.kind !== 'car' || !vis(c.pos, 1.6)) continue;
+      n++;
+      if (c.pos.distanceTo(eye) < 16) close = true;
+      if (c.pos.y > 1.6) air++;
+      if (c.upright() < -0.3) roof++;
+      if (c.dmg && c.dmg.reduce((a, b) => a + b, 0) > 1.2) wreck++;
+    }
+    if (!n) return { mult: 0.5, tags: [['Aucune voiture dans le cadre !', -0.5]] };
+    const add = (t, v) => { tags.push([t, v]); mult += v; };
+    add(n > 1 ? `${n} voitures dans le cadre` : 'Voiture dans le cadre', +(0.25 * n).toFixed(2));
+    if (close) add('Gros plan', 0.3);
+    if (air) add(air > 1 ? `${air} voitures en l'air` : 'Voiture en l\'air', 0.7 * air);
+    if (roof) add('Sur le toit', 0.5 * roof);
+    if (wreck) add('Épave', 0.3 * wreck);
+    let fly = 0;
+    for (const d of this.dummies.values()) if (d.mode === 'fly' && vis(d.pos.clone().setY(d.pos.y + 1), 1)) fly++;
+    if (this.me.mode === 'fly' && cam !== this.camera && vis(this.me.pos.clone().setY(this.me.pos.y + 1), 1)) fly++;
+    if (fly) add('Cascadeur qui vole', 0.8 * fly);
+    if (this.booms.some((b) => this.t - b.t < 1.6 && vis(b.p, 3))) add('Explosion', 1);
+    const L = this.lvl(this.st);
+    const flying = this.props.filter((g, i) => L.propList[i]?.type === 'carton' && g.visible && g.position.y > 1.3 && vis(g.position, 0.5)).length;
+    if (flying >= 3) add('Cartons qui volent', 0.4);
+    return { mult: Math.min(6, Math.round(mult * 100) / 100), tags };
+  }
+  // la caméra sur pied vise la voiture de cascade la plus intéressante
+  setupTripod() {
+    const L = this.lvl(this.st);
+    const i = L.propList.findIndex((p) => p.type === 'trepied');
+    const g = this.props[i];
+    const pos = g ? g.position.clone().add(new THREE.Vector3(0, 0.9, 0)) : new THREE.Vector3(60, 5, -20);
+    let target = null, best = -1;
+    for (const c of this.cars) {
+      if (!c.spec?.stunt) continue;
+      const v = c.pos.y * 3 + c.vel.length();
+      if (v > best) { best = v; target = c.pos; }
+    }
+    this.photoCam.position.copy(pos);
+    this.photoCam.lookAt(target || new THREE.Vector3(0, 0, 0));
+    const dist = target ? target.distanceTo(pos) : 30;
+    this.photoCam.fov = Math.max(5, Math.min(60, 2 * Math.atan(9 / Math.max(5, dist)) * 57.3)); // zoom automatique
+    this.photoCam.aspect = 16 / 9;
+    this.photoCam.updateProjectionMatrix();
+    return this.photoCam;
+  }
+  capture() {
+    const src = this.renderer.domElement, W = src.width, H = src.height;
+    let sw = W, sh = W * 9 / 16; if (sh > H) { sh = H; sw = H * 16 / 9; }
+    const g = this.snapCanvas.getContext('2d');
+    g.drawImage(src, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, 640, 360);
+    return this.snapCanvas.toDataURL('image/jpeg', 0.72);
+  }
+  onPhotoImg(m) {
+    this.lastPhoto = m.img;
+    A.flashPop(); this.hud.flash(0.9);
+    this.hud.polaroid(m.img, m.name);
+  }
+
+  updateVisuals(dt) {
+    const t = this.t;
+    for (const c of this.cars) {
+      c.update(dt, t, this.fx);
+      const grounded = c.susp.some((s) => s < c.V.rest - 0.005);
+      const engin = c.kind !== 'car';
+      if (c.kind !== 'remorque') A.engine({ id: c.id, kind: c.kind, pos: c.pos, speed: c.speed, rpm: c.rpm, gear: c.gear, thr: c.thr, th: (c.flags & 8) || (c.flags & 16), lifting: c.flags & 16, horn: c.flags & 4, skid: grounded ? c.skid : 0, dead: c.pannes.includes('moteur') || c.pannes.includes('bloquee'), dmg: c.dmg ? c.dmg[0] : 0 }, dt);
+      if (c.headlight) c.headlight.intensity = c.seats.some(Boolean) || Math.abs(c.speed) > 0.5 || c.spec.stunt ? 60 : 20;
+      if (engin && grounded && c.skid > 2.5 && Math.random() < 0.5) this.fx.dust(c.pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 1);
+      // flamme de la fusée
+      if (c.rocket && c.raw && c.raw[33]) {
+        const p = new THREE.Vector3(0, 1.45, -2.6).applyQuaternion(c.quat).add(c.pos);
+        const back = new THREE.Vector3(0, 0, -1).applyQuaternion(c.quat);
+        for (let k = 0; k < 3; k++) this.fx.spawn(p, { color: k ? 0xff7a10 : 0xfff0a0, size: 0.7, grow: 1.6, life: 0.35, opacity: 0.95, additive: true, vel: back.clone().multiplyScalar(8 + Math.random() * 4).add(new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5))) });
+        this.fx.smoke(p.clone().addScaledVector(back, 1.5), 0x888888);
+      }
+    }
+    const seatOf = (id) => { for (const c of this.cars) { const i = (c.seats || []).indexOf(id); if (i >= 0) return { c, i }; } return null; };
+    for (const [id, d] of this.dummies) {
+      const s = seatOf(id);
+      if (s) {
+        d.d.group.position.copy(s.c.seatBase(s.i));
+        d.d.group.quaternion.copy(s.c.quat);
+        d.d.pose('sit', dt, 0, s.i === 0);
+        continue;
+      }
+      if (d.target) d.pos.lerp(d.target, Math.min(1, dt * 12));
+      let dy = (d.tyaw ?? 0) - d.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); d.yaw += dy * Math.min(1, dt * 12);
+      d.d.group.position.copy(d.pos);
+      d.d.group.quaternion.setFromEuler(new THREE.Euler(0, d.yaw + Math.PI, 0));
+      d.d.pose(d.mode === 'fly' ? 'fly' : 'walk', dt, d.sp || 0);
+    }
+    const md = this.myDummy;
+    if (this.me.mode === 'seat' && this.cars[this.me.seat.car]) {
+      const c = this.cars[this.me.seat.car];
+      md.group.visible = true; md.head.visible = this.chase; md.label.visible = false;
+      md.group.position.copy(c.seatBase(this.me.seat.idx));
+      md.group.quaternion.copy(c.quat);
+      md.pose('sit', dt, 0, this.me.seat.idx === 0);
+    } else md.group.visible = false;
+    // accessoire que je porte : devant moi (sans attendre l'hôte)
+    const held = this.heldProp();
+    if (held >= 0 && this.me.mode === 'foot') {
+      const g = this.props[held], P = PROPS[g.userData.type];
+      const fwd = new THREE.Vector3(-Math.sin(this.me.yaw), 0, -Math.cos(this.me.yaw));
+      const d = P.flat ? 1.6 + (P.r || P.fz || 1) : 1.0;
+      g.position.copy(this.me.pos).addScaledVector(fwd, d); g.position.y = P.flat ? this.me.pos.y : this.me.pos.y + P.box[1] + 0.25;
+    }
+    this.updateCamera(dt);
+    this.updateLamps(t);
+    this.fx.update(dt);
+    this.arena.focus = this.camera.position;
+    this.arena.update(dt, t, this.cars.map((c) => c.pos), this.voice.speaking);
+  }
+
+  updateLamps(t) {
+    const id = this.myId();
+    (this.st.lamps || []).forEach((l, i) => {
+      const g = this.lamps[i]; if (!g) return;
+      const carrier = l[3];
+      if (!carrier) { g.position.set(l[0], l[1], l[2]); g.rotation.set(0, 0, 0); }
+      else if (carrier === id) {
+        g.position.copy(new THREE.Vector3(0.34, -0.36, -0.8).applyQuaternion(this.camera.quaternion).add(this.camera.position));
+        g.quaternion.copy(this.camera.quaternion);
+      } else {
+        const d = this.dummies.get(carrier);
+        if (d) { g.position.copy(d.d.group.position).add(new THREE.Vector3(0, 1.0, 0)); g.quaternion.copy(d.d.group.quaternion); }
+      }
+      g.userData.light.intensity = 28 + Math.sin(t * 17 + i) * 2;
+    });
+  }
+
+  updateCamera(dt) {
+    const cam = this.camera, me = this.me;
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    const sh = this.shake * this.shake * 0.25;
+    let fov = 75;
+    if (me.mode === 'seat' && this.cars[me.seat.car]) {
+      const c = this.cars[me.seat.car];
+      if (this.chase) {
+        const yaw = c.yaw();
+        const far = c.kind === 'grue' ? 15 : c.kind === 'chariot' ? 8.5 : 8, up = c.kind === 'grue' ? 7 : 3.2;
+        const want = new THREE.Vector3(-Math.sin(yaw) * far, up, -Math.cos(yaw) * far).add(c.pos);
+        this.camPos.lerp(want, Math.min(1, dt * 6));
+        cam.position.copy(this.camPos);
+        const look = c.kind === 'grue' ? c.hookWorld().hook.lerp(c.pos, 0.5) : c.kind === 'chariot' ? new THREE.Vector3(0, 0.6, 2.4).applyQuaternion(c.quat).add(c.pos) : c.pos.clone().add(new THREE.Vector3(0, 1, 0));
+        cam.lookAt(look);
+      } else {
+        cam.position.copy(c.seatWorld(me.seat.idx));
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(me.pitch, me.yaw, 0, 'YXZ'));
+        cam.quaternion.copy(c.quat).multiply(q);
+        this.camPos.copy(cam.position);
+      }
+      fov = 75 + Math.min(18, Math.abs(c.speed) * 0.4);
+    } else {
+      me.eye(cam.position);
+      const roll = me.mode === 'fly' ? this.t * 7 : 0;
+      cam.quaternion.setFromEuler(new THREE.Euler(me.mode === 'fly' ? this.t * 5 : me.pitch, me.yaw, roll, 'YXZ'));
+      this.camPos.copy(cam.position);
+      if (me.speed > 6) fov = 80;
+    }
+    if (this.camZoom) fov = 28;
+    if (sh > 0) { cam.position.x += (Math.random() - 0.5) * sh; cam.position.y += (Math.random() - 0.5) * sh; cam.rotateZ((Math.random() - 0.5) * sh * 0.3); }
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * (this.camZoom ? 10 : 4)); cam.updateProjectionMatrix(); }
+    A.setListener(cam.position, new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion));
+  }
+
+  updateHud(dt) {
+    const st = this.st, L = this.lvl(st), hud = this.hud, me = this.me, id = this.myId();
+    hud.update(dt);
+    const isCam = st.cam === id;
+    const timer = st.s === 'prep' ? fmt(st.stT) : st.s === 'take' ? fmt(st.tl) : st.s === 'count' ? 'PRÊTS' : '--:--';
+    const phase = { attente: 'En attente', prep: 'PRÉPARATION', count: 'ACTION !', take: '● PRISE EN COURS', result: 'COUPEZ !', fin: 'Fin du tournage' }[st.s] || '';
+    const g = L.goal, val = (st.stats || {})[g.k] || 0, ok = val >= g.n;
+    hud.top(`Niveau ${st.lv + 1}/${LEVELS.length} : ${L.name} <span class="phase ${st.s}">${phase}</span>`, timer,
+      `<span class="${ok ? 'ok' : ''}">${ok ? '✔' : '○'} ${g.t}${g.k === 'bump' || g.k === 'kmh' || g.k === 'air' ? ` (meilleur : ${Math.round(val)}${g.k === 'air' ? ' m' : ' km/h'})` : g.n > 1 ? ` (${Math.round(val)}/${g.n})` : ''}</span> · Objectif ${L.target} pts${st.s === 'take' || st.s === 'result' ? ` · <b>${st.score || 0} pts</b>` : ''}`,
+      st.s === 'take' && st.tl < 8);
+    this.arena.drawScreen({
+      title: `NIVEAU ${st.lv + 1} · ${L.name.toUpperCase()}`,
+      timer: st.s === 'take' || st.s === 'result' ? String(st.score || 0) : timer,
+      cars: st.s === 'take' || st.s === 'result' ? 'POINTS DE LA PRISE' : phase,
+      note: g.t, color: st.s === 'take' ? '#ff4040' : '#ffd21a',
+    });
+    hud.wait(st.s === 'attente', this.isHost ? 'Appuie sur <b>Entrée</b> pour commencer le tournage (ou <b>F5</b> pour choisir le niveau).' : 'L\'hôte va lancer le tournage…', this.isHost, this.solo ? '' : this.net.code);
+    // viseur du caméraman
+    hud.viewfinder(isCam && me.mode !== 'seat' && (st.s === 'take' || st.s === 'count'), this.camZoom, !!st.photo || this.photoDone);
+    const held = this.heldProp();
+    const carryingLamp = (st.lamps || []).some((l) => l[3] === id);
+    if (me.mode === 'seat') {
+      const c = this.cars[me.seat.car];
+      const drv = me.seat.idx === 0;
+      hud.prompt(st.s === 'prep' && c.spec?.stunt && drv ? 'Voiture bloquée jusqu\'à « Action ! » (l\'hôte appuie sur <b>Entrée</b>)' : '');
+      let ctl;
+      if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket ? [['Maj', 'up', `Fusée (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !st.cam && !st.photo ? [['F', 'camera', 'PHOTO (caméra sur pied)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches (soulève un tremplin)'], ['Clic D', 'down', 'Descendre (le pose)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher' : 'Accrocher'], ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
+      else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      hud.controls(ctl);
+      hud.speed(c.kind === 'car' ? Math.abs(c?.speed || 0) * 3.6 : null, c?.pannes.length ? c.pannes.map((p) => `⚠ ${PANNES[p] || p}`).join('<br>') : '', c.kind === 'car' ? c.gear : null, c.kind === 'car' ? c.rpm : 0);
+    } else {
+      const n = me.mode === 'foot' ? this.nearestCar() : null;
+      const prepping = st.s === 'prep' || st.s === 'attente';
+      let p = '';
+      if (me.mode === 'foot' && this.nearReset()) p = '<b>E</b> : bouton rouge (recommencer le niveau)';
+      else if (held >= 0) p = `Tu portes : <b>${PROPS[this.props[held].userData.type].name}</b> · <b>F</b> poser · <b>R</b> tourner`;
+      else if (me.pushing > 0 && this.pushProp && !this.solo) p = 'Pousser un gros accessoire : il faut être au moins <b>2</b> (ou le chariot élévateur)';
+      else if (n) p = `<b>E</b> : monter (${n.kind === 'car' ? (n.spec?.cible ? 'voiture cible' : !n.seats[0] ? 'conducteur' : 'passager') : ENGIN_NAME[n.kind]})`;
+      else if (prepping && this.nearestSmall() >= 0) p = `<b>F</b> : porter ${PROPS[this.props[this.nearestSmall()].userData.type].name.toLowerCase()}`;
+      else if (prepping && this.nearestBig() >= 0) p = `${PROPS[this.props[this.nearestBig()].userData.type].name} : <b>R</b> tourner · pousser (à 2) · chariot élévateur ou grue pour le déplacer`;
+      else if (!prepping && !isCam && st.s === 'take' && !st.cam && !st.photo) p = '<b>Clic</b> : prendre la photo (caméra sur pied)';
+      hud.prompt(p);
+      const ctl = [['ZQSD', 'walk', 'Marcher'], ['Maj', 'run', 'Sprinter'], ['Espace', 'jump', 'Sauter'], ['E', 'door', 'Monter']];
+      if (prepping) ctl.push(['F', 'lamp', held >= 0 ? 'Poser' : 'Porter un accessoire'], ['R', 'rotate', 'Tourner l\'accessoire'], ['', 'push', 'Marcher contre = pousser']);
+      if ((L.lamps || []).length) ctl.push(['F', 'lamp', carryingLamp ? 'Poser la lampe' : 'Prendre une lampe']);
+      if (isCam && (st.s === 'take' || st.s === 'count')) ctl.push(['Clic D', 'camera', 'Zoom'], ['Clic G', 'camera', 'PHOTO (une seule !)']);
+      if (this.isHost && st.s === 'prep') ctl.push(['Entrée', 'camera', 'ACTION ! (lancer la prise)']);
+      hud.controls(ctl);
+      hud.speed(null);
+    }
+    if (!this.solo) {
+      const names = this.net.roster.map((p) => `<span style="color:${['#ffc61a', '#ff7a1a', '#4fc8ff', '#9be02a'][p.slot % 4]}">${esc(p.name)}${p.id === this.net.hostId ? ' ★' : ''}${p.id === st.cam ? ' 🎥' : ''}</span>`).join(' ');
+      hud.roster(names);
+    }
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera);
+    // l'hôte garde la meilleure image de la caméra sur pied (photo automatique si personne ne déclenche)
+    const st = this.st;
+    if (this.isHost && st.s === 'take' && !st.photo && this.t - (this.candT || 0) > 0.3) {
+      this.candT = this.t;
+      const cam = this.setupTripod(), sc = this.photoScore(cam);
+      if (sc.mult > (this.cand?.mult || 0) + 0.25) {
+        this.renderer.render(this.scene, cam);
+        this.cand = { img: this.capture(), mult: sc.mult, tags: [...sc.tags] };
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
+    const ph = this.pendingPhoto;
+    if (!ph) return;
+    this.pendingPhoto = null;
+    let cam = this.camera;
+    if (ph.tripod) { cam = this.setupTripod(); this.renderer.render(this.scene, cam); }
+    const { mult, tags } = this.photoScore(cam);
+    const img = this.capture();
+    if (ph.tripod) this.renderer.render(this.scene, this.camera);
+    const name = ph.tripod ? 'Caméra sur pied' : this.myName;
+    this.net.broadcast('photoimg', { img, name });
+    this.net.act('photo', { mult, tags, name, auto: ph.tripod });
+  }
+  resize() { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); }
+}
