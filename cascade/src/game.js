@@ -19,7 +19,8 @@ import * as A from './audio.js';
 
 const SNAP_DT = 1 / 30;
 const INTERP = 0.085; // retard d'affichage chez les invités (s)
-const PREP_TIME = 240, TAKE_TIME = 35, RESULT_TIME = 11;
+// pas de chrono : la préparation dure jusqu'à « Action ! », la prise jusqu'à ce que tout s'arrête (ou « Coupez ! »)
+const RESULT_TIME = 11, TAKE_MIN = 5, CALM_TIME = 2.5, TAKE_MAX = 150;
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const ENGIN_NAME = { chariot: 'chariot élévateur', grue: 'grue', remorque: 'remorque' };
 const esc = (t) => String(t).replace(/[<>&"]/g, '');
@@ -159,6 +160,7 @@ export class Game {
       case 'start':
         if (hs.s === 'attente') this.hostLoad(hs.lv || 0);
         else if (hs.s === 'prep') this.hostAction();
+        else if (hs.s === 'take' && hs.tl > 1.5) this.cut = true; // « Coupez ! » à la main
         break;
       case 'reset':
         this.net.broadcast('press');
@@ -201,7 +203,7 @@ export class Game {
     P.loadLevel(L);
     P.take = false; P.lockStunt = true;
     hs.att = (hs.att || 0) + 1;
-    hs.s = 'prep'; hs.stT = PREP_TIME; hs.tl = 0;
+    hs.s = 'prep'; hs.stT = 0; hs.tl = 0;
     hs.cam = this.pickCam(hs.att);
     hs.score = 0; hs.ev = []; hs.photo = null; hs.res = null; hs.stats = { ...P.stats };
     hs.lamps = (L.lamps || []).map(([x, z]) => [x, 0, z, 0]);
@@ -212,7 +214,7 @@ export class Game {
   // « Action ! » : on fige le décor, compte à rebours, puis la prise
   hostAction() {
     const hs = this.hs, P = this.phys;
-    hs.s = 'count'; hs.stT = 3.2;
+    hs.s = 'count'; hs.stT = 3;
     P.lockProps();
     for (const c of P.cars) {
       // pendant la prise, les engins restent garés
@@ -231,14 +233,17 @@ export class Game {
     st.stT -= dt;
     if (st.s === 'prep' && this.cool.prep < 0 && !this.saidPrep) { this.saidPrep = true; this.sayAll('prep'); }
     if (st.s !== 'prep') this.saidPrep = false;
-    if (st.s === 'prep' && st.stT <= 0) this.hostAction();
     if (st.s === 'count' && st.stT <= 0) {
-      st.s = 'take'; st.tl = TAKE_TIME;
+      st.s = 'take'; st.tl = 0; this.calm = 0; this.cut = false;
       P.take = true; P.lockStunt = false; P.resetStats();
       for (const c of P.cars) if (c.spec.stunt && !c.seats[0]) c.robot = true;
     }
     if (st.s === 'take') {
-      st.tl -= dt;
+      st.tl += dt; // temps écoulé (pas affiché)
+      // la prise s'arrête quand toutes les voitures se sont arrêtées un moment
+      const moving = P.cars.some((c) => c.kind === 'car' && !c.dead && (c.seats[0] || c.robot) && c.body.velocity.length() > 1.5);
+      this.calm = moving ? 0 : this.calm + dt;
+      if (!st.ended && ((st.tl > TAKE_MIN && this.calm > CALM_TIME) || this.cut || st.tl > TAKE_MAX)) { st.ended = true; st.stT = 1.5; }
       // exploits : points et petits textes
       for (const e of P.events) {
         st.evId = (st.evId || 0) + 1;
@@ -251,15 +256,15 @@ export class Game {
       P.events = [];
       st.score = P.score; st.stats = { ...P.stats };
       // photo pas prise à temps : la caméra sur pied déclenche toute seule
-      if (st.tl <= 0 && !st.photo && !this.autoShot) {
+      if (st.ended && !st.photo && !this.autoShot) {
         this.autoShot = true;
         // la meilleure image vue par la caméra sur pied pendant la prise, sinon une photo tout de suite
         const c = this.cand;
         if (c) { this.net.broadcast('photoimg', { img: c.img, name: 'Caméra sur pied (auto)' }); this.net.act('photo', { mult: c.mult, tags: c.tags, name: 'Caméra sur pied (auto)', auto: true }); }
         else this.takePhoto(true);
       }
-      if (st.tl <= -2 && !st.photo) st.photo = { mult: 1, tags: [['Photo automatique', 0]], name: 'Caméra sur pied', auto: true };
-      if (st.photo && st.stT <= 0) this.hostResult();
+      if (st.ended && st.stT <= -2 && !st.photo) st.photo = { mult: 1, tags: [['Photo automatique', 0]], name: 'Caméra sur pied', auto: true };
+      if (st.photo && st.ended && st.stT <= 0) this.hostResult();
     } else { P.events = []; this.autoShot = false; }
     // explosions et nitro : effets chez tout le monde
     for (const b of P.booms) { this.net.broadcast('boom', b); if (!b.nitro && !(this.cool.boum > 0)) { this.cool.boum = 6; this.sayAll('boum'); } }
@@ -297,7 +302,7 @@ export class Game {
     const ok = goalOk && total >= L.target;
     st.res = { pts: P.score, mult: st.photo.mult, total, target: L.target, goalOk, val: Math.round(val), ok, unlock: ok ? L.unlock || null : null };
     st.s = 'result'; st.stT = RESULT_TIME;
-    P.take = false; P.lockStunt = true;
+    P.take = false; P.lockStunt = true; st.ended = false;
     this.sayAll(ok ? 'reussi' : 'rejete');
     if (ok) { const best = +(localStorage.getItem('tass-lv') || 0); if (st.lv + 1 > best) localStorage.setItem('tass-lv', String(st.lv + 1)); }
   }
@@ -402,7 +407,6 @@ export class Game {
       this.hud.big(`Niveau ${st.lv + 1} : ${L.name}`, '#ffc61a', 5, `${L.brief}<br><b>Défi :</b> ${L.goal.t} · <b>Objectif :</b> ${L.target} pts<br>${camTxt}`);
       A.alarm();
     }
-    if (s === 'count') { this.hud.big('MOTEUR…', '#fff', 1.1); A.beep(); setTimeout(() => { if (this.st.s === 'count') { this.hud.big('ÇA TOURNE…', '#ffc61a', 1.1); A.beep(); } }, 1100); setTimeout(() => { if (this.st.s === 'count') { this.hud.big('ACTION !', '#4dff7a', 1.2); A.beep(true); } }, 2200); }
     if (s === 'take') { this.photoDone = false; this.cand = null; }
     this.hud.toggle('polaroid', false);
     if (s === 'result') {
@@ -635,7 +639,7 @@ export class Game {
     const sm = this.nearestSmall(), l = this.nearestLamp();
     if (l >= 0 && (sm < 0)) { this.net.act('lamp', { i: l }); return; }
     if (sm >= 0) { this.net.act('grab', { i: sm }); return; }
-    if (this.nearestBig() >= 0) { this.hud.big('Trop lourd !', '#ff7a6a', 1.8, 'Chariot élévateur, grue, ou pousser à deux. <b>R</b> pour le tourner.'); }
+    if (this.nearestBig() >= 0) { this.hud.big('Trop lourd !', '#ff7a6a', 1.8, 'Les structures sont soudées au sol : seule la grue peut les déplacer.'); }
   }
 
   nearReset() { return Math.hypot(this.me.pos.x - RESET_BUTTON.x, this.me.pos.z - RESET_BUTTON.z) < 2.3; }
@@ -852,12 +856,19 @@ export class Game {
     const st = this.st, L = this.lvl(st), hud = this.hud, me = this.me, id = this.myId();
     hud.update(dt);
     const isCam = st.cam === id;
-    const timer = st.s === 'prep' ? fmt(st.stT) : st.s === 'take' ? fmt(st.tl) : st.s === 'count' ? 'PRÊTS' : '--:--';
+    const timer = st.s === 'count' ? String(Math.max(1, Math.ceil(st.stT))) : st.s === 'take' ? '● REC' : '';
+    // « 3, 2, 1, Action ! » en grand pour tout le monde
+    const cd = st.s === 'count' ? Math.max(1, Math.ceil(st.stT)) : st.s === 'take' ? 0 : -1;
+    if (cd !== this.lastCd) {
+      if (cd > 0) { hud.big(`<span style="font-size:2.6em">${cd}</span>`, '#ffd21a', 1.1); A.beep(); }
+      else if (cd === 0 && this.lastCd > 0) { hud.big('ACTION !', '#ff4040', 1.6, 'Ça tourne !'); A.beep(true); }
+      this.lastCd = cd;
+    }
     const phase = { attente: 'En attente', prep: 'PRÉPARATION', count: 'ACTION !', take: '● PRISE EN COURS', result: 'COUPEZ !', fin: 'Fin du tournage' }[st.s] || '';
     const g = L.goal, val = (st.stats || {})[g.k] || 0, ok = val >= g.n;
     hud.top(`Niveau ${st.lv + 1}/${LEVELS.length} : ${L.name} <span class="phase ${st.s}">${phase}</span>`, timer,
       `<span class="${ok ? 'ok' : ''}">${ok ? '✔' : '○'} ${g.t}${g.k === 'bump' || g.k === 'kmh' || g.k === 'air' ? ` (meilleur : ${Math.round(val)}${g.k === 'air' ? ' m' : ' km/h'})` : g.n > 1 ? ` (${Math.round(val)}/${g.n})` : ''}</span> · Objectif ${L.target} pts${st.s === 'take' || st.s === 'result' ? ` · <b>${st.score || 0} pts</b>` : ''}`,
-      st.s === 'take' && st.tl < 8);
+      st.s === 'take');
     this.arena.drawScreen({
       title: `NIVEAU ${st.lv + 1} · ${L.name.toUpperCase()}`,
       timer: st.s === 'take' || st.s === 'result' ? String(st.score || 0) : timer,
@@ -877,9 +888,10 @@ export class Game {
       if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket ? [['Maj', 'up', `Fusée (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !st.cam && !st.photo ? [['F', 'camera', 'PHOTO (caméra sur pied)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches (soulève un tremplin)'], ['Clic D', 'down', 'Descendre (le pose)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
-      else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher' : 'Accrocher'], ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
+      else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher (se soude au sol)' : 'Accrocher'], ...(c.attached ? [['R', 'rotate', 'Tourner la charge']] : []), ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       if (IS_MOBILE && this.isHost && st.s === 'prep' && drv) ctl.push(['Entrée', 'camera', 'ACTION !']);
+      if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);
       hud.controls(ctl);
       hud.speed(c.kind === 'car' ? Math.abs(c?.speed || 0) * 3.6 : null, c?.pannes.length ? c.pannes.map((p) => `⚠ ${PANNES[p] || p}`).join('<br>') : '', c.kind === 'car' ? c.gear : null, c.kind === 'car' ? c.rpm : 0);
     } else {
@@ -891,14 +903,15 @@ export class Game {
       else if (me.pushing > 0 && this.pushProp && !this.solo) p = 'Pousser un gros accessoire : il faut être au moins <b>2</b> (ou le chariot élévateur)';
       else if (n) p = `<b>E</b> : monter (${n.kind === 'car' ? (n.spec?.cible ? 'voiture cible' : !n.seats[0] ? 'conducteur' : 'passager') : ENGIN_NAME[n.kind]})`;
       else if (prepping && this.nearestSmall() >= 0) p = `<b>F</b> : porter ${PROPS[this.props[this.nearestSmall()].userData.type].name.toLowerCase()}`;
-      else if (prepping && this.nearestBig() >= 0) p = `${PROPS[this.props[this.nearestBig()].userData.type].name} : <b>R</b> tourner · pousser (à 2) · chariot élévateur ou grue pour le déplacer`;
+      else if (prepping && this.nearestBig() >= 0) p = `${PROPS[this.props[this.nearestBig()].userData.type].name} : soudé au sol, à déplacer avec la <b>grue</b>`;
       else if (!prepping && !isCam && st.s === 'take' && !st.cam && !st.photo) p = '<b>Clic</b> : prendre la photo (caméra sur pied)';
       hud.prompt(p);
       const ctl = [['ZQSD', 'walk', 'Marcher'], ['Maj', 'run', 'Sprinter'], ['Espace', 'jump', 'Sauter'], ['E', 'door', 'Monter']];
-      if (prepping) ctl.push(['F', 'lamp', held >= 0 ? 'Poser' : 'Porter un accessoire'], ['R', 'rotate', 'Tourner l\'accessoire'], ['', 'push', 'Marcher contre = pousser']);
+      if (prepping) ctl.push(['F', 'lamp', held >= 0 ? 'Poser' : 'Porter un accessoire'], ...(held >= 0 ? [['R', 'rotate', 'Tourner l\'accessoire']] : []));
       if ((L.lamps || []).length) ctl.push(['F', 'lamp', carryingLamp ? 'Poser la lampe' : 'Prendre une lampe']);
       if (isCam && (st.s === 'take' || st.s === 'count')) ctl.push(['Clic D', 'camera', 'Zoom'], ['Clic G', 'camera', 'PHOTO (une seule !)']);
       if (this.isHost && st.s === 'prep') ctl.push(['Entrée', 'camera', 'ACTION ! (lancer la prise)']);
+      if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);
       if (!isCam && st.s === 'take' && !st.cam && !st.photo && !this.photoDone) ctl.push(['Clic G', 'camera', 'PHOTO (caméra sur pied)']);
       if (IS_MOBILE && this.isHost) ctl.push(['F5', 'flip', 'Niveaux']);
       hud.controls(ctl);

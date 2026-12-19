@@ -57,6 +57,8 @@ export const CAR = VEH.car;
 // poussée selon le nombre de mannequins : [force (N), vitesse maxi (m/s)]
 const PUSH = [[0, 1], [250, 1], [1900, 3.0], [4800, 5.2], [6800, 6.2]];
 
+// structures (tremplins, dos d'âne...) : soudées au sol sur une grille, seule la grue les déplace
+const GRID = 0.5, YAW_STEP = Math.PI / 12;
 const G_CAR = 1, G_ENGIN = 2, G_FORK = 4, G_STATIC = 8, G_CONE = 16, G_PROP = 32;
 
 export class Physics {
@@ -322,6 +324,7 @@ export class Physics {
 
   // accrocher / décrocher une voiture au crochet
   toggleHook(car) {
+    if (car.craneProp) { this.releaseCrane(car); return 'drop'; }
     if (car.joint) { this.world.removeConstraint(car.joint); car.joint = null; car.jointProp = null; return 'drop'; }
     const hp = this.hookPos(car);
     let best = null, bd = 2.4;
@@ -334,10 +337,18 @@ export class Physics {
     // les accessoires aussi (tremplins, barils, cartons...)
     let bestP = null;
     for (const pr of this.props) {
-      if (!pr.body || pr.dead || pr.holder || pr.body.type === CANNON.Body.STATIC) continue;
+      if (!pr.body || pr.dead || pr.holder || pr.craned) continue;
+      if (pr.P.big ? this.take : pr.body.type === CANNON.Body.STATIC) continue;
       const top = pr.body.position.vadd(pr.body.quaternion.vmult(new CANNON.Vec3(0, pr.P.box ? pr.P.box[1] : pr.P.top * 0.6, 0)));
       const d = top.distanceTo(hp);
       if (d < bd) { bd = d; bestP = pr; }
+    }
+    if (bestP && bestP.P.big) {
+      const b = bestP.body;
+      car.craneProp = bestP; bestP.craned = car; bestP.hangYaw = this.yawOf(b);
+      b.type = CANNON.Body.KINEMATIC; b.mass = 0; b.updateMassProperties();
+      b.collisionFilterMask = G_CAR | G_PROP | G_CONE;
+      return 'grab';
     }
     if (bestP) {
       const P = bestP.P;
@@ -430,7 +441,7 @@ export class Physics {
     for (const c of this.cars) {
       this.drive(c, h);
       if (c.fork) { this.placeFork(c, h); this.forkCarry(c); }
-      if (c.hook) this.placeHook(c, h);
+      if (c.hook) { this.placeHook(c, h); this.craneCarry(c, h); }
     }
     this.carryProps(h);
     // poussées des mannequins : il faut être au moins deux pour vraiment pousser
@@ -584,7 +595,33 @@ export class Physics {
     });
     this.world.addBody(body);
     pr.body = body;
+    pr.baseY = body.position.y;
+    if (P.big) this.anchorProp(pr, sp.x, sp.z, sp.yaw);
     return pr;
+  }
+  // soude une structure au sol : position sur la grille, angle par pas de 15°, masse infinie
+  anchorProp(pr, x, z, yaw) {
+    const b = pr.body;
+    pr.craned = null;
+    b.type = CANNON.Body.STATIC; b.mass = 0; b.updateMassProperties();
+    b.position.set(Math.round(x / GRID) * GRID, pr.baseY, Math.round(z / GRID) * GRID);
+    b.quaternion.setFromEuler(0, Math.round(yaw / YAW_STEP) * YAW_STEP, 0);
+    b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+    b.collisionFilterMask = G_CAR | G_ENGIN | G_CONE | G_PROP;
+    b.aabbNeedsUpdate = true;
+  }
+  // une structure pend au crochet de la grue (elle suit le crochet, sans poids)
+  craneCarry(c, h) {
+    const pr = c.craneProp; if (!pr) return;
+    const hp = this.hookPos(c);
+    const q = new CANNON.Quaternion(); q.setFromEuler(0, pr.hangYaw, 0);
+    this.follow(pr.body, new CANNON.Vec3(hp.x, Math.max(pr.baseY + 0.15, hp.y - pr.P.top - 0.15), hp.z), q, h);
+  }
+  releaseCrane(c) {
+    const pr = c.craneProp; if (!pr) return;
+    c.craneProp = null;
+    const p = pr.body.position;
+    this.anchorProp(pr, p.x, p.z, pr.hangYaw);
   }
 
   armBarrel(pr, delay = 0.18) {
@@ -764,6 +801,7 @@ export class Physics {
   rotateProp(i, from) {
     const held = this.props.find((q) => q.holder === from);
     if (held) { held.rot += Math.PI / 4; return; }
+    return; // les structures ne se tournent qu'au bout de la grue
     const pr = this.props[i]; if (!pr || pr.dead || !pr.P.big || pr.joint || pr.body.type === CANNON.Body.STATIC) return;
     const q = new CANNON.Quaternion(); q.setFromEuler(0, Math.PI / 2, 0);
     pr.body.quaternion = q.mult(pr.body.quaternion);
@@ -790,6 +828,7 @@ export class Physics {
       c.carry = null; return;
     }
     if (c.carry || c.lift < 0.06 || this.take) return;
+    return; // les structures sont soudées au sol : le chariot ne les soulève plus (seule la grue)
     const f = c.fork.position;
     for (const pr of this.props) {
       if (!pr.P.big || pr.joint || pr.body.type === CANNON.Body.STATIC) continue;
@@ -806,6 +845,7 @@ export class Physics {
   // « Action ! » : les gros accessoires deviennent fixes, on lâche tout ce qu'on porte
   lockProps() {
     for (const c of this.cars) if (c.carry) { this.world.removeConstraint(c.carry.joint); c.carry.joint = null; c.carry = null; }
+    for (const c of this.cars) if (c.craneProp) this.releaseCrane(c);
     for (const c of this.cars) if (c.joint && c.jointProp) { this.world.removeConstraint(c.joint); c.joint = null; c.jointProp = null; }
     for (const pr of this.props) {
       if (pr.holder) this.dropProp(pr.holder);
@@ -820,6 +860,7 @@ export class Physics {
 
   // remet un véhicule sur ses roues
   flip(car) {
+    if (car.craneProp) { car.craneProp.hangYaw += YAW_STEP; return; }
     const b = car.body;
     const e = new CANNON.Vec3(); b.quaternion.toEuler(e, 'YZX');
     b.position.y += 1.2;
@@ -838,7 +879,7 @@ export class Physics {
       return [r(p.x), r(p.y), r(p.z), r(q.x), r(q.y), r(q.z), r(q.w), r(v.x), r(v.y), r(v.z), r(c.steer),
         r(w[0].springLength), r(w[1].springLength), r(w[2].springLength), r(w[3].springLength),
         r(this.forwardSpeed(c)), fl, r(c.input.th), c.pushers,
-        r(c.lift), r(c.kind === 'grue' ? c.yawT : c.tilt), r(c.boomA), r(c.cable), c.joint ? 1 : 0, c.mode,
+        r(c.lift), r(c.kind === 'grue' ? c.yawT : c.tilt), r(c.boomA), r(c.cable), (c.joint || c.craneProp) ? 1 : 0, c.mode,
         Math.round(c.veh.rpm), c.veh.gear, Math.round(Math.min(9.9, c.veh.skid()) * 10) / 10, r(c.veh.throttle), c.dmg ? c.dmg.map((d) => Math.round(d * 100) / 100) : 0,
         c.stage || 0, c.ghost && c.ghost.some(Boolean) ? c.ghost : 0, c.flat || 0, c.tr ? c.tr.rocketOn : 0, c.tr ? Math.round(c.tr.fuel * 10) / 10 : 0];
     });

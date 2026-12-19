@@ -15,13 +15,13 @@ Fait à partir du code de Crash-Trou (dossier `crash/`) : voitures, chariot él�
 
 ## Déroulement d'un niveau
 
-1. **Préparation** (4 min max) : à pied, on installe le décor avec les accessoires rangés devant les hangars.
+1. **Préparation** (pas de chrono, jusqu'à « Action ! ») : à pied, on installe le décor avec les accessoires rangés devant les hangars.
    - Petits accessoires (huile, glace, nitro, cartons, barils, caméra sur pied) : **F** porter / poser, **R** tourner.
-   - Gros accessoires (tremplins, dos d'âne) : **chariot élévateur** (fourches levées sous le tremplin = il l'emporte),
-     **grue** (Espace pour accrocher), ou **pousser à 2**. **R** près d'un gros accessoire le tourne d'un quart de tour.
+   - Structures (tremplins, dos d'âne) : **soudées au sol**, masse infinie. Seule la **grue** les déplace
+     (Espace pour accrocher, **R** pour tourner la charge par pas de 15°, Espace pour lâcher : elle se soude sur une grille de 50 cm).
    - Les voitures de cascade sont bloquées jusqu'au « Action ! ».
 2. **Action !** : l'hôte appuie sur **Entrée**. Les gros accessoires deviennent fixes, les engins sont garés.
-3. **La prise** (35 s) : les cascadeurs conduisent (**ZQSD**, **Espace** frein à main, **Maj** fusée quand il y en a une).
+3. **La prise** (pas de chrono : compte à rebours 3, 2, 1, puis la prise s'arrête quand toutes les voitures sont arrêtées, ou quand l'hôte appuie sur **Entrée** « Coupez ! ») : les cascadeurs conduisent (**ZQSD**, **Espace** frein à main, **Maj** fusée quand il y en a une).
    Une voiture de cascade sans conducteur est conduite par un **robot cascadeur** qui fonce tout droit.
    Le **caméraman** (un joueur différent à chaque niveau, 🎥 à côté de son nom) filme à pied :
    **clic droit** zoom, **clic gauche** = LA photo (une seule). La prise s'arrête 2,5 s après la photo.

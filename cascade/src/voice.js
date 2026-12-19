@@ -32,8 +32,8 @@ export const LINES = {
   klaxon: ['Le klaxon ne rend pas la cascade plus jolie.'],
   reset: ['On remet tout en place. Comme si rien ne s\'était passé.'],
   retourne: ['Voiture remise sur ses roues.'],
-  pousse: ['Seul, on ne pousse rien. Appelez un collègue. Ou prenez le chariot élévateur.'],
-  lourd: ['Trop lourd pour vos petits bras. Le chariot élévateur, la grue, ou poussez à deux.'],
+  pousse: ['Les structures sont soudées au sol. Prenez la grue.'],
+  lourd: ["Trop lourd pour vos petits bras. C'est soudé au sol. La grue, s'il vous plaît."],
   fin: ['Tous les niveaux sont tournés. Vous êtes les meilleurs cascadeurs du pays. On recommence ?'],
 };
 

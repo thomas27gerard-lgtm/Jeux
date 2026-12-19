@@ -88,7 +88,7 @@ const pile = (x, z, n = 3, floors = 2) => { const o = []; for (let f = 0; f < fl
 export const LEVELS = [
   {
     name: 'Dos d\'âne à 130',
-    brief: 'Posez le dos d\'âne sur la piste (chariot élévateur, grue, ou à pousser), puis passez dessus à 130 km/h ou plus.',
+    brief: 'Posez le dos d\'âne sur la piste avec la grue (il se soude au sol), puis passez dessus à 130 km/h ou plus.',
     goal: { k: 'bump', n: 130, t: 'Passer le dos d\'âne à 130 km/h' }, target: 300,
     cars: [stunt(0, 0)], props: [p('dosdane', 96, 6, 0)], unlock: 'rampe',
   },
