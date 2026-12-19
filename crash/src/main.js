@@ -6,6 +6,7 @@ import { Net } from './net.js';
 import { DUMMY_CSS } from './dummy.js';
 import * as A from './audio.js';
 import { loadModels } from './assets.js';
+import { LEVELS } from './levels.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
@@ -28,6 +29,11 @@ const myName = () => { const n = pname.value.trim() || 'Mannequin'; localStorage
 const err = (m) => { $('lobby-err').textContent = m; };
 
 $('solo').onclick = () => { A.initAudio(); start(true); };
+// Mode test : solo, choix de l'essai, pas de chrono
+$('testmode').onclick = () => { $('lobby-home').classList.add('hidden'); $('lobby-test').classList.remove('hidden'); };
+$('test-back').onclick = () => { $('lobby-test').classList.add('hidden'); $('lobby-home').classList.remove('hidden'); };
+$('levels').innerHTML = LEVELS.map((L, i) => `<button data-lv="${i}"><b>${i + 1}</b>${L.name.replace(/^Essai n°\d+ : /, '')}</button>`).join('');
+$('levels').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; A.initAudio(); start(true, +b.dataset.lv); };
 $('create').onclick = async () => {
   A.initAudio();
   if (!Net.available()) { err('Le multijoueur marche quand le jeu est lancé avec le serveur (fichier .bat ou site en ligne).'); return; }
@@ -56,11 +62,12 @@ $('start').onclick = () => { startFlag = true; };
 net.on('status', (s) => { if (s === 'perdu') hud.big('Connexion perdue', '#f88', 4); });
 
 let modelsReady = loadModels().catch(() => {});
-async function start(solo) {
+async function start(solo, testLv = null) {
   await modelsReady;
   $('title').classList.add('hidden');
   hud.show();
-  game = new Game({ renderer, hud, net, solo, myName: myName() });
+  game = new Game({ renderer, hud, net, solo, myName: myName(), testMode: testLv !== null });
+  if (testLv !== null) { $('testbar').classList.remove('hidden'); game.hostLoad(testLv); }
   window.__game = game;
   lock();
 }
@@ -68,7 +75,7 @@ async function start(solo) {
 // --- Commandes ---
 const keys = new Set();
 const input = { yaw: 0, pitch: 0, mx: 0, mz: 0, sprint: false, brake: false, horn: false };
-let jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
+let nextFlag = false, prevFlag = false, jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
 const sens = 0.0023;
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
@@ -81,6 +88,8 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyC') chaseFlag = true;
     if (e.code === 'KeyR') flipFlag = true;
     if (e.code === 'KeyH') hornFlag = true;
+    if (e.code === 'KeyN') nextFlag = true;
+    if (e.code === 'KeyP') prevFlag = true;
   }
   keys.add(e.code);
   if (e.code === 'Space') e.preventDefault();
@@ -123,6 +132,8 @@ function readInput() {
   input.hornPressed = hornFlag; hornFlag = false;
   input.lampPressed = lampFlag; lampFlag = false;
   input.xPressed = xFlag; xFlag = false;
+  input.nextPressed = nextFlag; nextFlag = false;
+  input.prevPressed = prevFlag; prevFlag = false;
 }
 
 // --- Boucle ---

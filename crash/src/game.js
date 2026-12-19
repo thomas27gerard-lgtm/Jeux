@@ -18,8 +18,9 @@ const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)
 const ENGIN_NAME = { chariot: 'chariot élévateur', grue: 'mini-grue', remorque: 'remorque' };
 
 export class Game {
-  constructor({ renderer, hud, net, solo, myName }) {
+  constructor({ renderer, hud, net, solo, myName, testMode = false }) {
     this.renderer = renderer; this.hud = hud; this.net = net; this.solo = solo; this.myName = myName;
+    this.testMode = solo && testMode; // mode test : choix de l'essai, pas de chrono
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -177,7 +178,7 @@ export class Game {
       if (!(this.cool.zone > 0)) { this.cool.zone = 20; this.sayAll('zone'); }
     }
     if (st.s === 'play') {
-      st.tl -= dt;
+      if (!this.testMode) st.tl -= dt;
       P.cars.forEach((c, i) => {
         const p = c.body.position;
         if (!st.ih[i] && scores(c.spec) && inHole(p.x, p.y, p.z)) {
@@ -418,6 +419,10 @@ export class Game {
         const f = new THREE.Vector3(-Math.sin(me.yaw), 0, -Math.cos(me.yaw)).multiplyScalar(0.7).add(me.pos);
         this.net.act('lamp', { i: mine, x: f.x, y: me.pos.y, z: f.z });
       } else { const i = this.nearestLamp(); if (i >= 0) this.net.act('lamp', { i }); }
+    }
+    if (this.testMode && this.hs && (input.nextPressed || input.prevPressed)) {
+      const n = LEVELS.length, lv = (this.hs.lv + (input.nextPressed ? 1 : n - 1)) % n;
+      this.hostLoad(lv);
     }
     if (input.startPressed && this.isHost && (st.s === 'attente' || st.s === 'fin')) this.net.act('start');
     if (input.chasePressed) this.chase = !this.chase;

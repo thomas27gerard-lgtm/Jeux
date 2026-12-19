@@ -19,10 +19,16 @@
       <label class="name">Ton nom <input id="pname" maxlength="16" placeholder="Mannequin"></label>
       <div class="btns">
         <button id="solo">Jouer seul</button>
+        <button id="testmode">Mode test</button>
         <button id="create">Créer une partie</button>
       </div>
       <div class="join"><input id="jcode" maxlength="4" placeholder="CODE"> <button id="join">Rejoindre</button></div>
       <p id="lobby-err" class="err"></p>
+    </div>
+    <div id="lobby-test" class="hidden">
+      <p>Mode test (solo) : choisis un essai. Pas de chrono, et en jeu <b>N</b> / <b>P</b> passent à l'essai suivant / précédent.</p>
+      <div id="levels"></div>
+      <button id="test-back">Retour</button>
     </div>
     <div id="lobby-room" class="hidden">
       <p>Code de la partie : <b id="room-code" class="code"></b></p>
@@ -40,6 +46,7 @@
 
   <!-- HUD -->
   <div id="hud" class="hidden">
+    <div id="testbar" class="hidden">MODE TEST · <b>N</b> essai suivant · <b>P</b> essai précédent · pas de chrono</div>
     <div id="blind" class="hidden"><div>CABINE OCCULTÉE</div><small>Tu ne vois rien : écoute tes collègues, ils te guident.</small><div id="blind-info"></div></div>
     <div id="top">
       <div id="lvl"></div>
