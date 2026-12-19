@@ -156,7 +156,11 @@ export class Game {
         break;
       case 'hook': if (car?.kind === 'grue' && car.seats[0] === from && car.mode) P.toggleHook(car); break;
       case 'mode':
-        if (car?.kind === 'grue' && car.seats[0] === from && (car.mode || Math.abs(P.forwardSpeed(car)) < 2.5)) car.mode = car.mode ? 0 : 1;
+        if (car?.kind === 'grue' && car.seats[0] === from) {
+          // les pieds se posent même si la grue roule encore : elle s'arrête net
+          if (!car.mode) { car.body.velocity.x *= 0.1; car.body.velocity.z *= 0.1; car.body.angularVelocity.set(0, 0, 0); }
+          car.mode = car.mode ? 0 : 1;
+        }
         break;
       case 'enter': {
         if (!car || P.cars.some((c) => c.seats.includes(from))) break;
