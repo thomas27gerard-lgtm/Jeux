@@ -70,3 +70,8 @@ Le compteur de vitesse est en bas à gauche ; les tremplins ont un panneau « MI
 `scripts/copier-assets.mjs` reprend le chariot élévateur et la mini-grue **déjà copiés pour Crash-Trou**
 (`crash/public/assets`, ou `C:\JEUX\Jeux-crash\crash\public\assets`). Rien n'est envoyé sur GitHub.
 Sans eux, le jeu dessine des engins simples à la place.
+
+## Mettre en ligne
+
+Double-clic sur `Mettre-en-ligne-cascade.bat` : le jeu remplace Crash-Trou sur https://chantier-foret.fly.dev.
+Sur le site, « Créer une partie » donne un code de 4 lettres ; les amis tapent ce code puis « Rejoindre ».
