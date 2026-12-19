@@ -5,6 +5,7 @@
 //    entre les manches, chaque équipe pose un accessoire sur la piste.
 import * as CANNON from 'cannon-es';
 import { RING, ARENA, barrier } from './levels.js';
+import { CAR_TYPES, TYPE_KEYS, typeOrder } from './cartypes.js';
 
 export const GM_NAMES = { cascade: 'Cascades', trou: 'Course au trou', chars: 'Course de chars' };
 export const TEAMS = [
@@ -28,12 +29,18 @@ export function trouLevel(st) {
   for (let i = teams.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [teams[i], teams[j]] = [teams[j], teams[i]]; }
   const total = STATES.reduce((a, s) => a + s[1], 0);
   const pick = () => { let x = r() * total; for (const s of STATES) { x -= s[1]; if (x <= 0) return s; } return STATES[0]; };
+  // types de voitures : les 8 types extrêmes + la voiture normale, bien mélangés
+  const kinds = Array.from({ length: TROU_N }, (_, i) => [...TYPE_KEYS, ''][i % (TYPE_KEYS.length + 1)]);
+  for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
   const cars = [], trailers = [];
   const cols = [54, 45, 36, 27, 18];
   for (let k = 0; k < TROU_N; k++) {
     const x = cols[k % 5], z = -27 + Math.floor(k / 5) * 6;
-    const team = teams[k], [state, , label] = pick();
-    const spec = { x, z, yaw: -Math.PI / 2, hex: TEAMS[team].hex, team, tag: label || TEAMS[team].name };
+    const team = teams[k], type = kinds[k];
+    let [state, , label] = pick();
+    if (state === 'remorque' && type === 'limousine') [state, , label] = STATES[0]; // une limousine + remorque ne tient pas dans la rangée
+    const tname = type ? CAR_TYPES[type].name : '';
+    const spec = { x, z, yaw: -Math.PI / 2, hex: TEAMS[team].hex, team, type: type || undefined, tag: [tname, label].filter(Boolean).join(' · ') || TEAMS[team].name };
     if (state === 'pneu') { spec.pannes = ['pneu']; spec.flat = 1 + Math.floor(r() * 4); }
     if (state === 'moteur') spec.pannes = ['moteur'];
     if (state === 'inverse') spec.pannes = ['inverse'];
@@ -57,10 +64,9 @@ export function ringBoxes() {
   return o;
 }
 export function charsLevel(st) {
-  const cars = [
-    { x: -12, z: -22, yaw: Math.PI / 2, hex: TEAMS[0].hex, team: 0, tag: TEAMS[0].name, char: true },
-    { x: -12, z: -34, yaw: Math.PI / 2, hex: TEAMS[1].hex, team: 1, tag: TEAMS[1].name, char: true },
-  ];
+  // à chaque manche, un nouveau type de voiture (le même pour les deux équipes)
+  const type = charsType(st);
+  const cars = [0, 1].map((t) => ({ x: -12, z: t ? -34 : -22, yaw: Math.PI / 2, hex: TEAMS[t].hex, team: t, type, tag: `${TEAMS[t].name} · ${CAR_TYPES[type].name}`, char: true }));
   const engins = [];
   RING.depots.forEach((d, t) => {
     const s = t ? -1 : 1;
@@ -104,16 +110,24 @@ export function charsAI(car, dt = 1 / 60) {
   const T = PATH[(bi + 4 + Math.round(Math.max(0, sp) * 0.35)) % PATH.length];
   const want = Math.atan2(T[0] - p.x, T[1] - p.z);
   let e = want - Math.atan2(f.x, f.z); e = Math.atan2(Math.sin(e), Math.cos(e));
+  // sur le toit ou sur le flanc : on la remet sur ses roues (comme la touche R)
+  const up = car.body.quaternion.vmult(new CANNON.Vec3(0, 1, 0)).y;
+  car.aiFlip = up < 0.4 ? (car.aiFlip || 0) + dt : 0;
+  if (car.aiFlip > 2) { car.aiFlip = 0; car.wantFlip = true; }
   // coincé contre un mur ou un accessoire : marche arrière un moment
   if (car.aiBack > 0) { car.aiBack -= dt; return { th: -0.8, st: -(Math.sign(e) || 1) }; }
   if (Math.abs(sp) < 1.2) car.aiStuck = (car.aiStuck || 0) + dt; else car.aiStuck = 0;
-  if (car.aiStuck > 2) { car.aiStuck = 0; car.aiBack = 1.6; }
+  if (car.aiStuck > 2) { car.aiStuck = 0; car.aiBack = 1.6 * Math.max(1, 1.2 / (car.V.grip ?? 1.2)); }
   // on ralentit avant les virages (direction du point loin devant)
-  const F = PATH[(bi + 14) % PATH.length], G = PATH[(bi + 2) % PATH.length], H = PATH[(bi + 6) % PATH.length];
+  const V = car.V, k = Math.min(1, Math.sqrt((V.grip ?? 1.2) / 1.2)) * (V.brakeTorque < 1500 ? 0.75 : 1) * (V.comHeight > 0.9 ? 0.8 : 1);
+  const F = PATH[(bi + Math.round(14 / (k * k))) % PATH.length], G = PATH[(bi + 2) % PATH.length], H = PATH[(bi + 6) % PATH.length];
   let turn = Math.atan2(F[0] - H[0], F[1] - H[1]) - Math.atan2(H[0] - G[0], H[1] - G[1]); turn = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
-  const vmax = Math.abs(e) > 0.6 ? 8 : turn > 0.5 ? 13 : 23;
-  return { th: sp > vmax + 3 ? -0.6 : sp > vmax ? 0 : Math.abs(e) > 0.9 ? 0.5 : 0.9, st: Math.max(-1, Math.min(1, e * 2.2)) };
+  // chaque type de voiture : on ralentit plus si elle accroche peu, freine mal ou se couche
+  const vmax = (Math.abs(e) > 0.6 ? 8 * k : turn > 0.5 ? 13 * k * k : 23 * k);
+  return { th: sp > vmax + 3 ? -0.6 : sp > vmax ? 0 : Math.abs(e) > 0.9 ? 0.5 : 0.9, st: Math.max(-1, Math.min(1, e * 2.2 * Math.max(0.6, k))) };
 }
+
+export const charsType = (st) => typeOrder(st.seed || 7)[((st.manche || 1) - 1) % TYPE_KEYS.length];
 
 // accessoire(s) pour une équipe, posé(s) à son dépôt
 export function charsGift(type, team) {

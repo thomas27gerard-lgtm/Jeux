@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CAR, VEH } from './physics.js';
+import { typedV, CAR_TYPES } from './cartypes.js';
 import { CAR_COLORS, PANNES } from './levels.js';
 import * as T from './textures.js';
 
@@ -105,7 +106,7 @@ export class CarMesh {
   constructor(scene, spec, id) {
     const S = sharedMats();
     this.id = id; this.spec = spec;
-    this.kind = 'car'; this.V = VEH.car;
+    this.kind = 'car'; this.V = typedV(spec.type); this.T = CAR_TYPES[spec.type] || null;
     this.pannes = spec.pannes || [];
     const g = (this.group = new THREE.Group());
     const color = spec.hex ?? CAR_COLORS[spec.color % CAR_COLORS.length];
@@ -239,9 +240,18 @@ export class CarMesh {
     // bande jaune et noire de crash test sur le toit
     const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), S.target); stripe.rotation.x = -Math.PI / 2; stripe.position.set(0, yr + 0.04, (zR + zRb) / 2); gh.add(stripe);
 
+    // type de voiture : la caisse est mise à l'échelle, puis on ajoute ses accessoires
+    if (this.T) {
+      const bodyG = new THREE.Group();
+      for (const o of [...g.children]) bodyG.add(o);
+      bodyG.scale.set(this.T.sx, this.T.sy, this.T.sz);
+      g.add(bodyG); this.bodyG = bodyG;
+      this.addTypeParts(g, paint, S);
+    }
     // --- roues : pivot de braquage + roue qui tourne (jante à 5 bâtons, cible sur le moyeu) ---
-    this.wheels = CAR.wheels.map(([x, y, z], i) => {
-      const pivot = new THREE.Group(); pivot.position.set(x, y - CAR.rest * 0.75, z);
+    const ws = this.T ? this.T.ws : 1;
+    this.wheels = this.V.wheels.map(([x, y, z], i) => {
+      const pivot = new THREE.Group(); pivot.position.set(x, y - this.V.rest * 0.75, z); pivot.scale.setScalar(ws);
       const spin = new THREE.Group(); pivot.add(spin);
       spin.add(new THREE.Mesh(S.tireGeo, S.tire));
       spin.add(new THREE.Mesh(S.rimGeo, S.rimDark));
@@ -258,18 +268,84 @@ export class CarMesh {
       const txt = this.pannes.map((p) => PANNES[p]);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.textTex(['⚠ PANNE ⚠', ...txt], { w: 512, h: 128 + 64 * txt.length, bg: '#d11', fg: '#fff', border: '#ffd21a' }), depthTest: true }));
       sp.scale.set(2.6, (2.6 * (128 + 64 * txt.length)) / 512, 1);
-      sp.position.set(0, 2.0, 0); g.add(sp); this.sign = sp;
+      sp.position.set(0, this.V.top + 0.95, 0); g.add(sp); this.sign = sp;
     }
     g.traverse((o) => { if (o.isMesh && o.material !== S.glass && o.material !== S.target && o.material.map == null) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(g);
     this.scene = scene;
     this.pos = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.vel = new THREE.Vector3();
-    this.susp = [CAR.rest, CAR.rest, CAR.rest, CAR.rest]; this.steer = 0; this.speed = 0; this.flags = 0; this.th = 0;
+    this.susp = [this.V.rest, this.V.rest, this.V.rest, this.V.rest]; this.steer = 0; this.speed = 0; this.flags = 0; this.th = 0;
     this.rpm = 900; this.gear = 1; this.skid = 0; this.thr = 0;
     this.seats = [0, 0, 0, 0];
     this.dmg = [0, 0, 0, 0, 0]; this.dmgKey = '';
     this.smokeT = 0; this.shownSteer = 0; this.stage = 0;
     if (spec.manche != null || spec.tag) this.makeLabel(spec.tag || `Manche ${spec.manche + 1}`, spec.hex ?? 0xffffff);
+  }
+
+  // accessoires qui font reconnaître chaque type de voiture
+  addTypeParts(g, paint, S) {
+    const T = this.T, V = this.V, key = this.spec.type;
+    const M = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+    const roofY = ROOF * T.sy, hz = 2.1 * T.sz, hw = (W / 2) * T.sx;
+    if (key === 'guimauve') {
+      // guimauves sur le toit et pare-chocs en mousse
+      const white = mat({ color: 0xfff4f8, roughness: 0.95 }), pink = mat({ color: 0xffb3d1, roughness: 0.95 });
+      [[-0.45, 0.2, white], [0, -0.35, pink], [0.45, 0.25, white], [0, 0.55, pink]].forEach(([x, z, m]) => M(new THREE.CylinderGeometry(0.26, 0.26, 0.36, 16), m, x, roofY + 0.2, z - 0.2));
+      for (const sz of [-1, 1]) { const b = M(new THREE.CapsuleGeometry(0.22, 1.3, 6, 12), pink, 0, 0.05, sz * (hz + 0.12)); b.rotation.z = Math.PI / 2; }
+    } else if (key === 'brique') {
+      // blindage gris, pare-buffle, grilles sur les vitres
+      const steel = mat({ color: 0x6b6f75, roughness: 0.55, metalness: 0.7 }), dark = mat({ color: 0x2a2c30, roughness: 0.7, metalness: 0.5 });
+      for (const sx of [-1, 1]) M(new THREE.BoxGeometry(0.08, 0.55, hz * 1.6), steel, sx * (hw + 0.16), 0.15, -0.1);
+      M(new THREE.BoxGeometry(hw * 2 + 0.2, 0.5, 0.22), dark, 0, 0.05, hz + 0.2);
+      for (let i = -2; i <= 2; i++) M(new THREE.BoxGeometry(0.08, 0.6, 0.12), steel, i * 0.38, 0.1, hz + 0.34);
+      M(new THREE.BoxGeometry(hw * 1.7, 0.12, 1.6), steel, 0, roofY + 0.12, -0.3);
+    } else if (key === 'toupie') {
+      // grosse toupie qui tourne sur le toit
+      const top = new THREE.Group(); top.position.set(0, roofY + 0.05, -0.2 * T.sz); g.add(top); this.spinTop = top;
+      const cols = [0xff3b3b, 0xffd21a, 0x2d7cff, 0x2ecc71];
+      cols.forEach((c, i) => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.5, 16, 1, true, (i / 4) * Math.PI * 2, Math.PI / 2), mat({ color: c, side: THREE.DoubleSide, roughness: 0.4 })); m.position.y = 0.55; m.rotation.x = Math.PI; top.add(m); });
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 24), mat({ color: 0xffffff, roughness: 0.4 })); cap.position.y = 0.82; top.add(cap);
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8), mat({ color: 0x8a5a2b })); stick.position.y = 1.1; top.add(stick);
+    } else if (key === 'fusee') {
+      // réacteur à l'arrière, ailerons, nez pointu
+      const steel = mat({ color: 0xd7dde4, roughness: 0.3, metalness: 0.9 }), red = mat({ color: 0xe02020, roughness: 0.4 });
+      const noz = M(new THREE.CylinderGeometry(0.32, 0.42, 0.9, 20), steel, 0, 0.55, -hz - 0.25); noz.rotation.x = Math.PI / 2;
+      const ring = M(new THREE.TorusGeometry(0.42, 0.06, 8, 20), red, 0, 0.55, -hz - 0.7);
+      ring.rotation.x = 0;
+      for (const sx of [-1, 1]) { const f = M(new THREE.BoxGeometry(0.06, 0.6, 0.8), red, sx * (hw + 0.05), 0.75, -hz + 0.4); f.rotation.z = sx * 0.35; }
+      M(new THREE.BoxGeometry(0.06, 0.7, 0.7), red, 0, roofY + 0.3, -hz + 0.5);
+      const nose = M(new THREE.ConeGeometry(0.28, 0.7, 16), red, 0, 0.15, hz + 0.3); nose.rotation.x = Math.PI / 2;
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.6, 16), new THREE.MeshBasicMaterial({ color: 0xffa020, transparent: true, opacity: 0.85 }));
+      fl.rotation.x = -Math.PI / 2; fl.position.set(0, 0.55, -hz - 1.5); fl.visible = false; g.add(fl); this.flame = fl;
+    } else if (key === 'savonnette') {
+      // bulles de savon autour du toit
+      const bub = new THREE.MeshPhysicalMaterial({ color: 0xbfe8ff, roughness: 0.05, transmission: 0.6, transparent: true, opacity: 0.45, iridescence: 1 });
+      [[-0.6, 0.3, 0.3, 0.32], [0.5, 0.5, -0.4, 0.42], [0.1, 0.8, 0.6, 0.24], [-0.3, 0.6, -0.9, 0.3], [0.7, 0.2, 1.0, 0.2]].forEach(([x, y, z, r]) => M(new THREE.SphereGeometry(r, 18, 12), bub, x, roofY + y, z));
+      const soap = mat({ color: 0x7fd8ff, roughness: 0.2 });
+      M(new THREE.BoxGeometry(0.9, 0.3, 0.6), soap, 0, roofY + 0.18, -0.3);
+    } else if (key === 'monster') {
+      // arceau, phares sur le toit, amortisseurs apparents
+      const black = mat({ color: 0x1a1a1a, roughness: 0.5, metalness: 0.6 }), chrome = mat({ color: 0xeeeeee, roughness: 0.2, metalness: 1 });
+      for (const sx of [-1, 1]) { const p = M(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 8), black, sx * hw * 0.85, roofY + 0.3, -0.4); p.rotation.x = 0.2; }
+      const bar = M(new THREE.CylinderGeometry(0.05, 0.05, hw * 1.7, 8), black, 0, roofY + 0.72, -0.3); bar.rotation.z = Math.PI / 2;
+      for (let i = -1.5; i <= 1.5; i++) M(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 12), chrome, i * 0.3, roofY + 0.82, -0.3).rotation.x = Math.PI / 2;
+    } else if (key === 'limousine') {
+      // fanions et antenne
+      const chrome = mat({ color: 0xeeeeee, roughness: 0.2, metalness: 1 });
+      M(new THREE.BoxGeometry(hw * 2 + 0.12, 0.05, 0.05), chrome, 0, 0.42, 0);
+      for (const sx of [-1, 1]) { M(new THREE.CylinderGeometry(0.015, 0.015, 0.5, 6), chrome, sx * 0.7, 0.85, hz - 0.3); M(new THREE.BoxGeometry(0.02, 0.14, 0.22), mat({ color: sx > 0 ? 0xffd21a : 0xe02020 }), sx * 0.7, 1.03, hz - 0.4); }
+    } else if (key === 'kangourou') {
+      // ressorts visibles au-dessus des roues, oreilles et queue
+      const coilM = mat({ color: 0xc8c8c8, roughness: 0.3, metalness: 0.9 });
+      this.coils = V.wheels.map(([x, y, z]) => {
+        const c = new THREE.Group(); c.position.set(x * 0.92, y, z); g.add(c);
+        for (let k = 0; k < 5; k++) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.03, 6, 14), coilM); r.rotation.x = Math.PI / 2; r.position.y = -0.2 + k * 0.1; c.add(r); }
+        return c;
+      });
+      const fur = mat({ color: 0xc98a4b, roughness: 0.9 });
+      for (const sx of [-1, 1]) { const e = M(new THREE.ConeGeometry(0.14, 0.55, 10), fur, sx * 0.35, roofY + 0.3, -0.1); e.rotation.z = -sx * 0.25; }
+      const tail = M(new THREE.ConeGeometry(0.16, 1.3, 10), fur, 0, 0.5, -hz - 0.5); tail.rotation.x = -Math.PI / 2 - 0.5;
+    }
   }
 
   // s : tableau de l'instantané (voir Physics.snapshot)
@@ -279,6 +355,7 @@ export class CarMesh {
     this.pushers = s[18] || 0;
     this.rpm = s[25] || 900; this.gear = s[26] || 1; this.skid = s[27] || 0; this.thr = s[28] || 0;
     if (Array.isArray(s[29])) this.dmg = s[29];
+    this.rocketOn = s[33] || 0;
     // mode Boucle : usure (1 = moteur HS, 2 = roue arrachée) et mannequins fantômes assis
     const stage = s[30] || 0;
     if (stage !== this.stage) {
@@ -292,7 +369,8 @@ export class CarMesh {
     if (flat !== (this.flat || 0)) {
       this.flat = flat;
       // pneu crevé : la roue est écrasée et on l'affiche dans les pannes
-      this.wheels.forEach((w, i) => { w.pivot.scale.set(1, i === flat - 1 ? 0.62 : 1, i === flat - 1 ? 1.12 : 1); });
+      const ws = this.T ? this.T.ws : 1;
+      this.wheels.forEach((w, i) => { w.pivot.scale.set(ws, ws * (i === flat - 1 ? 0.62 : 1), ws * (i === flat - 1 ? 1.12 : 1)); });
       if (flat && !this.pannes.includes('pneu')) this.pannes = [...this.pannes, 'pneu'];
     }
   }
@@ -309,6 +387,7 @@ export class CarMesh {
       const side = (d, sgn) => { if (d <= 0 || x * sgn < 0.3) return; const k = smooth(0.3, W / 2 + 0.1, x * sgn) * Math.exp(-((z + 0.2) ** 2) / 1.6) * d; x -= sgn * k * (0.3 + 0.15 * n); };
       side(left, 1); side(right, -1);
       if (top > 0 && y > 0.3) y -= (y - 0.3) * top * 0.4 * (0.7 + 0.6 * n);
+      if (this.spec.type === 'limousine') { const fold = Math.min(1, Math.max(0, front + back + left + right - 0.6)); y -= fold * 0.55 * (1 - Math.min(1, Math.abs(z) / 1.4)) - fold * 0.25; }
       a[i] = x; a[i + 1] = y; a[i + 2] = z;
     }
     pos.needsUpdate = true; this.bodyGeo.computeVertexNormals();
@@ -373,10 +452,10 @@ export class CarMesh {
     this.shownSteer += Math.sign(this.steer - this.shownSteer) * Math.min(Math.abs(this.steer - this.shownSteer), dt * 3.5);
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
-      const target = CAR.wheels[i][1] - this.susp[i];
+      const target = this.V.wheels[i][1] - this.susp[i];
       w.pivot.position.y += (target - w.pivot.position.y) * Math.min(1, dt * 30);
       if (w.front) w.pivot.rotation.y = this.shownSteer;
-      w.rot += (this.speed / CAR.wheelR) * dt;
+      w.rot += (this.speed / this.V.wheelR) * dt;
       w.spin.rotation.x = w.rot;
     }
     this.steeringWheel.rotation.z = -this.shownSteer * 5;
@@ -388,7 +467,10 @@ export class CarMesh {
     this.headMat.emissiveIntensity = horn ? 4 + Math.sin(t * 40) * 2 : 1.2;
     const blink = this.pannes.length && Math.sin(t * 6) > 0;
     this.blinkMat.emissiveIntensity = blink ? 3 : 0;
-    if (this.sign) this.sign.position.y = 2.05 + Math.sin(t * 2.5) * 0.08;
+    if (this.sign) this.sign.position.y = this.V.top + 1 + Math.sin(t * 2.5) * 0.08;
+    if (this.spinTop) this.spinTop.rotation.y += dt * (4 + Math.abs(this.speed) * 0.8);
+    if (this.flame) { const on = this.rocketOn; this.flame.visible = !!on; if (on) this.flame.scale.set(1, 1, 0.8 + Math.random() * 0.6); }
+    if (this.coils) for (let i = 0; i < 4; i++) { const c = this.coils[i], w = this.wheels[i]; const top = this.V.wheels[i][1] + 0.1; const h = Math.max(0.1, top - w.pivot.position.y); c.position.y = w.pivot.position.y + h / 2; c.scale.y = h / 0.5; }
     // le pare-chocs arraché se balance
     if (this.dmg[0] > 0.6) this.bumpers[0].rotation.x = Math.sin(t * 7 + this.speed) * 0.05 * this.dmg[0];
     // fumée : moteur HS, moteur cabossé, pneus qui crissent
@@ -400,9 +482,9 @@ export class CarMesh {
         this.smokeT = front > 0.85 ? 0.07 : 0.12;
         if (front > 0.85 && Math.random() < 0.2) fx.sparks(new THREE.Vector3(0, 0.5, 1.6).applyQuaternion(this.quat).add(this.pos), 3);
       }
-      if (this.skid > 2.5 && this.susp.some((s) => s < CAR.rest - 0.005)) {
+      if (this.skid > 2.5 && this.susp.some((s) => s < this.V.rest - 0.005)) {
         for (const wi of [2, 3]) {
-          const [x, , z] = CAR.wheels[wi];
+          const [x, , z] = this.V.wheels[wi];
           fx.smoke(new THREE.Vector3(x, -0.6, z).applyQuaternion(this.quat).add(this.pos), 0xdddddd);
         }
         this.smokeT = Math.min(this.smokeT > 0 ? this.smokeT : 1, 0.06);

@@ -6,6 +6,7 @@ import * as CANNON from 'cannon-es';
 import { baseBoxes, PANNES, ARENA, setArenaMode, HOLE, inHole } from './levels.js';
 import { PROPS, hullData } from './props.js';
 import { Vehicle } from './vehicle.js';
+import { typedV, CAR_TYPES } from './cartypes.js';
 
 // Géométrie de chaque type de véhicule (repère local : x à gauche, y en haut, z vers l'avant)
 export const VEH = {
@@ -141,16 +142,17 @@ export class Physics {
 
   addCar(id, spec) {
     const kind = spec.kind || 'car';
-    const V = VEH[kind];
+    const V = kind === 'car' ? typedV(spec.type) : VEH[kind];
     const isCar = kind === 'car';
+    const SH = V.shape || { sx: 1, sy: 1, sz: 1 };
     const body = new CANNON.Body({
       mass: V.mass, angularDamping: 0.08, linearDamping: 0.005, material: isCar ? this.matCar : undefined,
       collisionFilterGroup: isCar ? G_CAR : G_ENGIN, collisionFilterMask: isCar ? -1 : (G_CAR | G_ENGIN | G_STATIC | G_CONE | G_PROP),
     });
     if (isCar) {
       // caisse (bas un peu remonté : le nez ne se plante pas dans un tremplin) + habitacle
-      body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, 0.28, V.hz)), new CANNON.Vec3(0, 0.13, 0));
-      body.addShape(new CANNON.Box(new CANNON.Vec3(0.78, 0.25, 1.0)), new CANNON.Vec3(0, 0.66, -0.2));
+      body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, 0.28 * SH.sy, V.hz)), new CANNON.Vec3(0, 0.13 * SH.sy, 0));
+      body.addShape(new CANNON.Box(new CANNON.Vec3(0.78 * SH.sx, 0.25 * SH.sy, 1.0 * SH.sz)), new CANNON.Vec3(0, 0.66 * SH.sy, -0.2 * SH.sz));
     } else if (kind === 'chariot') {
       body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.12, 0));
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.8, 0.06, 0.8)), new CANNON.Vec3(0, 2.55, -0.3)); // toit de protection
@@ -172,7 +174,7 @@ export class Physics {
       seats: V.seats.map(() => 0), pushers: 0,
       lift: 0, tilt: 0, // chariot
       yawT: 0, boomA: 0.35, cable: 3, mode: 0, // grue
-      tr: { air: 0, roll: 0, pitch: 0, spin: 0, spinT: 0, takeoff: null, crashT: 0, hit: new Set(), inHole: false, fuel: spec.rocket ? 3 : 0, boostT: 0, rocketOn: 0 },
+      tr: { air: 0, roll: 0, pitch: 0, spin: 0, spinT: 0, takeoff: null, crashT: 0, hit: new Set(), inHole: false, fuel: spec.rocket || CAR_TYPES[spec.type]?.rocket ? 3 : 0, boostT: 0, rocketOn: 0, jumpT: 0 },
     };
     // dégâts par zone : avant, arrière, gauche, droite, toit (0 = neuve, 1 = épave)
     if (isCar) {
@@ -374,7 +376,7 @@ export class Physics {
     // préparation : les voitures de cascade attendent le « Action ! » (frein serré)
     if (this.lockStunt && (car.spec.stunt || car.spec.team != null)) { th = 0; br = 1; }
     // pilote automatique (course de chars en solo)
-    else if (car.ai && !car.seats[0]) { const o = car.ai(car); th = o.th; st = o.st; br = 0; }
+    else if (car.ai && !car.seats[0]) { const o = car.ai(car, dt); th = o.th; st = o.st; br = 0; if (car.wantFlip) { car.wantFlip = false; this.flip(car); } }
     // prise sans conducteur : le robot cascadeur fonce tout droit
     if (this.take && car.spec.stunt && !car.seats[0] && car.robot) {
       th = 1; br = 0;
@@ -385,7 +387,18 @@ export class Physics {
     // fusée sur le toit (Maj) : grosse poussée tant qu'il reste du carburant
     const T = car.tr;
     T.rocketOn = 0;
-    if (car.spec.rocket && this.take && car.input.boost && T.fuel > 0) {
+    const CT = CAR_TYPES[car.spec.type];
+    const live = this.take || (car.spec.team != null && !this.lockStunt);
+    // Fusée (type) : le réservoir se remplit doucement en dehors des prises
+    if (CT?.rocket && !car.input.boost) T.fuel = Math.min(3, T.fuel + dt * 0.3);
+    // Kangourou : Maj = saut (les ressorts se détendent), quand les roues touchent le sol
+    T.jumpT = Math.max(0, (T.jumpT || 0) - dt);
+    if (CT?.jump && live && car.input.boost && T.jumpT <= 0 && car.veh.wheels.some((w) => w.isGrounded) && !car.done) {
+      T.jumpT = 1.1;
+      const up = car.body.quaternion.vmult(new CANNON.Vec3(0, 1, 0));
+      car.body.velocity.vadd(up.scale(7.5), car.body.velocity);
+    }
+    if ((car.spec.rocket || CT?.rocket) && live && car.input.boost && T.fuel > 0) {
       T.fuel -= dt; T.rocketOn = 1;
       // poussée horizontale dans l'axe de la voiture (sans la faire piquer du nez)
       const f = car.body.quaternion.vmult(new CANNON.Vec3(0, 0, 1)); f.y = Math.max(0, f.y);

@@ -4,11 +4,12 @@
 // -> 'result' (la photo et les points) -> niveau suivant (réussi) ou on recommence (raté).
 import * as THREE from 'three';
 import { IS_MOBILE } from './touch.js';
-import { GM_NAMES, TEAMS, CHARS_LAPS, CHARS_WIN, CHAR_PROPS, trouLevel, charsLevel, charsAI, charsGift, ringAngle, lapsOf } from './modes.js';
+import { GM_NAMES, TEAMS, CHARS_LAPS, CHARS_WIN, CHAR_PROPS, trouLevel, charsLevel, charsAI, charsGift, ringAngle, lapsOf, charsType } from './modes.js';
 import { Arena } from './arena.js';
 import { CarMesh } from './carmesh.js';
 import { EnginMesh } from './enginmesh.js';
 import { Dummy, makeHandCam } from './dummy.js';
+import { CAR_TYPES, typeOrder } from './cartypes.js';
 import { Fx } from './fx.js';
 import { Physics, VEH } from './physics.js';
 import { Player } from './player.js';
@@ -591,7 +592,9 @@ export class Game {
       const p = st.pts || [0, 0], l = st.laps || [0, 0];
       phase = { attente: 'En attente', count: 'PRÊTS…', course: '● COURSE', manche: 'ARRIVÉE !', pose: 'POSE TON ACCESSOIRE', fin: 'TERMINÉ' }[st.s] || '';
       line = `${team(0, `${p[0]} pt${p[0] > 1 ? 's' : ''}`)} (tour ${Math.min(CHARS_LAPS, l[0] + 1)}/${CHARS_LAPS}) &nbsp;·&nbsp; ${team(1, `${p[1]} pt${p[1] > 1 ? 's' : ''}`)} (tour ${Math.min(CHARS_LAPS, l[1] + 1)}/${CHARS_LAPS}) · premier à ${CHARS_WIN} · ${solo ? 'tu es ' : 'Ton équipe : '}${team(myT, '')}`;
-      scr = { title: `COURSE DE CHARS · MANCHE ${st.manche || 1}`, timer: `${p[0]} - ${p[1]}`, cars: phase, note: `${CHARS_LAPS} tours · voiture cassée ? grue, chariot ou poussez à deux` };
+      const ctn = CAR_TYPES[charsType(st)].name;
+      line += ` · voiture : <b>${ctn}</b>`;
+      scr = { title: `MANCHE ${st.manche || 1} · ${ctn}`, timer: `${p[0]} - ${p[1]}`, cars: phase, note: `${CHARS_LAPS} tours · voiture cassée ? grue, chariot ou poussez à deux` };
     }
     hud.top(`${GM_NAMES[gm]} <span class="phase ${st.s === 'jeu' || st.s === 'course' ? 'take' : st.s}">${phase}</span>`, st.s === 'jeu' || st.s === 'course' ? mmss(st.tl) : st.s === 'count' ? String(Math.max(1, Math.ceil(st.stT))) : '', line, false);
     this.arena.drawScreen({ ...scr, color: st.s === 'jeu' || st.s === 'course' ? '#ff4040' : '#7fd4ff' });
@@ -605,11 +608,13 @@ export class Game {
     hud.result(null); hud.toggle('polaroid', false);
     const team = (t) => `<span style="color:${T[t].css}">${T[t].name}</span>`;
     if (s === 'jeu' || s === 'course') A.alarm();
+    if (s === 'attente' && st.gm === 'chars') { const ct = CAR_TYPES[charsType(st)]; hud.big(`Manche ${st.manche || 1} : ${ct.name}`, '#ffc61a', 6, ct.desc); }
     if (s === 'manche') { hud.big(`${T[st.win].name} GAGNE LA MANCHE !`, T[st.win].css, 4, `Score : ${team(0)} ${st.pts[0]} - ${st.pts[1]} ${team(1)}`); A.success(); }
     if (s === 'pose') {
       const g = st.gifts || [], my = this.teamOf(this.myId());
       const nm = (k) => (PROPS[k]?.name || k).toLowerCase();
-      hud.big(`Manche ${st.manche} : posez vos accessoires`, '#ffc61a', 6, `Ton équipe (${team(my)}) reçoit : <b>${nm(g[my])}</b>, à votre dépôt.<br>Posez-le sur la piste pour gêner l'autre équipe (grue pour les structures), puis l'hôte appuie sur Entrée.`);
+      const ct = CAR_TYPES[charsType(st)];
+      hud.big(`Manche ${st.manche} : posez vos accessoires`, '#ffc61a', 7, `Ton équipe (${team(my)}) reçoit : <b>${nm(g[my])}</b>, à votre dépôt.<br>Posez-le sur la piste pour gêner l'autre équipe (grue pour les structures), puis l'hôte appuie sur Entrée.<br><br>Voiture de la manche : <b>${ct.name}</b> · ${ct.desc}`);
       A.alarm();
     }
     if (s === 'fin') {
@@ -1122,7 +1127,7 @@ export class Game {
       hud.prompt(c.spec?.team != null && drv && (st.s === 'attente' || st.s === 'pose' || st.s === 'count') ? 'Voiture bloquée jusqu\'au départ (l\'hôte appuie sur <b>Entrée</b>)' : st.s === 'prep' && c.spec?.stunt && drv ? 'Voiture bloquée jusqu\'à « Action ! » (l\'hôte appuie sur <b>Entrée</b>)' : '');
       let ctl;
       if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
-      else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket ? [['Maj', 'up', `Fusée (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !st.cam && !st.photo ? [['F', 'camera', 'PHOTO (caméra sur pied)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket || c.spec.type === 'fusee' ? [['Maj', 'up', `Réacteur (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ...(c.spec.type === 'kangourou' ? [['Maj', 'jump', 'SAUT !']] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !st.cam && !st.photo ? [['F', 'camera', 'PHOTO (caméra sur pied)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches (soulève un tremplin)'], ['Clic D', 'down', 'Descendre (le pose)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher (se soude au sol)' : 'Accrocher'], ...(c.attached ? [['R', 'rotate', 'Tourner la charge']] : []), ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
