@@ -332,21 +332,27 @@ export class CarMesh {
     sp.scale.set(2.2, 0.88, 1); sp.renderOrder = 6;
     this.scene.add(sp); this.label = sp; this.labelN = n; this.labelHex = hex; this.labelKey = '';
   }
+  // étiquette au-dessus de la voiture : nom, et état en 4 paliers bien distincts
   drawLabel() {
     const h = Math.max(0, 1 - this.dmg.reduce((a, b) => a + b, 0) / 3), pct = Math.round(h * 100);
-    const key = pct + '|' + this.stage;
+    const lvl = this.stage >= 2 ? 3 : this.stage >= 1 ? 2 : h < 0.8 ? 1 : 0;
+    const key = pct + '|' + lvl;
     if (key === this.labelKey) return;
     this.labelKey = key;
+    const STEPS = [['NEUVE', '#4dff7a'], ['ABÎMÉE', '#ffd21a'], ['MOTEUR HS : POUSSEZ', '#ff8a1a'], ['ÉPAVE : GRUE / CHARIOT', '#ff3030']];
     const x = this.labelCanvas.getContext('2d'), W = 320;
     x.clearRect(0, 0, W, 128);
-    x.fillStyle = 'rgba(0,0,0,.6)'; x.beginPath(); x.roundRect(6, 4, W - 12, 120, 16); x.fill();
-    x.fillStyle = '#' + this.labelHex.toString(16).padStart(6, '0'); x.fillRect(18, 16, 16, 40);
-    x.font = '800 36px Arial'; x.textAlign = 'left'; x.fillStyle = '#fff'; x.fillText(String(this.labelN), 46, 50);
-    const col = this.stage >= 2 ? '#ff4040' : this.stage >= 1 ? '#ff9a3a' : h > 0.6 ? '#4dff7a' : '#ffd21a';
-    x.fillStyle = '#0008'; x.fillRect(18, 66, 200, 16); x.fillStyle = col; x.fillRect(18, 66, 2 * pct, 16);
-    x.font = '800 26px Arial'; x.fillText(`${pct} %`, 230, 84);
-    x.font = '800 22px Arial'; x.fillStyle = col;
-    x.fillText(this.stage >= 2 ? 'ÉPAVE : la grue !' : this.stage >= 1 ? 'MOTEUR HS : poussez' : 'En état de rouler', 18, 112);
+    x.fillStyle = 'rgba(0,0,0,.65)'; x.beginPath(); x.roundRect(6, 4, W - 12, 120, 16); x.fill();
+    x.fillStyle = '#' + this.labelHex.toString(16).padStart(6, '0'); x.fillRect(18, 14, 16, 36);
+    x.font = '800 32px Arial'; x.textAlign = 'left'; x.fillStyle = '#fff'; x.fillText(String(this.labelN), 44, 44);
+    x.font = '800 22px Arial'; x.textAlign = 'right'; x.fillStyle = '#ccc'; x.fillText(`${pct} %`, W - 18, 42);
+    // 4 cases : celles déjà passées sont allumées
+    for (let i = 0; i < 4; i++) {
+      x.fillStyle = i <= lvl ? STEPS[i][1] : '#ffffff22';
+      x.fillRect(18 + i * 72, 58, 64, 18);
+    }
+    x.textAlign = 'left'; x.font = '900 24px Arial'; x.fillStyle = STEPS[lvl][1];
+    x.fillText(STEPS[lvl][0], 18, 108);
     this.labelTex.needsUpdate = true;
   }
 

@@ -85,7 +85,9 @@ Le chariot et la mini-grue viennent des packs achetés (dossier `C:\JEUX\JEUX to
 
 Bouton « Crash-Duel » sur l'écran titre (solo contre un robot) ou F5 → Crash-Duel (en ligne : les joueurs 1 et 3 sont Orange, 2 et 4 sont Bleu).
 
-- Chaque équipe a SA voiture, un seul trou au milieu, 5 manches sur des terrains différents (ligne droite, chicane, glace, nuit, laser, muret, moteur en panne).
-- Premier dans le trou : 3 points (+1 « trou parfait » si personne n'est sorti de la voiture). Deuxième : 1 point.
-- On ne peut pas monter dans la voiture adverse ni la pousser, mais on peut la percuter. Voitures neuves à chaque manche.
-- Caisses « ? » : un objet par joueur, touche **G** pour l'utiliser. Roquette (lance-roquettes, on voit la roquette voler), mine (lancée), rayon de glace, klaxon IEM (moteur coupé 3 s), nitro, laser orbital (un satellite arrive au-dessus de la cible). L'équipe qui a 3 points de retard reçoit de meilleurs objets.
+- Très grand hall, trou au milieu. Tremplin au centre, tunnel dans le noir complet à gauche, zone laser à droite (interdite à pied, les voitures passent).
+- Manche 1 : une voiture par équipe. Dès la manche 2 : deux. Pas de chrono : la première équipe qui a mis toutes ses voitures dans le trou gagne la manche. Premier à 3 manches.
+- On ne peut pas monter dans la voiture adverse ni la pousser, mais on peut la percuter. Voitures neuves à chaque manche. Pas de touche R pour remettre la voiture sur ses roues.
+- Dégâts en 4 paliers au-dessus de chaque voiture : NEUVE, ABÎMÉE, MOTEUR HS (il faut pousser), ÉPAVE (grue ou chariot élévateur, toujours disponibles au milieu ; eux ne se cassent jamais).
+- Caisses « ? » (4, elles reviennent après 25 s) : un objet par joueur, touche **G**. Roquette, mine, rayon de glace, klaxon IEM, nitro, laser orbital. L'équipe qui est menée reçoit de meilleurs objets.
+- Maj : sprinter.

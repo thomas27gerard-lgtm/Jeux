@@ -3,7 +3,7 @@
 // Véhicules : voitures d'essai, chariot élévateur (fourches qui montent), mini-grue (crochet).
 // Les autres joueurs reçoivent juste les positions (voir game.js).
 import * as CANNON from 'cannon-es';
-import { baseBoxes, PANNES } from './levels.js';
+import { baseBoxes, PANNES, ARENA, setArenaMode } from './levels.js';
 import { Vehicle } from './vehicle.js';
 
 // Géométrie de chaque type de véhicule (repère local : x à gauche, y en haut, z vers l'avant)
@@ -76,7 +76,13 @@ export class Physics {
     this.mt = 0; this.recCar = null; this.rec = null;
     this.slotOf = () => 0;
     this.ghostDead = () => false;
-    for (const b of baseBoxes()) this.addStatic(b);
+    this.buildBase();
+  }
+
+  buildBase() {
+    for (const b of this.baseBodies || []) this.world.removeBody(b);
+    this.baseBodies = baseBoxes().map((b) => this.addStatic(b));
+    this.baseMode = ARENA.mode;
   }
 
   addStatic(b) {
@@ -107,6 +113,8 @@ export class Physics {
 
   loadLevel(lvl) {
     this.clearLevel();
+    setArenaMode(lvl.arena || 'lab');
+    if (this.baseMode !== ARENA.mode) this.buildBase();
     for (const b of lvl.boxes) this.levelStatics.push(this.addStatic(b));
     this.ice = !!lvl.ice;
     lvl.cars.forEach((c, i) => this.addCar(i, c));

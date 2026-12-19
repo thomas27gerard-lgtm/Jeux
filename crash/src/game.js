@@ -142,7 +142,7 @@ export class Game {
       case 'push': if (car && hs.s !== 'brief' && this.duelAllow(m, from, car)) P.push({ car: m.car, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz }); break;
       case 'cone': P.push({ cone: m.i, from, px: P.cones[m.i]?.body.position.x || 0, pz: P.cones[m.i]?.body.position.z || 0, dx: m.dx, dz: m.dz }); break;
       case 'flip':
-        if (car && car.seats.includes(from) && hs.s === 'play') { P.flip(car); hs.tl -= 5; this.sayAll('retourne'); }
+        if (car && car.seats.includes(from) && hs.s === 'play' && !hs.duel) { P.flip(car); hs.tl -= 5; this.sayAll('retourne'); }
         break;
       case 'start':
         if (hs.s === 'attente' || hs.s === 'fin') this.hostLoad(0);
@@ -197,7 +197,7 @@ export class Game {
     st.stT -= dt;
     if (st.s === 'brief' && st.stT <= 0) st.s = 'play';
     // zone interdite : les mannequins sont éjectés des véhicules qui y entrent
-    if (L.zone && st.s !== 'attente') for (const c of P.cars) {
+    if (L.zone && !L.zone.foot && st.s !== 'attente') for (const c of P.cars) {
       const p = c.body.position;
       if (!c.seats.some(Boolean) || !inZone(L.zone, p.x, p.z, 0.5)) continue;
       const ids = c.seats.filter(Boolean);
@@ -513,7 +513,17 @@ export class Game {
       this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName });
     }
     this.updateVisuals(dt);
+    this.updateTunnel(dt);
     this.updateHud(dt);
+  }
+
+  // dans un tunnel : noir complet
+  updateTunnel(dt) {
+    const p = this.camera.position, T = this.lvl(this.st).tunnels || [];
+    const inside = T.some((t) => p.x > t.x0 && p.x < t.x1 && p.z > t.z0 && p.z < t.z1 && p.y < t.h);
+    this.tunnelK = Math.max(0, Math.min(1, (this.tunnelK || 0) + (inside ? dt * 3 : -dt * 3)));
+    const el = document.getElementById('tunnel');
+    if (el && el._k !== this.tunnelK) { el._k = this.tunnelK; el.style.opacity = (this.tunnelK * 0.97).toFixed(3); }
   }
 
   // grillé par le laser de la zone interdite, puis on réapparaît au départ
@@ -685,7 +695,7 @@ export class Game {
       if (ecole && me.seat.idx === 0) ctl = [['Z|S', 'wheel', 'Pédales (avancer / reculer)'], ['Espace', 'brake', 'Frein'], ['H', 'horn', 'Klaxon'], ['', 'wheel', 'Le volant est au passager !'], ['E', 'door', 'Sortir']];
       else if (ecole && me.seat.idx === 1) ctl = [['Q|D', 'wheel', 'Tourner le volant'], ['Espace', 'brake', 'Frein (double commande)'], ['', 'wheel', 'Les pédales sont au conducteur !'], ['E', 'door', 'Sortir']];
       else if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
-      else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ['H', 'horn', 'Klaxon'], ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ['H', 'horn', 'Klaxon'], ...(st.duel ? [] : [['R', 'flip', 'Remettre sur roues']]), ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches'], ['Clic D', 'down', 'Descendre'], ['X', 'tilt', 'Basculer'], ['H', 'horn', 'Klaxon'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher la voiture' : 'Accrocher'], ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['H', 'horn', 'Klaxon'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
@@ -711,7 +721,7 @@ export class Game {
         p = `<b>E</b> : monter (${what})${n.pannes.length ? ` — <span class="warn">${n.pannes.map((x) => PANNES[x]).join(', ')}</span>` : ''}`;
       } else if (lamp >= 0) p = '<b>F</b> : prendre la lampe';
       hud.prompt(p);
-      const ctl = [['ZQSD', 'walk', 'Marcher'], ['Maj', 'run', 'Courir'], ['Espace', 'jump', 'Sauter'], ['E', 'door', 'Monter'], ['', 'push', 'Marcher contre = pousser']];
+      const ctl = [['ZQSD', 'walk', 'Marcher'], ['Maj', 'run', 'Sprinter'], ['Espace', 'jump', 'Sauter'], ['E', 'door', 'Monter'], ['', 'push', 'Marcher contre = pousser']];
       if ((L.lamps || []).length) ctl.push(['F', 'lamp', carrying ? 'Poser la lampe' : 'Prendre une lampe']);
       ctl.push(...this.loopControls(), ...this.duelControls());
       hud.controls(ctl);

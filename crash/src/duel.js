@@ -1,10 +1,10 @@
 // Crash-Duel : équipe Orange contre équipe Bleue, inspiré des jeux de golf « bagarre ».
-// Tout le monde joue en même temps : chaque équipe met SA voiture dans le trou commun.
-// Premier : 3 points (+1 si personne n'est sorti de la voiture), deuxième : 1 point.
+// Tout le monde joue en même temps : chaque équipe met SES voitures (1, puis 2 dès la manche 2) dans le trou commun.
+// Pas de chrono : la première équipe qui a tout mis gagne la manche. Premier à 3 manches.
 // On ne monte pas dans la voiture adverse et on ne la pousse pas, mais on peut la percuter et la saboter
 // avec les objets des caisses (l'équipe qui perd reçoit les meilleurs). Voitures neuves à chaque manche.
 import * as THREE from 'three';
-import { DUEL, DUEL_LAYOUTS, DUEL_ITEMS, DUEL_CRATES, duelOrder, inHole } from './levels.js';
+import { DUEL, DUEL_LAYOUTS, DUEL_ITEMS, DUEL_CRATES, DUEL_CRATE_RESPAWN, duelOrder, inHole, HOLE } from './levels.js';
 import * as A from './audio.js';
 import { makeItem, makeRocket, makeSatellite } from './items3d.js';
 
@@ -45,25 +45,26 @@ const methods = {
   duelLoad(isReset = false) {
     const D = this.duel, P = this.phys, hs = this.hs;
     const lv = { m: D.m, layout: D.order[Math.min(D.m, D.order.length - 1)], seed: D.seed };
-    hs.duel = { lv, score: [...D.score], order: [], exited: [false, false], items: {}, crates: DUEL_CRATES.map(([x, z]) => [x, z, 1]), crateT: DUEL_CRATES.map(() => 0), mines: [], warn: [], last: D.last || null };
+    hs.duel = { lv, score: [...D.score], cnt: [0, 0], need: [0, 0], items: {}, crates: DUEL_CRATES.map(([x, z]) => [x, z, 0]), crateT: DUEL_CRATES.map(() => 8), mines: [], warn: [], el: 0, mwin: null, win: null };
     const L = this.lvl(hs);
-    P.wear = true; P.wearMax = 1; P.mods = { dmg: 1, power: 1, push: 1 };
+    P.wear = true; P.wearMax = 2; P.mods = { dmg: 1, power: 1, push: 1 };
     P.loadLevel(L);
+    L.cars.forEach((c) => { if (c.team != null) hs.duel.need[c.team]++; });
+    hs.lv = 0; hs.gen++; hs.s = 'brief'; hs.stT = isReset ? 1.5 : 3.5; hs.tl = 0;
+    hs.ih = P.cars.map((c) => c.spec.team == null); // chariot et grue ne comptent pas
     // en solo, l'équipe Bleue est un robot
-    if (this.solo) { const b = P.cars[1]; b.seats[0] = BOT; b.ghost = [2, 0, 0, 0]; }
-    hs.lv = 0; hs.gen++; hs.s = 'brief'; hs.stT = isReset ? 1.5 : 3.5; hs.tl = L.time;
-    hs.ih = P.cars.map(() => false);
+    if (this.solo) this.botSeat();
     hs.lamps = (L.lamps || []).map(([x, z]) => [x, 0, z, 0]);
-    this.duelBooms = []; this.botT = 0; this.botRev = 0; this.botWait = 1 + Math.random();
+    this.duelBooms = []; this.botT = 0; this.botRev = 0; this.botWait = 1.5 + Math.random();
     this.sayAll(isReset ? 'reset' : D.m === 0 ? 'duel' : 'duelmanche');
   },
   duelAdopt() {
     const hd = this.hs.duel;
-    this.duel = { m: hd.lv.m, seed: hd.lv.seed, order: duelOrder(hd.lv.seed), score: [...hd.score], last: hd.last };
-    this.phys.wear = true; this.phys.wearMax = 1;
+    this.duel = { m: hd.lv.m, seed: hd.lv.seed, order: duelOrder(hd.lv.seed), score: [...hd.score] };
+    this.phys.wear = true; this.phys.wearMax = 2;
   },
 
-  // règles d'équipe pour monter / pousser
+  // règles d'équipe pour monter / pousser (chariot et grue : à tout le monde)
   duelAllow(m, from, car) {
     if (!this.hs.duel || !car || car.spec.team == null) return true;
     if (m.a === 'enter' || m.a === 'push') return this.teamOf(from) === car.spec.team;
@@ -77,7 +78,7 @@ const methods = {
     for (const b of this.duelBooms.filter((b) => b.t <= 0)) this.duelBoom(b);
     this.duelBooms = this.duelBooms.filter((b) => b.t > 0);
     if (st.s === 'play') {
-      st.tl -= dt;
+      hd.el += dt;
       if (this.solo) this.botDrive(dt);
       this.duelCrates(dt);
       this.duelMines();
@@ -88,43 +89,61 @@ const methods = {
         const p = c.body.position;
         if (!inHole(p.x, p.y, p.z)) return;
         st.ih[i] = true; this.slowT = 0.6;
-        const t = c.spec.team, first = hd.order.length === 0;
-        hd.order.push(t);
-        const pts = first ? 3 + (hd.exited[t] ? 0 : 1) : 1;
-        D.score[t] += pts; hd.score = [...D.score];
-        hd.lastPts = { t, pts, bonus: first && !hd.exited[t] };
-        this.sayAll(first ? 'duelpremier' : 'voiture');
+        const t = c.spec.team;
+        hd.cnt[t]++;
+        if (hd.cnt[t] >= hd.need[t] && hd.mwin == null) {
+          // toutes les voitures de l'équipe sont dans le trou : manche gagnée
+          hd.mwin = t; D.score[t]++; hd.score = [...D.score];
+          st.s = 'bilan'; st.stT = 4.5;
+          this.sayAll('duelpremier');
+        } else this.sayAll('voiture');
       });
-      if (hd.order.length >= 2 || st.tl <= 0) { st.s = 'bilan'; st.stT = 4.5; }
     } else if (st.s === 'bilan' && st.stT <= 0) {
       const [o, b] = D.score;
-      if (D.m + 1 >= DUEL.rounds && o !== b) { st.s = 'fin'; st.stT = 12; hd.win = o > b ? 0 : 1; this.sayAll('duelfin'); }
-      else { D.m++; D.last = hd.order[0] ?? null; this.duelLoad(); }
+      if (o >= DUEL.win || b >= DUEL.win) { st.s = 'fin'; st.stT = 12; hd.win = o > b ? 0 : 1; this.sayAll('duelfin'); }
+      else { D.m++; this.duelLoad(); }
     } else if (st.s === 'fin' && st.stT <= 0) {
       this.hostLoad(0); this.hs.s = 'attente';
     }
   },
 
-  // robot très simple (solo) : vise le trou, recule s'il est coincé, pousse si le moteur est HS
+  // le robot s'assoit dans une voiture bleue encore en jeu (pas dans le trou, pas en épave)
+  botSeat() {
+    const P = this.phys, ih = this.hs.ih || [];
+    const blue = P.cars.filter((c) => c.spec.team === 1);
+    const cur = blue.find((c) => c.seats[0] === BOT);
+    if (cur && !ih[cur.id] && cur.stage < 2 && !cur.botGiveUp) return cur;
+    if (cur) { cur.seats[0] = 0; cur.ghost = null; cur.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0 }; }
+    const next = blue.find((c) => !ih[c.id] && c.stage < 2 && !c.seats[0] && !c.botGiveUp && c !== cur);
+    if (next) { next.seats[0] = BOT; next.ghost = [2, 0, 0, 0]; }
+    return next || null;
+  },
+
+  // robot très simple (solo) : contourne le muret par le côté, vise le trou, recule s'il est coincé, pousse si le moteur est HS
   botDrive(dt) {
-    const P = this.phys, c = P.cars[1]; if (!c || this.hs.ih[1]) return;
+    const P = this.phys, H = HOLE;
     this.botWait = (this.botWait ?? 1.2) - dt;
-    if (c.seats[0] !== BOT) return;
+    const c = this.botSeat(); if (!c) return;
     const p = c.body.position, f = c.body.quaternion.vmult(new (c.body.position.constructor)(0, 0, 1));
-    const cur = Math.atan2(f.x, f.z), want = Math.atan2(-21 - p.x, 0 - p.z);
+    // point de passage : au bout du muret central, puis le trou
+    const sx = p.x >= 0 ? 19 : -19;
+    let tx = H.x, tz = H.z;
+    if (p.z > 14 && Math.abs(p.x) < 17) { tx = sx; tz = 14; }
+    const cur = Math.atan2(f.x, f.z), want = Math.atan2(tx - p.x, tz - p.z);
     let err = want - cur; err = Math.atan2(Math.sin(err), Math.cos(err));
     const v = Math.hypot(c.body.velocity.x, c.body.velocity.z);
-    this.botT = v < 0.6 ? this.botT + dt : 0;
-    if (this.botT > 1.6) { this.botRev = 1.2; this.botT = 0; }
+    this.botT = v < 0.6 && this.botWait <= 0 ? this.botT + dt : 0;
+    if (this.botT > 1.6) { this.botRev = 1.2; this.botT = 0; c.botStuck = (c.botStuck || 0) + 1; }
+    if (c.pannes.includes('moteur') && c.botStuck >= 3) { c.botGiveUp = true; return; } // coincé moteur HS : il essaie l'autre voiture
     if (this.botRev > 0) { this.botRev -= dt; c.input = { th: -1, st: -Math.sign(err) || 1, br: 0, horn: 0, lift: 0, tilt: 0 }; }
     else c.input = { th: this.botWait > 0 ? 0 : Math.abs(err) > 1.2 ? 0.45 : 0.62, st: Math.max(-1, Math.min(1, err * 2)), br: 0, horn: 0, lift: 0, tilt: 0 };
-    if (c.pannes.includes('moteur')) {
-      const d = { x: -21 - p.x, z: -p.z }, l = Math.hypot(d.x, d.z) || 1;
+    if (c.pannes.includes('moteur') && this.botWait <= 0) {
+      const d = { x: tx - p.x, z: tz - p.z }, l = Math.hypot(d.x, d.z) || 1;
       for (const from of ['bot1', 'bot2']) P.push({ car: c.id, from, px: p.x - d.x / l * 2, pz: p.z - d.z / l * 2, dx: d.x / l, dz: d.z / l, ghost: true });
     }
   },
 
-  // caisses d'objets : un objet par joueur, elles réapparaissent après 8 s
+  // caisses d'objets : un objet par joueur, elles réapparaissent après 25 s
   duelCrates(dt) {
     const hd = this.hs.duel, P = this.phys;
     const players = [];
@@ -137,13 +156,13 @@ const methods = {
       for (const [id, x, z] of players) {
         if (hd.items[id] || Math.hypot(x - cr[0], z - cr[1]) > 2.2) continue;
         hd.items[id] = this.rollItem(this.teamOf(id));
-        cr[2] = 0; hd.crateT[i] = 8;
+        cr[2] = 0; hd.crateT[i] = DUEL_CRATE_RESPAWN;
         break;
       }
     });
   },
   rollItem(team) {
-    const [o, b] = this.duel.score, behind = (team === 0 ? b - o : o - b) >= 3;
+    const [o, b] = this.duel.score, behind = (team === 0 ? b - o : o - b) >= 1;
     const pool = behind ? ['laser', 'laser', 'turbo', 'turbo', 'iem', 'roquette', 'glace'] : ['roquette', 'roquette', 'mine', 'mine', 'glace', 'iem', 'turbo', 'laser'];
     return pool[Math.floor(Math.random() * pool.length)];
   },
@@ -153,11 +172,12 @@ const methods = {
     if (!hd || st.s !== 'play') return;
     const item = hd.items[from]; if (!item) return;
     delete hd.items[from];
-    const team = this.teamOf(from), mine = P.cars[team], enemy = P.cars[1 - team];
-    const o = new THREE.Vector3(m.x, m.y, m.z);
+    const team = this.teamOf(from), o = new THREE.Vector3(m.x, m.y, m.z);
+    const near = (t) => { let best = null, bd = 1e9; P.cars.forEach((c, i) => { if (c.spec.team !== t || st.ih[i]) return; const p = c.body.position, d = (p.x - o.x) ** 2 + (p.z - o.z) ** 2; if (d < bd) { bd = d; best = c; } }); return best; };
+    const mine = P.cars.find((c) => c.seats.includes(from) && c.spec.team === team) || near(team), enemy = near(1 - team);
     if (item === 'roquette') {
       const d = new THREE.Vector3(m.dx, m.dy, m.dz).normalize();
-      const to = o.clone().addScaledVector(d, 70), end = this.rayWorld(o, to) || to, t = o.distanceTo(end) / 28;
+      const to = o.clone().addScaledVector(d, 110), end = this.rayWorld(o, to) || to, t = o.distanceTo(end) / 28;
       this.net.broadcast('rocket', { x: o.x, y: o.y, z: o.z, ex: +end.x.toFixed(2), ey: +end.y.toFixed(2), ez: +end.z.toFixed(2), dur: +t.toFixed(3) });
       this.duelBooms.push({ t, x: end.x, y: end.y, z: end.z });
     } else if (item === 'mine') {
@@ -299,31 +319,32 @@ const methods = {
 
   duelTop(L) {
     const st = this.st, hd = st.duel, hud = this.hud;
-    const timer = st.s === 'brief' ? L.time : st.s === 'play' ? st.tl : 0;
-    const [o, b] = hd.score;
-    hud.top(L.name, fmt(timer), `<b style="color:${DUEL.css[0]}">ORANGE ${o}</b> : <b style="color:${DUEL.css[1]}">${b} BLEU</b>`, st.s === 'play' && st.tl < 15);
+    const timer = fmt(hd.el || 0);
+    const [o, b] = hd.score, cnt = hd.cnt || [0, 0], need = hd.need || [1, 1];
+    hud.top(L.name, timer, `<b style="color:${DUEL.css[0]}">ORANGE ${o}</b> : <b style="color:${DUEL.css[1]}">${b} BLEU</b> <span style="opacity:.7">(premier à ${DUEL.win} manches)</span>`, false);
     const t = this.myTeam(), it = hd.items?.[this.myId()];
-    hud.set('carstate', `Tu es dans l'équipe <b style="color:${DUEL.css[t]}">${DUEL.names[t]}</b>${it ? ` · Objet : ${DUEL_ITEMS[it].ic} <b>${DUEL_ITEMS[it].t}</b> (G)` : ' · Ramasse une caisse « ? »'}`);
+    const holes = `Dans le trou : <b style="color:${DUEL.css[0]}">${cnt[0]}/${need[0]}</b> · <b style="color:${DUEL.css[1]}">${cnt[1]}/${need[1]}</b>`;
+    hud.set('carstate', `Équipe <b style="color:${DUEL.css[t]}">${DUEL.names[t]}</b> · ${holes}${it ? ` · Objet : ${DUEL_ITEMS[it].ic} <b>${DUEL_ITEMS[it].t}</b> (G)` : ' · Ramasse une caisse « ? »'}`);
     hud.set('perks', '');
-    const key = [L.name, fmt(timer), o, b, st.s].join('|');
+    const key = [L.name, timer, o, b, cnt.join(), st.s].join('|');
     if (key !== this._screenKey) {
       this._screenKey = key;
-      this.arena.drawScreen({ title: `CRASH-DUEL · ${L.name.toUpperCase()}`, timer: fmt(timer), cars: `ORANGE ${o}  :  ${b} BLEU`, note: DUEL_LAYOUTS[hd.lv.layout].d.toUpperCase(), color: st.s === 'play' && st.tl < 15 ? '#ff4040' : '#ffd21a' });
+      this.arena.drawScreen({ title: `CRASH-DUEL · ${L.name.toUpperCase()}`, timer, cars: `ORANGE ${o}  :  ${b} BLEU`, note: `DANS LE TROU : ${cnt[0]}/${need[0]} CONTRE ${cnt[1]}/${need[1]}`, color: '#ffd21a' });
     }
   },
 
   duelOnState(s, st) {
     const L = this.lvl(st), hd = st.duel, hud = this.hud;
-    if (s === 'brief') { hud.big(L.name, '#ffd21a', 3.2, `${L.brief}<br>Tu joues <b style="color:${DUEL.css[this.myTeam()]}">${DUEL.names[this.myTeam()]}</b>. Premier dans le trou : 3 points.`); A.alarm(); }
+    const n = hd.need?.[0] || 1;
+    if (s === 'brief') { hud.big(L.name, '#ffd21a', 3.2, `${L.brief}<br>Tu joues <b style="color:${DUEL.css[this.myTeam()]}">${DUEL.names[this.myTeam()]}</b>. La première équipe qui met ${n > 1 ? `ses ${n} voitures` : 'sa voiture'} dans le trou gagne la manche.`); A.alarm(); }
     if (s === 'play') { hud.big('GO !', '#4dff7a', 1); A.beep(true); }
     if (s === 'bilan') {
-      const [o, b] = hd.score, lp = hd.lastPts;
-      const who = hd.order.length ? `${DUEL.names[hd.order[0]]} gagne la manche${hd.lastPts?.bonus || (hd.order.length === 1 && lp?.bonus) ? ' (+1 trou parfait)' : ''}` : 'Personne dans le trou';
-      hud.big(who, hd.order.length ? DUEL.css[hd.order[0]] : '#ff9a3a', 4.2, `Orange ${o} : ${b} Bleu`); A.carIn();
+      const [o, b] = hd.score, w = hd.mwin;
+      hud.big(w != null ? `${DUEL.names[w]} gagne la manche` : 'Manche nulle', w != null ? DUEL.css[w] : '#ff9a3a', 4.2, `Orange ${o} : ${b} Bleu`); A.carIn();
     }
     if (s === 'fin') {
       const w = hd.win, mine = w === this.myTeam();
-      hud.big(`${DUEL.names[w]} GAGNE !`, DUEL.css[w], 11, `${hd.score[0]} à ${hd.score[1]}. ${mine ? 'Bravo, mannequins.' : 'Revanche ?'}`);
+      hud.big(`${DUEL.names[w]} GAGNE !`, DUEL.css[w], 11, `${hd.score[0]} manches à ${hd.score[1]}. ${mine ? 'Bravo, mannequins.' : 'Revanche ?'}`);
       if (mine) A.success(); else A.fail();
     }
   },

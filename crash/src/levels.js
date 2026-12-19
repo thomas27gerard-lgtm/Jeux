@@ -1,7 +1,7 @@
 // Le labo et les niveaux. Tout est décrit ici avec des boîtes simples :
 // la physique (hôte), l'affichage et les collisions du mannequin lisent les mêmes données.
 
-export const ARENA = { hx: 40, hz: 26, wallH: 9 };
+export const ARENA = { hx: 40, hz: 26, wallH: 9, mode: 'lab' };
 // le grand trou, à gauche
 export const HOLE = { x: -21, z: 0, hx: 4, hz: 4.6, depth: 6 };
 
@@ -298,8 +298,22 @@ export const LEVELS = [
 // le gros bouton rouge « recommencer l'essai » (près du départ)
 export const RESET_BUTTON = { x: 31.5, z: -9 };
 
+// deux tailles de labo : le labo d'essais normal, et le grand hall de Crash-Duel (trou au milieu)
+const MODES = {
+  lab: { A: { hx: 40, hz: 26 }, H: { x: -21, z: 0, hx: 4, hz: 4.6 }, R: { x: 31.5, z: -9 } },
+  duel: { A: { hx: 72, hz: 48 }, H: { x: 0, z: 0, hx: 5.5, hz: 5.5 }, R: { x: 0, z: -400 } },
+};
+// change la taille du labo (renvoie true si elle a changé). Tout le monde lit ARENA et HOLE en direct.
+export function setArenaMode(mode = 'lab') {
+  if (ARENA.mode === mode || !MODES[mode]) return false;
+  const M = MODES[mode];
+  Object.assign(ARENA, M.A, { mode }); Object.assign(HOLE, M.H); Object.assign(RESET_BUTTON, M.R);
+  return true;
+}
+
 // tous les points d'apparition des mannequins (à droite, derrière les voitures)
 export function spawnPoint(i) {
+  if (ARENA.mode === 'duel') { const t = i % 2, side = t ? 1 : -1; return { x: -3 + Math.floor(i / 2) * 6, z: side * 43, yaw: t ? 0 : Math.PI }; }
   return { x: 28 - (i % 2) * 2.5, z: -4 + Math.floor(i / 2) * 2.5 + (i % 2) * 4, yaw: Math.PI / 2 };
 }
 
@@ -386,50 +400,63 @@ export function loopLevel(d) {
 }
 
 // ---------- Crash-Duel ----------
-// Deux équipes (Orange, Bleu), une voiture chacune, un trou commun. Premier dans le trou : 3 points.
-export const DUEL = { rounds: 5, time: 90, colors: [0xff7a1a, 0x2d7cff], names: ['ORANGE', 'BLEU'], css: ['#ff9a3a', '#4f9bff'] };
+// Deux équipes (Orange, Bleu) dans un très grand hall, un trou commun au milieu. Manche 1 : une voiture par équipe,
+// ensuite deux. Pas de chrono : la première équipe qui a mis toutes ses voitures dans le trou gagne la manche.
+export const DUEL = { rounds: 5, win: 3, colors: [0xff7a1a, 0x2d7cff], names: ['ORANGE', 'BLEU'], css: ['#ff9a3a', '#4f9bff'] };
 export const DUEL_LAYOUTS = {
-  droit: { t: 'Ligne droite', d: 'Quelques plots. Le plus rapide gagne.' },
-  chicane: { t: 'Chicane', d: 'Des barrières en travers. Ça va frotter.' },
+  normal: { t: 'Le grand hall', d: 'Tremplin au centre, tunnel noir à gauche, zone laser à droite (voitures seulement).' },
+  chicane: { t: 'Chicane', d: 'Des barrières en plus partout. Ça va frotter.' },
   glace: { t: 'Patinoire', d: 'Sol en glace. Freinez tôt.' },
-  nuit: { t: 'Panne de courant', d: 'Il fait noir. Les phares éclairent mal.' },
-  laser: { t: 'Zone laser', d: 'Une bande laser devant le trou : la voiture doit la traverser seule, avec son élan.' },
-  muret: { t: 'Muret', d: 'Un muret autour du trou, ouvert seulement côté départ.' },
-  pannes: { t: 'Moteurs HS', d: 'Les deux voitures sont en panne. Poussez !' },
+  nuit: { t: 'Panne de courant', d: 'Il fait noir. Prenez les lampes.' },
+  pannes: { t: 'Moteurs HS', d: 'Une voiture par équipe est en panne. Poussez, ou prenez la grue.' },
 };
 export const DUEL_ITEMS = {
   roquette: { t: 'Roquette', ic: '🚀' }, mine: { t: 'Mine', ic: '💣' }, glace: { t: 'Rayon de glace', ic: '🧊' },
   iem: { t: 'Klaxon IEM', ic: '📯' }, turbo: { t: 'Turbo', ic: '🔥' }, laser: { t: 'Laser orbital', ic: '🛰️' },
 };
-export const DUEL_CRATES = [[6, -8], [6, 8], [-5, -15], [-5, 15], [-2, 0]];
+export const DUEL_CRATES = [[-18, -21], [18, -21], [-18, 21], [18, 21]];
+export const DUEL_CRATE_RESPAWN = 25; // secondes avant qu'une caisse revienne
+// tunnel noir (un par équipe, côté gauche) et zone laser (côté droit)
+const TUN = { x: -40, w: 4.2, z0: 10, z1: 34, h: 4.6 };
+export function duelTunnels() { return [-1, 1].map((s) => ({ x0: TUN.x - TUN.w, x1: TUN.x + TUN.w, z0: s < 0 ? -TUN.z1 : TUN.z0, z1: s < 0 ? -TUN.z0 : TUN.z1, h: TUN.h })); }
 export function duelOrder(seed) {
-  const R = rng(seed), rest = ['chicane', 'glace', 'nuit', 'laser', 'muret', 'pannes'];
+  const R = rng(seed), rest = ['chicane', 'glace', 'nuit', 'pannes'];
   for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
-  return ['droit', ...rest];
+  return ['normal', ...rest];
 }
 export function duelLevel(d) {
   const R = rng(d.seed * 31 + d.m), lay = d.layout;
+  const half = []; // côté Orange (z < 0), recopié en miroir pour le côté Bleu
+  const C = (x, z, hx, hz, h = 2.2) => ({ kind: 'concrete', x, y: h / 2, z, hx, hy: h / 2, hz });
+  // centre : un muret en travers, et un tremplin pour sauter par-dessus
+  half.push(C(0, -18, 12, 0.35, 1.0));
+  half.push({ kind: 'ramp', x: 0, y: 0.2, z: -24.5, hx: 3.8, hy: 0.6, hz: 3, rotY: Math.PI / 2, rotZ: -0.22 });
+  // gauche : un gros bâtiment traversé par un tunnel sans lumière
+  const T = TUN, zc = -(T.z0 + T.z1) / 2, hzT = (T.z1 - T.z0) / 2;
+  half.push(C((-ARENA_DUEL_HX + T.x - T.w) / 2, zc, (T.x - T.w + ARENA_DUEL_HX) / 2, hzT, T.h));
+  half.push(C((T.x + T.w - 22) / 2, zc, (-22 - T.x - T.w) / 2, hzT, T.h));
+  half.push(C(T.x, zc, T.w + 0.1, hzT, 0.5)); half[half.length - 1].y = T.h + 0.25; // toit
+  // droite (zone laser) : quelques plots
+  for (const [x, z] of [[32, -6], [44, -10], [52, -4]]) half.push(bollard(x, z));
+  if (lay === 'chicane') for (let k = 0; k < 6; k++) half.push(barrier(-26 + R() * 52, -8 - R() * 28, 5 + R() * 3, R() * Math.PI));
+  else for (let k = 0; k < 2; k++) half.push(wallC((k ? 1 : -1) * (30 + R() * 8), -20 - R() * 10, 0.9, 0.9, 1.2));
   const boxes = [];
-  // obstacles tirés au hasard d'un côté, puis copiés en miroir de l'autre (même chance pour les deux équipes)
-  const half = [];
-  const n = lay === 'chicane' ? 4 : lay === 'droit' ? 2 : 3;
-  for (let tries = 0; half.length < n && tries < 100; tries++) {
-    const x = -9 + R() * 22, z = -19 + R() * 15;
-    if (half.some((b) => Math.hypot(b.x - x, b.z - z) < 6)) continue;
-    if (lay === 'chicane') half.push(barrier(x, z, 5 + R() * 3, 0.3 + R() * 0.9));
-    else if (R() < 0.5) half.push(wallC(x, z, 0.9, 0.9, 1.2));
-    else half.push(bollard(x, z));
-  }
   for (const b of half) { boxes.push(b); boxes.push({ ...b, z: -b.z, rotY: b.rotY ? -b.rotY : 0 }); }
-  if (lay === 'muret') boxes.push(...holeWall(0.8, true));
-  const start = (side) => { const x = 22, z = side * 12, yaw = Math.atan2(HOLE.x - x, HOLE.z - z); return { x, z, yaw }; };
-  const pannes = lay === 'pannes' ? ['moteur'] : undefined;
-  const cars = [0, 1].map((t) => ({ ...start(t ? 1 : -1), color: 0, hex: DUEL.colors[t], team: t, tag: DUEL.names[t], pannes }));
+  // voitures : une par équipe à la manche 1, deux ensuite
+  const n = d.m === 0 ? 1 : 2, cars = [];
+  for (let t = 0; t < 2; t++) for (let k = 0; k < n; k++) {
+    const side = t ? 1 : -1, x = n === 1 ? 0 : k ? 5 : -5;
+    cars.push({ x, z: side * 37, yaw: t ? Math.PI : 0, color: 0, hex: DUEL.colors[t], team: t, tag: `${DUEL.names[t]}${n > 1 ? ' ' + (k + 1) : ''}`, pannes: lay === 'pannes' && k === n - 1 ? ['moteur'] : undefined });
+  }
+  // chariot élévateur et grue, à tout le monde, toujours là (on les pousse, on ne les casse pas)
+  cars.push({ kind: 'chariot', x: -25, z: 0, yaw: Math.PI / 2 }, { kind: 'grue', x: 24, z: 0, yaw: -Math.PI / 2 });
   const dark = lay === 'nuit';
   return {
-    duel: true, name: `Manche ${d.m + 1} / ${DUEL.rounds} : ${DUEL_LAYOUTS[lay].t}`, brief: DUEL_LAYOUTS[lay].d,
-    time: DUEL.time, ice: lay === 'glace', dark, lamps: dark ? [[24, -6], [24, 6], [0, 0]] : undefined,
-    zone: lay === 'laser' ? { x0: -14, x1: -9, z0: -26, z1: 26 } : undefined,
+    duel: true, arena: 'duel', name: `Manche ${d.m + 1} : ${DUEL_LAYOUTS[lay].t}`, brief: DUEL_LAYOUTS[lay].d,
+    time: 0, ice: lay === 'glace', dark, lamps: dark ? [[-8, -40], [8, -40], [-8, 40], [8, 40], [0, -12], [0, 12]] : undefined,
+    zone: { x0: 26, x1: 60, z0: -14, z1: 14, foot: true },
+    tunnels: duelTunnels(),
     cars, boxes, cones: [],
   };
 }
+const ARENA_DUEL_HX = 72;
