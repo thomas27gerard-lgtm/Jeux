@@ -18,6 +18,8 @@ import { LEVELS, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NA
 import { PROPS, makePropMesh } from './props.js';
 import { makeRocket } from './items3d.js';
 import * as A from './audio.js';
+import { tankLevel, Police, PoliceView, decodePolice, WAVES, maxAlive, TANK_SEATS, SHELL_V, G as GRAV } from './tank.js';
+import { champsLayout } from './champs.js';
 
 const SNAP_DT = 1 / 30;
 const INTERP = 0.085; // retard d'affichage chez les invités (s)
@@ -63,7 +65,8 @@ export class Game {
     if (this.isHost) this.becomeHost(null);
     this.respawn();
     this.bindNet();
-    { const lb = document.querySelector('#sub b'); if (lb) lb.textContent = gm === 'cascade' ? 'LA RÉAL' : 'É.V.A.'; }
+    { const lb = document.querySelector('#sub b'); if (lb) lb.textContent = gm === 'cascade' ? 'LA RÉAL' : gm === 'tank' ? 'RADIO' : 'É.V.A.'; }
+    if (gm === 'tank') this.makeTankHud();
     if (this.isHost) { this.sayAll(gm === 'cascade' ? 'bienvenue' : gm + '_intro'); if (solo && gm === 'cascade') this.hostLoad(startLv); }
   }
 
@@ -77,6 +80,7 @@ export class Game {
     n.on('eject', (m) => { if ((m.ids || []).includes(this.myId())) this.ejected = { car: m.car, v: new THREE.Vector3(m.vx, m.vy, m.vz) }; });
     n.on('boom', (m) => this.onBoom(m));
     n.on('photoimg', (m) => this.onPhotoImg(m));
+    n.on('shot', (m) => { if ((m.ids || []).includes(this.myId()) && this.me.mode === 'foot') { this.hud.big('TOUCHÉ !', '#ff4040', 2, 'La police t\'a eu. Reste dans le char !'); this.hud.hit(); this.shake = 1; A.fail(); this.respawn(); } });
     n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
     n.on('host', (id) => { if (id === n.id && !this.isHost && !this.solo) this.becomeHost(this.lastSnap); });
     n.on('left', (id) => { const d = this.dummies.get(id); if (d) { d.d.dispose(); this.dummies.delete(id); } });
@@ -86,7 +90,7 @@ export class Game {
     const gm = st.gm || 'cascade';
     if (gm !== 'cascade') {
       const key = `${gm}|${st.gen}|${st.seed}|${st.lv}`;
-      if (this._lk !== key) { this._lk = key; this._lc = gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : charsLevel(st); }
+      if (this._lk !== key) { this._lk = key; this._lc = gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : gm === 'tank' ? tankLevel(st) : charsLevel(st); }
       return this._lc;
     }
     if (this._lk !== st.lv) {
@@ -104,6 +108,7 @@ export class Game {
     this.phys = new Physics();
     this.phys.solo = this.solo;
     this.phys.holderPose = (id) => this.holderPose(id);
+    if ((snap ? snap.st.gm : this.st.gm) === 'tank') { this.police = new Police(); this.tAim = { ty: 0, tp: 0.05, my: 0, mp: 0 }; this.shells = []; this.mgAcc = 0; this.spawnAcc = 0; }
     if (snap) {
       this.hs = { ...snap.st, ev: [...snap.st.ev], lamps: (snap.st.lamps || []).map((l) => [...l]) };
       this.phys.loadLevel(this.lvl(this.hs));
@@ -121,6 +126,7 @@ export class Game {
       }
     } else {
       this.hs = { ...this.st, ev: [], lamps: [] };
+      if (this.hs.gm === 'tank') this.hs.tk = this.tankInit();
       this.phys.loadLevel(this.lvl(this.hs));
       this.phys.lockStunt = true;
       if ((this.hs.gm || 'cascade') !== 'cascade') this.modeSetup();
@@ -155,6 +161,20 @@ export class Game {
         } else if (car && car.seats[0] === from) car.input = { th: m.th, st: m.st, br: m.br, horn: m.horn, lift: m.lift || 0, tilt: m.tilt || 0, boost: m.boost || 0 };
         if (car && m.hornPress) this.hornSpam();
         break;
+      case 'aim': if (this.tAim && car?.spec.tank) {
+        const si = car.seats.indexOf(from);
+        if (si === 1 || (this.solo && si !== 2)) { this.tAim.ty = +m.ty || 0; this.tAim.tp = Math.max(-0.12, Math.min(0.45, +m.tp || 0)); }
+        if (si === 2) { this.tAim.my = +m.my || 0; this.tAim.mp = Math.max(-0.3, Math.min(0.6, +m.mp || 0)); }
+      } break;
+      case 'fire': if (car?.spec.tank && car.seats[1] === from) this.tankFire(car); break;
+      case 'mg': if (car?.spec.tank && car.seats[2] === from) this.mgWant = !!m.on; break;
+      case 'rep': if (car?.spec.tank && car.seats[3] === from) this.repWant = !!m.on; break;
+      case 'seat': if (car?.spec.tank && m.idx >= 0 && m.idx < 4 && !car.seats[m.idx]) {
+        const cur = car.seats.indexOf(from); if (cur < 0) break;
+        car.seats[cur] = 0; car.seats[m.idx] = from;
+        if (cur === 0) car.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
+        if (cur === 2) this.mgWant = false; if (cur === 3) this.repWant = false;
+      } break;
       case 'hook': if (car?.kind === 'grue' && car.seats[0] === from && car.mode) P.toggleHook(car); break;
       case 'mode':
         if (car?.kind === 'grue' && car.seats[0] === from) {
@@ -179,6 +199,8 @@ export class Game {
           const i = c.seats.indexOf(from); if (i < 0) continue;
           c.seats[i] = 0;
           if (i === 0) c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
+          if (c.spec.tank && i === 2) this.mgWant = false;
+          if (c.spec.tank && i === 3) this.repWant = false;
         }
         break;
       case 'push':
@@ -263,6 +285,11 @@ export class Game {
   // Entrée de l'hôte : départ, manche suivante, ou nouvelle partie
   modeStart() {
     const hs = this.hs;
+    if (hs.gm === 'tank') {
+      if (hs.s === 'attente') { hs.s = 'count'; hs.stT = 4; this.sayAll('tank_go'); }
+      else if (hs.s === 'fin') { hs.tk = this.tankInit(); hs.s = 'attente'; hs.tl = 0; this.police.reset(); this.shells = []; this.modeReload(); this.sayAll('tank_intro'); }
+      return;
+    }
     if (hs.gm === 'coop' && hs.s === 'jeu') { this.modeReload(); hs.s = 'count'; hs.stT = 3; this.sayAll('reset'); return; } // recommencer l'essai
     if (hs.s === 'attente' || hs.s === 'pose') { hs.s = 'count'; hs.stT = 3; this.sayAll(hs.gm === 'coop' ? 'c' + hs.lv : 'action_eva'); }
     else if (hs.s === 'fin') {
@@ -304,12 +331,155 @@ export class Game {
       this.sayAll('c' + hs.lv);
     }
   }
+  // ---------- mode Tank (hôte) ----------
+  tankInit() { return { hp: 100, fire: 0, track: 0, jam: 0, ty: 0, tp: 0.05, my: 0, mp: 0, mgOn: 0, heat: 0, hot: 0, rel: 0, shots: 0, wave: 0, kills: 0, left: 0, al: 0, sh: [], rep: 0, repK: '', bot: 0 }; }
+  tankWave(n) {
+    const tk = this.hs.tk;
+    tk.wave = n; tk.left = WAVES[n - 1]; this.spawnAcc = 0;
+    this.sayAll('tk_wave', String(n));
+  }
+  // position (repère du char) du bout du canon et sa direction
+  barrelLocal(tk) {
+    const cy = Math.cos(tk.ty), sy = Math.sin(tk.ty), cp = Math.cos(tk.tp), sp = Math.sin(tk.tp);
+    const dir = new THREE.Vector3(sy * cp, sp, cy * cp);
+    const pivot = new THREE.Vector3(sy * 1.55, 0.28 + 0.42, -0.4 + cy * 1.55);
+    return { pivot, dir, tip: pivot.clone().addScaledVector(dir, 4.7) };
+  }
+  tankFire(car) {
+    const hs = this.hs, tk = hs.tk;
+    if (tk.rel > 0 || hs.s === 'fin') return;
+    tk.rel = 2.4; tk.shots++;
+    const b = car.body, q = new THREE.Quaternion(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+    const { dir, tip } = this.barrelLocal(tk);
+    tip.applyQuaternion(q).add(new THREE.Vector3(b.position.x, b.position.y, b.position.z));
+    dir.applyQuaternion(q);
+    this.shells.push({ p: tip, v: dir.clone().multiplyScalar(SHELL_V).add(new THREE.Vector3(b.velocity.x, b.velocity.y, b.velocity.z)), t: 0 });
+    // recul
+    b.velocity.x -= dir.x * 0.5; b.velocity.z -= dir.z * 0.5;
+  }
+  shellBoom(p) {
+    const tk = this.hs.tk, P = this.phys;
+    const n = this.police.blast(p.x, p.z, 8.5);
+    tk.kills += n;
+    if (n >= 4 && !(this.cool.multi > 0)) { this.cool.multi = 10; this.sayAll('tk_multi'); }
+    if (n) this.modeEv(`Obus : ${n} voiture${n > 1 ? 's' : ''} de police`);
+    this.net.broadcast('boom', { x: p.x, y: Math.max(0.3, p.y), z: p.z });
+    P.explode(p.x, Math.max(0.3, p.y), p.z, 6, 9000);
+    const c = P.cars[0]; if (c) { const bp = c.body.position, d = Math.hypot(bp.x - p.x, bp.y - p.y, bp.z - p.z); if (d < 7) tk.hp -= 14 * (1 - d / 7); }
+  }
+  tankTick(dt) {
+    const hs = this.hs, P = this.phys, tk = hs.tk, car = P.cars[0], Pol = this.police;
+    if (!car || !tk) return;
+    const b = car.body;
+    const tq = new THREE.Quaternion(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+    const tf = new THREE.Vector3(0, 0, 1).applyQuaternion(tq), tyaw = Math.atan2(tf.x, tf.z);
+    if (hs.s === 'count' && hs.stT <= 0) { hs.s = 'jeu'; hs.tl = 0; this.tankWave(1); }
+    const playing = hs.s === 'jeu' || hs.s === 'vague';
+    if (hs.s === 'jeu') hs.tl += dt;
+    const rot = (cur, want, sp) => { let d = want - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); return cur + Math.max(-sp * dt, Math.min(sp * dt, d)); };
+    // la tourelle tourne lentement vers là où vise le canonnier
+    const A2 = this.tAim;
+    if (!tk.jam) { tk.ty = rot(tk.ty, A2.ty, 1.15); tk.tp += Math.max(-0.6 * dt, Math.min(0.6 * dt, A2.tp - tk.tp)); }
+    // mitrailleuse : un joueur, sinon le mitrailleur automatique
+    let mgOn = false; tk.bot = 0;
+    if (car.seats[2]) { tk.my = rot(tk.my, A2.my, 4); tk.mp += (A2.mp - tk.mp) * Math.min(1, dt * 8); mgOn = !!this.mgWant && !tk.hot; }
+    else if (playing && hs.s === 'jeu') {
+      let best = -1, bd = 55 * 55;
+      for (let i = 0; i < Pol.st.length; i++) if (Pol.st[i] === 1) { const d = (Pol.x[i] - b.position.x) ** 2 + (Pol.z[i] - b.position.z) ** 2; if (d < bd) { bd = d; best = i; } }
+      if (best >= 0) {
+        const want = Math.atan2(Pol.x[best] - b.position.x, Pol.z[best] - b.position.z) - tyaw;
+        tk.my = rot(tk.my, want, 2.2); tk.mp *= 0.9;
+        let e = want - tk.my; e = Math.atan2(Math.sin(e), Math.cos(e));
+        mgOn = Math.abs(e) < 0.12 && !tk.hot; tk.bot = 1;
+      }
+    }
+    tk.mgOn = mgOn ? 1 : 0;
+    if (mgOn) {
+      tk.heat += dt / 7; if (tk.heat >= 1) { tk.hot = 1; if (car.seats[2]) this.sayAll('tk_chaud'); }
+      this.mgAcc += dt * (tk.bot ? 5 : 11);
+      const wy = tyaw + tk.my;
+      const ox = b.position.x + Math.sin(tyaw) * -0.4, oz = b.position.z + Math.cos(tyaw) * -0.4;
+      while (this.mgAcc >= 1) {
+        this.mgAcc--;
+        if (tk.mp > 0.35) continue; // tir en l'air
+        const a = wy + (Math.random() - 0.5) * (tk.bot ? 0.09 : 0.045);
+        const i = Pol.ray(ox, oz, Math.sin(a), Math.cos(a), 95);
+        if (i >= 0 && Math.random() < (tk.bot ? 0.55 : 0.85)) { Pol.hp[i] -= 1; if (Pol.hp[i] <= 0 && Pol.kill(i, 0)) tk.kills++; }
+      }
+    } else { tk.heat = Math.max(0, tk.heat - dt / 4); if (tk.hot && tk.heat < 0.25) tk.hot = 0; }
+    tk.rel = Math.max(0, tk.rel - dt);
+    // obus en vol
+    const boxes = champsLayout().boxes;
+    for (const sh of this.shells) {
+      for (let k = 0; k < 4 && !sh.dead; k++) {
+        const h = dt / 4;
+        sh.p.addScaledVector(sh.v, h); sh.v.y -= GRAV * h; sh.t += h;
+        const p = sh.p;
+        if (p.y <= 0.05 || (p.y < 2.2 && Pol.near(p.x, p.z, 2.4) >= 0) || boxes.some((bx) => Math.abs(p.x - bx.x) < bx.hx + 0.3 && Math.abs(p.z - bx.z) < bx.hz + 0.3 && p.y < bx.hy * 2 + 0.3) || Math.abs(p.x) > 150 || Math.abs(p.z) > 150) { sh.dead = true; this.shellBoom(p); }
+        if (sh.t > 5) sh.dead = true;
+      }
+    }
+    this.shells = this.shells.filter((x) => !x.dead);
+    tk.sh = this.shells.map((x) => [+x.p.x.toFixed(1), +x.p.y.toFixed(1), +x.p.z.toFixed(1)]);
+    // la police
+    if (playing) {
+      const foot = [];
+      if (this.me.mode === 'foot') foot.push({ id: this.myId(), x: this.me.pos.x, z: this.me.pos.z });
+      for (const [id, d] of this.dummies) if (d.mode === 'foot' && d.target) foot.push({ id, x: d.target.x, z: d.target.z });
+      const sp = Math.hypot(b.velocity.x, b.velocity.z);
+      const out = Pol.step(dt, { tx: b.position.x, tz: b.position.z, vx: b.velocity.x, vz: b.velocity.z, speed: sp, foot });
+      if (out.crushed) { tk.kills += out.crushed; if (!(this.cool.ecr > 0)) { this.cool.ecr = 12; this.sayAll('tk_ecrase'); } }
+      if (out.foot.length) this.net.broadcast('shot', { ids: out.foot });
+      for (let k = 0; k < out.tank; k++) {
+        tk.hp -= 0.22 * (1 + tk.wave * 0.05);
+        const r = Math.random();
+        if (r < 0.012 && !tk.fire) { tk.fire = 1; this.sayAll('tk_feu'); }
+        else if (r < 0.02 && !tk.track) { tk.track = 1; this.sayAll('tk_chenille'); }
+        else if (r < 0.028 && !tk.jam) { tk.jam = 1; this.sayAll('tk_tourelle'); }
+      }
+      if (Math.random() < dt / 40 && !(this.cool.mega > 0)) { this.cool.mega = 30; this.sayAll('tk_megaphone'); }
+    }
+    if (tk.fire && playing) tk.hp -= dt * 1.6;
+    // réparations : le mécano (clic maintenu), sinon un petit mécano automatique, lent
+    const rate = car.seats[3] ? (this.repWant ? 1 : 0) : playing ? 0.3 : 0;
+    tk.repK = '';
+    if (rate > 0) {
+      const job = tk.fire ? ['fire', 1.6, 'Extincteur'] : tk.track ? ['track', 3, 'Chenille'] : tk.jam ? ['jam', 2.2, 'Tourelle'] : null;
+      if (job) {
+        tk.rep += (dt * rate) / job[1]; tk.repK = job[2];
+        if (tk.rep >= 1) { tk.rep = 0; tk[job[0]] = 0; this.modeEv(`Réparé : ${job[2].toLowerCase()}`); }
+      } else if (tk.hp < 100) { tk.hp = Math.min(100, tk.hp + dt * 5 * (car.seats[3] ? rate : 0.12)); tk.repK = 'Blindage'; tk.rep = 0; }
+    }
+    if (!rate) tk.rep = Math.max(0, tk.rep - dt * 0.1);
+    car.pannes = tk.track ? ['chenille'] : [];
+    // les vagues
+    tk.al = Pol.alive();
+    if (hs.s === 'jeu') {
+      this.spawnAcc += dt * (3 + tk.wave * 0.6);
+      while (this.spawnAcc >= 1 && tk.left > 0 && tk.al < maxAlive(tk.wave)) { this.spawnAcc--; if (!Pol.spawn(tk.wave, b.position.x, b.position.z)) break; tk.left--; tk.al++; }
+      if (this.spawnAcc > 3) this.spawnAcc = 3;
+      if (tk.left <= 0 && tk.al === 0) {
+        if (tk.wave >= WAVES.length) { hs.s = 'fin'; hs.win = 1; this.sayAll('tk_win'); this.tankBest(); }
+        else { hs.s = 'vague'; hs.stT = 9; tk.hp = Math.min(100, tk.hp + 20); this.sayAll('tk_vague'); }
+      }
+    }
+    if (hs.s === 'vague' && hs.stT <= 0) { hs.s = 'jeu'; this.tankWave(tk.wave + 1); }
+    tk.hp = Math.max(0, tk.hp);
+    if (playing && tk.hp <= 0) {
+      hs.s = 'fin'; hs.win = 0; this.sayAll('tk_fin'); this.tankBest();
+      this.net.broadcast('boom', { x: b.position.x, y: b.position.y + 1, z: b.position.z });
+      b.velocity.y += 6; b.angularVelocity.x += 1.5;
+      for (const c of P.cars) { if (c.seats.some(Boolean)) { c.ejectReq = c.seats.filter(Boolean); c.ejectSent = false; } }
+    }
+  }
+  tankBest() { const tk = this.hs.tk, best = +(localStorage.getItem('tass-tank') || 0); const sc = tk.wave * 1000 + tk.kills; if (sc > best) localStorage.setItem('tass-tank', String(sc)); tk.best = Math.max(best, sc); }
   modeEv(txt) { const hs = this.hs; hs.evId = (hs.evId || 0) + 1; hs.ev.push([hs.evId, txt, 0]); if (hs.ev.length > 10) hs.ev.splice(0, hs.ev.length - 10); }
   modeTick(dt) {
     const hs = this.hs, P = this.phys;
     hs.stT -= dt;
     P.events = [];
     if (hs.gm === 'coop') { this.coopTick(dt); return; }
+    if (hs.gm === 'tank') { this.tankTick(dt); return; }
     if (hs.s === 'count' && hs.stT <= 0) { hs.s = hs.gm === 'trou' ? 'jeu' : 'course'; hs.tl = 0; P.lockStunt = false; this.modeSetup(); }
     if (hs.gm === 'trou') {
       if (hs.s === 'jeu') hs.tl += dt;
@@ -477,7 +647,12 @@ export class Game {
     snap.st = { ...st, ev: [...st.ev], lamps: st.lamps.map((l) => [+l[0].toFixed(2), +l[1].toFixed(2), +l[2].toFixed(2), l[3]]) };
     this.applySnap(snap, true);
     this.snapT -= dt;
-    if (this.snapT <= 0 && this.net.online) { this.snapT = SNAP_DT; this.net.send({ t: 's', ...snap, cars: this.deltaCars(snap.cars, st.gen), T: performance.now() }); }
+    if (this.snapT <= 0 && this.net.online) {
+      this.snapT = SNAP_DT;
+      const msg = { t: 's', ...snap, cars: this.deltaCars(snap.cars, st.gen), T: performance.now() };
+      if (this.police && (this.polN = (this.polN || 0) + 1) % 3 === 0) msg.pol = this.police.encode(); // la police : 10 fois par seconde
+      this.net.send(msg);
+    }
   }
 
   // fin de la prise : points x photo, défi réussi ?
@@ -509,6 +684,7 @@ export class Game {
     return out;
   }
   receiveSnap(m) {
+    if (m.pol) { this.ensurePolView(); this.polView.push(decodePolice(m.pol), performance.now() / 1000); }
     if (m.cars) {
       if (this.fullGen !== m.st.gen) { this.fullGen = m.st.gen; this.fullCars = null; }
       const base = this.fullCars;
@@ -608,6 +784,7 @@ export class Game {
   }
 
   modeEnterLabel(st) {
+    if (st.gm === 'tank') return st.s === 'attente' ? 'COMMENCER' : st.s === 'fin' ? 'REJOUER' : '';
     if (st.gm === 'coop') return st.s === 'attente' ? 'COMMENCER' : st.s === 'jeu' ? 'RECOMMENCER L\'ESSAI' : st.s === 'fin' ? 'REJOUER' : '';
     if (st.s === 'attente') return st.gm === 'trou' ? 'COMMENCER LA COURSE' : 'COMMENCER (manche 1)';
     if (st.s === 'pose') return `PARTEZ ! (manche ${st.manche || 1})`;
@@ -620,7 +797,12 @@ export class Game {
     const team = (t, txt) => `<b style="color:${T[t].css}">${T[t].name} ${txt}</b>`;
     const solo = this.solo, myT = this.teamOf(this.myId());
     let phase = '', line = '', scr = {};
-    if (gm === 'coop') {
+    if (gm === 'tank') {
+      const tk = st.tk || {}, w = tk.wave || 0, rest = (tk.left || 0) + (tk.al || 0);
+      phase = { attente: 'En attente', count: 'ILS ARRIVENT…', jeu: `● VAGUE ${w}/${WAVES.length}`, vague: 'VAGUE REPOUSSÉE', fin: st.win ? 'VICTOIRE' : 'CHAR DÉTRUIT' }[st.s] || '';
+      line = `Vague <b>${w || 1}/${WAVES.length}</b> · police restante : <b>${rest}</b> · voitures détruites : <b>${tk.kills || 0}</b>`;
+      scr = { title: 'AVIS DE RECHERCHE · CHAR VOLÉ', timer: String(tk.kills || 0), cars: 'VOITURES DE POLICE DÉTRUITES', note: `Vague ${w || 1} sur ${WAVES.length}` };
+    } else if (gm === 'coop') {
       const D = COOP_LEVELS[st.lv || 0] || COOP_LEVELS[0], c = (st.cnt || [0])[0], n = (st.need || [0])[0];
       phase = { attente: 'En attente', count: 'PRÊTS…', jeu: '● ESSAI EN COURS', reussi: 'RÉUSSI !', fin: 'TERMINÉ' }[st.s] || '';
       line = `Essai n°${(st.lv || 0) + 1}/${COOP_LEVELS.length} : <b>${D.name}</b> · voitures dans le trou : <b>${c} / ${n}</b>`;
@@ -641,7 +823,8 @@ export class Game {
     }
     hud.top(`${GM_NAMES[gm]} <span class="phase ${st.s === 'jeu' || st.s === 'course' ? 'take' : st.s}">${phase}</span>`, st.s === 'jeu' || st.s === 'course' ? mmss(st.tl) : st.s === 'count' ? String(Math.max(1, Math.ceil(st.stT))) : '', line, false);
     this.arena.drawScreen({ ...scr, color: st.s === 'jeu' || st.s === 'course' ? '#ff4040' : '#7fd4ff' });
-    const intro = gm === 'coop' ? `Crash-Trou en équipe : ${COOP_LEVELS.length} essais de plus en plus durs. À chaque essai, mettez TOUTES les voitures dans le trou.<br>Chaque voiture a son caractère (Guimauve, Brique, Toupie, Fusée…). Poussez à deux, prenez la grue, sautez, évitez le laser.` : gm === 'trou' ? (solo ? 'Mets les 25 voitures ORANGE dans le trou le plus vite possible.' : 'Deux équipes, 25 voitures chacune. La première équipe qui a mis toutes ses voitures dans le trou gagne.') + '<br>Certaines sont en panne (pneu crevé, moteur HS, double volant, remorque…) : poussez-les à deux, ou prenez le chariot et la grue.'
+    const intro = gm === 'tank' ? `Vous avez volé un char d'assaut, perdus au milieu des champs. Toute la police arrive : ${WAVES.length} vagues, de plus en plus nombreuses (jusqu'à ${WAVES[WAVES.length - 1]} voitures !).<br>4 postes dans le char : <b>pilote</b>, <b>canonnier</b> (obus), <b>mitrailleur</b>, <b>mécano</b> (répare le feu, la chenille, la tourelle). Tab pour changer de poste. Écrasez-les !`
+      : gm === 'coop' ? `Crash-Trou en équipe : ${COOP_LEVELS.length} essais de plus en plus durs. À chaque essai, mettez TOUTES les voitures dans le trou.<br>Chaque voiture a son caractère (Guimauve, Brique, Toupie, Fusée…). Poussez à deux, prenez la grue, sautez, évitez le laser.` : gm === 'trou' ? (solo ? 'Mets les 25 voitures ORANGE dans le trou le plus vite possible.' : 'Deux équipes, 25 voitures chacune. La première équipe qui a mis toutes ses voitures dans le trou gagne.') + '<br>Certaines sont en panne (pneu crevé, moteur HS, double volant, remorque…) : poussez-les à deux, ou prenez le chariot et la grue.'
       : `Une voiture par équipe, ${CHARS_LAPS} tours de piste. La première arrivée marque 1 point (premier à ${CHARS_WIN}).<br>Après chaque manche, chaque équipe pose un nouvel accessoire sur la piste. Voiture cassée ? grue, chariot, ou poussez-la à deux.`;
     { const sb = document.getElementById('start'); if (sb && sb.dataset.gm !== gm) { sb.dataset.gm = gm; sb.textContent = 'Commencer la partie'; } }
     hud.wait(st.s === 'attente', `${intro}<br><br>` + (this.isHost ? (IS_MOBILE ? 'Appuie sur <b>Commencer</b>.' : 'Appuie sur <b>Entrée</b> pour commencer.') : 'L\'hôte va lancer la partie…'), this.isHost, solo ? '' : this.net.code);
@@ -652,6 +835,17 @@ export class Game {
     const team = (t) => `<span style="color:${T[t].css}">${T[t].name}</span>`;
     if (s === 'jeu' || s === 'course') A.alarm();
     if (s === 'attente' && st.gm === 'chars') { const ct = CAR_TYPES[charsType(st)]; hud.big(`Manche ${st.manche || 1} : ${ct.name}`, '#ffc61a', 6, ct.desc); }
+    if (st.gm === 'tank') {
+      const tk = st.tk || {};
+      if (s === 'count') { hud.big('ILS ARRIVENT !', '#4fa0ff', 3.5, 'Montez dans le char (E) : pilote, canonnier, mitrailleur, mécano.'); A.alarm(); }
+      if (s === 'jeu') { hud.big(`VAGUE ${tk.wave || 1}`, '#ff4040', 3, `${WAVES[(tk.wave || 1) - 1]} voitures de police`); A.alarm(); }
+      if (s === 'vague') { hud.big('VAGUE REPOUSSÉE !', '#9be02a', 4, 'Le char récupère un peu de blindage. La suivante arrive…'); A.success(); }
+      if (s === 'fin') {
+        const txt = `Vague ${tk.wave} · ${tk.kills} voitures de police détruites${tk.best ? ` · record : vague ${Math.floor(tk.best / 1000)}, ${tk.best % 1000} voitures` : ''}<br>Entrée pour rejouer.`;
+        if (st.win) { hud.big('LA POLICE ABANDONNE !', '#9be02a', 12, txt); A.success(); } else { hud.big('CHAR DÉTRUIT', '#ff4040', 12, txt); A.fail(); }
+      }
+      return;
+    }
     if (st.gm === 'coop') {
       const D = COOP_LEVELS[st.lv || 0] || COOP_LEVELS[0];
       if (s === 'count') { hud.big(`Essai n°${(st.lv || 0) + 1} : ${D.name}`, '#ffc61a', 5.5, D.brief); A.alarm(); }
@@ -707,9 +901,9 @@ export class Game {
       const c = kind === 'car' ? new CarMesh(this.scene, spec, i) : new EnginMesh(this.scene, spec, i);
       c.apply([spec.x, V.spawnY - 0.08, spec.z, 0, Math.sin(spec.yaw / 2), 0, Math.cos(spec.yaw / 2), 0, 0, 0, 0, V.rest, V.rest, V.rest, V.rest, 0, 0, 0]);
       if (spec.rocket) { const r = makeRocket(3.2); r.position.set(0, 1.45, -0.3); c.group.add(r); c.rocket = r; }
-      if (L.dark && kind !== 'remorque') {
+      if ((L.dark || spec.tank) && kind !== 'remorque') {
         const sp = new THREE.SpotLight(0xffe6b0, 60, 40, 0.5, 0.7, 1.4);
-        const front = kind === 'car' ? 2.1 : V.hz + 0.2;
+        const front = spec.tank ? 3.3 : kind === 'car' ? 2.1 : V.hz + 0.2;
         sp.position.set(0, 0.25, front); sp.target.position.set(0, -0.6, front + 10);
         c.group.add(sp, sp.target); c.headlight = sp;
       }
@@ -728,6 +922,7 @@ export class Game {
     for (const l of this.lamps) this.scene.remove(l);
     this.lamps = (L.lamps || []).map(() => this.makeLamp());
     this.seenEv = 0; this.booms = [];
+    if (L.tank) this.ensurePolView();
     this.me.mode = 'foot'; this.me.seat = null; this.prevSeat = null; this.ejected = null;
     this.respawn();
   }
@@ -745,6 +940,12 @@ export class Game {
   }
 
   respawn() {
+    const tc = this.st.gm === 'tank' && this.cars[0];
+    if (tc && tc.pos.lengthSq() > 1) {
+      const a = tc.yaw() + Math.PI / 2, d = 5 + (this.mySlot % 4);
+      this.me.pos.set(Math.max(-145, Math.min(145, tc.pos.x + Math.sin(a) * d)), 0, Math.max(-145, Math.min(145, tc.pos.z + Math.cos(a) * d))); this.me.vel.set(0, 0, 0); this.me.mode = 'foot';
+      this.me.yaw = a; this.wantYaw = a; return;
+    }
     const sp = spawnPoint(this.mySlot);
     this.me.pos.set(sp.x, 0, sp.z); this.me.vel.set(0, 0, 0); this.me.mode = 'foot';
     this.me.yaw = sp.yaw;
@@ -760,7 +961,9 @@ export class Game {
     if (seat && (!had || had.car !== seat.car || had.idx !== seat.idx)) {
       const c = this.cars[seat.car];
       this.me.mode = 'seat'; this.me.seat = seat; this.wantYaw = Math.PI; this.wantPitch = -0.08;
-      this.chase = c.kind !== 'car';
+      this.chase = c.kind !== 'car' || !!c.spec?.tank;
+      if (c.spec?.tank && (seat.idx === 1 || seat.idx === 2)) { this.wantYaw = c.yaw() + Math.PI; this.wantPitch = -0.04; }
+      if (c.spec?.tank) this.hud.big(`Poste : ${TANK_SEATS[seat.idx]}`, '#9be02a', 2.2, ['ZQSD pour rouler (il tourne sur place). Tab : changer de poste.', 'Vise avec la souris, clic gauche : TIRER un obus. Clic droit : viseur.', 'Clic gauche maintenu : mitrailleuse. Attention à la surchauffe.', 'Clic gauche maintenu : réparer (feu, chenille, tourelle, blindage).'][seat.idx]);
       A.door(c.pos);
     }
     if (!seat && had) {
@@ -829,7 +1032,8 @@ export class Game {
     if (me.mode === 'seat') {
       const c = this.cars[me.seat.car];
       me.yaw = input.yaw; me.pitch = input.pitch;
-      input.yaw = Math.max(Math.PI - 2.3, Math.min(Math.PI + 2.3, input.yaw));
+      if (c?.spec?.tank) this.tankControls(dt, input, c, me.seat.idx);
+      else input.yaw = Math.max(Math.PI - 2.3, Math.min(Math.PI + 2.3, input.yaw));
       if (c && me.seat.idx === 0) {
         const engin = c.kind !== 'car';
         const d = {
@@ -853,6 +1057,7 @@ export class Game {
       if (input.flipPressed) this.net.act('flip', { car: me.seat.car });
     } else {
       me.yaw = input.yaw; me.pitch = input.pitch;
+      this.mgSent = this.repSent = false;
       if (this.camZoom) { input.mz *= 0.4; input.mx *= 0.4; }
       me.update(dt, input, {
         colliders: this.arena.colliders, cars: this.cars, walk: this.arena.walk,
@@ -874,6 +1079,144 @@ export class Game {
     }
     this.updateVisuals(dt);
     this.updateHud(dt);
+  }
+
+  // ---------- mode Tank (chez chaque joueur) ----------
+  tankControls(dt, input, c, idx) {
+    const st = this.st, tk = st.tk || {};
+    // changer de poste : Tab (le suivant de libre) ou 1, 2, 3, 4
+    if (input.seatPressed != null) {
+      let to = input.seatPressed;
+      if (to === 'next') { to = -1; for (let k = 1; k < 4; k++) { const j = (idx + k) % 4; if (!c.seats[j]) { to = j; break; } } }
+      if (to >= 0 && to !== idx) { if (c.seats[to]) this.hud.big('Poste occupé', '#ff7a6a', 1.2); else this.net.act('seat', { car: c.id, idx: to }); }
+    }
+    this.camZoom = idx === 1 && input.mouseR;
+    if (idx === 1 || idx === 2) {
+      // ce que vise le réticule (au centre de l'écran) : le sol, ou très loin
+      const cam = this.camera, f = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+      const tgt = f.y < -0.01 ? cam.position.clone().addScaledVector(f, Math.min(400, -cam.position.y / f.y)) : cam.position.clone().addScaledVector(f, 300);
+      this.aimPt = tgt;
+      const cy = c.yaw();
+      const L = idx === 1 ? this.barrelLocal({ ty: tk.ty || 0, tp: 0 }).pivot : new THREE.Vector3(0.55, 1.4, -0.65);
+      const P0 = L.applyQuaternion(c.quat).add(c.pos);
+      const dx = tgt.x - P0.x, dz = tgt.z - P0.z, dh = Math.hypot(dx, dz), dy = tgt.y - P0.y;
+      const yaw = Math.atan2(dx, dz) - cy;
+      let pitch = Math.atan2(dy, dh);
+      if (idx === 1) pitch += 0.5 * Math.asin(Math.min(1, (GRAV * dh) / (SHELL_V * SHELL_V))); // l'obus tombe un peu : on vise plus haut
+      this.aimT = (this.aimT || 0) - dt;
+      const key = `${yaw.toFixed(3)},${pitch.toFixed(3)}`;
+      if (this.aimT <= 0 && key !== this.aimKey) { this.aimT = 0.05; this.aimKey = key; this.net.act('aim', idx === 1 ? { car: c.id, ty: yaw, tp: pitch } : { car: c.id, my: yaw, mp: pitch }); }
+    }
+    if (idx === 1 && input.hornPressed) {
+      if ((tk.rel || 0) > 0) this.hud.big('Rechargement…', '#ffc61a', 0.8); else this.net.act('fire', { car: c.id });
+    }
+    const hold = !!input.mouseL;
+    if (idx === 2 && hold !== !!this.mgSent) { this.mgSent = hold; this.net.act('mg', { car: c.id, on: hold ? 1 : 0 }); }
+    if (idx === 3 && hold !== !!this.repSent) { this.repSent = hold; this.net.act('rep', { car: c.id, on: hold ? 1 : 0 }); }
+    if (idx !== 2 && this.mgSent) { this.mgSent = false; }
+    if (idx !== 3 && this.repSent) { this.repSent = false; }
+    if (idx === 3 && hold && tk.repK && Math.random() < dt * 6) A.wrench();
+  }
+  ensurePolView() { if (!this.polView) this.polView = new PoliceView(this.scene); }
+  tankVisuals(dt) {
+    const st = this.st, tk = st.tk, c = this.cars[0];
+    if (!tk || !c || !c.turret) return;
+    c.ty = tk.ty; c.tp = tk.tp; c.my = tk.my; c.mp = tk.mp; c.mgOn = tk.mgOn;
+    const toW = (v) => v.applyQuaternion(c.quat).add(c.pos);
+    // coup de canon : recul, flamme, fumée, gros bruit
+    if (this.lastShots == null || st.gen !== this.tkGen) { this.lastShots = tk.shots; this.tkGen = st.gen; this.lastHp = tk.hp; }
+    if (tk.shots !== this.lastShots) {
+      this.lastShots = tk.shots; c.recoil = 1;
+      const { tip, dir } = this.barrelLocal(tk);
+      const p = toW(tip), d = dir.applyQuaternion(c.quat);
+      this.fx.flash(p);
+      for (let i = 0; i < 14; i++) this.fx.spawn(p.clone(), { color: i < 5 ? 0xffd070 : 0x8a8a8a, size: i < 5 ? 1.2 : 1.6, grow: 3, life: i < 5 ? 0.25 : 1.8, opacity: i < 5 ? 1 : 0.5, additive: i < 5, vel: d.clone().multiplyScalar(4 + Math.random() * 6).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 1.5, (Math.random() - 0.5) * 3)) });
+      for (let i = 0; i < 8; i++) this.fx.dust(c.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, -0.9, (Math.random() - 0.5) * 6)), 1);
+      A.cannon(p);
+      this.shake = Math.max(this.shake, Math.max(0, 1 - this.camera.position.distanceTo(p) / 40));
+    }
+    // mitrailleuse : traçantes et bruit
+    this.mgFx = (this.mgFx || 0) - dt;
+    if (tk.mgOn && this.mgFx <= 0 && this.polView) {
+      this.mgFx = tk.bot ? 0.16 : 0.08;
+      const cy = Math.cos(tk.ty), sy = Math.sin(tk.ty);
+      const base = new THREE.Vector3(sy * -0.25 + cy * 0.55, 0.28 + 0.78 + 0.32, -0.4 + cy * -0.25 - sy * 0.55);
+      const dir = new THREE.Vector3(Math.sin(tk.my) * Math.cos(tk.mp), Math.sin(tk.mp), Math.cos(tk.my) * Math.cos(tk.mp));
+      const from = toW(base.addScaledVector(dir, 1.5)), dw = dir.applyQuaternion(c.quat);
+      dw.x += (Math.random() - 0.5) * 0.04; dw.y += (Math.random() - 0.5) * 0.03; dw.z += (Math.random() - 0.5) * 0.04;
+      const to = from.clone().addScaledVector(dw, 95);
+      this.polView.tracer(from, to, [1.8, 1.3, 0.4], 0.12);
+      A.mgShot();
+    }
+    // obus en vol : petites boules lumineuses
+    if (!this.shellMeshes) {
+      this.shellMeshes = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe0a0, toneMapped: false })); m.visible = false; this.scene.add(m); return m; });
+    }
+    this.shellMeshes.forEach((m, i) => { const sp = (tk.sh || [])[i]; m.visible = !!sp; if (sp) { m.position.set(sp[0], sp[1], sp[2]); if (Math.random() < 0.5) this.fx.smoke(m.position.clone(), 0x777777); } });
+    // balles sur le blindage
+    if (tk.hp < this.lastHp - 0.05 && st.s !== 'fin') {
+      const p = toW(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 1.2 - 0.2, (Math.random() - 0.5) * 6));
+      this.fx.sparks(p, 6); A.ting(p);
+      if (this.me.mode === 'seat' && this.me.seat?.car === 0) { this.shake = Math.max(this.shake, 0.25); if (tk.hp < this.lastHp - 3) this.hud.hit(); }
+    }
+    this.lastHp = tk.hp;
+    // char en feu, ou détruit
+    this.tkFxT = (this.tkFxT || 0) - dt;
+    if (this.tkFxT <= 0) {
+      this.tkFxT = 0.05;
+      if (tk.fire || (st.s === 'fin' && !st.win)) {
+        const p = toW(new THREE.Vector3((Math.random() - 0.5) * 2, 0.6, -2.2 + Math.random()));
+        this.fx.spawn(p, { color: Math.random() < 0.5 ? 0xff6a10 : 0xffb030, size: 1, grow: 1.8, life: 0.5, opacity: 0.9, additive: true, vel: new THREE.Vector3((Math.random() - 0.5), 3, (Math.random() - 0.5)) });
+        this.fx.smoke(p.clone().setY(p.y + 1), 0x1a1a1a);
+      } else if (tk.hp < 35) this.fx.smoke(toW(new THREE.Vector3(0, 0.6, -2.4)), 0x333333);
+    }
+    // la police
+    if (this.polView) {
+      if (this.isHost && this.police) this.polView.fromHost(this.police);
+      this.polView.update(dt, this.t, { fx: this.fx, tank: c.pos, eye: this.camera.position, A, now: performance.now() / 1000 });
+    }
+  }
+  makeTankHud() {
+    if (document.getElementById('tankhud')) return;
+    const css = document.createElement('style');
+    css.textContent = `#tankhud{position:fixed;left:12px;top:12px;z-index:6;pointer-events:none;font:700 13px Arial,sans-serif;color:#eee;text-align:left;text-shadow:0 1px 2px #000;width:min(270px,30vw);background:#0006;padding:8px 10px;border-radius:10px}#tankhud .crew div{white-space:nowrap}
+#tankhud .bar{height:14px;background:#0008;border:2px solid #9be02a;border-radius:8px;overflow:hidden;margin:3px 0}#tankhud .bar i{display:block;height:100%;background:linear-gradient(90deg,#d22,#fc3 40%,#9be02a 70%)}
+#tankhud .tags span{display:inline-block;margin:3px 4px;padding:2px 8px;border-radius:6px;background:#c22;color:#fff}#tankhud .tags span.ok{background:#2a6a2a}
+#tankhud .crew{font-weight:600;font-size:12px;opacity:.9}#tankhud .sm{height:6px;border-color:#fc3}#tankhud .sm i{background:#fc3}
+#tank-cross{position:fixed;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;z-index:6;pointer-events:none;border:2px solid #9be02a;border-radius:50%;box-shadow:0 0 6px #000}
+#tank-cross:before,#tank-cross:after{content:'';position:absolute;background:#9be02a}#tank-cross:before{left:50%;top:-12px;bottom:-12px;width:2px;margin-left:-1px}#tank-cross:after{top:50%;left:-12px;right:-12px;height:2px;margin-top:-1px}
+#tank-cross.mg{width:24px;height:24px;margin:-12px 0 0 -12px;border-color:#fc3}#tank-cross.mg:before,#tank-cross.mg:after{background:#fc3}#tank-cross.zoom{width:120px;height:120px;margin:-60px 0 0 -60px}`;
+    document.head.appendChild(css);
+    const el = document.createElement('div'); el.id = 'tankhud'; document.body.appendChild(el);
+    const cr = document.createElement('div'); cr.id = 'tank-cross'; cr.className = 'hidden'; document.body.appendChild(cr);
+  }
+  tankHud(st) {
+    if (!document.getElementById('tankhud')) this.makeTankHud();
+    const el = document.getElementById('tankhud'), cr = document.getElementById('tank-cross');
+    const tk = st.tk || {}, c = this.cars[0], me = this.me;
+    const seat = me.mode === 'seat' && me.seat?.car === 0 ? me.seat.idx : -1;
+    cr.classList.toggle('hidden', !(seat === 1 || seat === 2));
+    cr.classList.toggle('mg', seat === 2); cr.classList.toggle('zoom', seat === 1 && !!this.camZoom);
+    const tags = [];
+    if (tk.fire) tags.push('🔥 EN FEU');
+    if (tk.track) tags.push('⛓ CHENILLE CASSÉE');
+    if (tk.jam) tags.push('⚙ TOURELLE BLOQUÉE');
+    if (tk.hot) tags.push('🌡 MITRAILLEUSE EN SURCHAUFFE');
+    const canon = tk.rel > 0 ? `Canon : recharge ${tk.rel.toFixed(1)} s` : '<b style="color:#9be02a">Canon : PRÊT</b>';
+    const crew = TANK_SEATS.map((n, i) => { const id = c?.seats?.[i]; return `<div>${i + 1}. ${n} : ${id ? esc(id === this.myId() ? 'toi' : this.nameOf(id)) : i === 2 ? '<i>auto</i>' : i === 3 ? '<i>auto (lent)</i>' : '<i>vide</i>'}</div>`; }).join('');
+    const rep = tk.repK ? `<div>🔧 ${tk.repK}${tk.rep > 0 ? ` ${Math.round(tk.rep * 100)} %` : ''}</div>` : '';
+    const html = `<div>BLINDAGE ${Math.ceil(tk.hp || 0)} %</div><div class="bar"><i style="width:${Math.max(0, tk.hp || 0)}%"></i></div>
+<div class="tags">${tags.map((t) => `<span>${t}</span>`).join('')}</div><div>${canon}</div><div>Mitrailleuse <span style="color:${tk.hot ? '#f55' : '#fc3'}">${Math.round((tk.heat || 0) * 100)} %</span></div>${rep}<div class="crew">${crew}</div>`;
+    if (html !== this._tkh) { this._tkh = html; el.innerHTML = html; }
+    el.style.display = st.s === 'attente' ? 'none' : '';
+  }
+  tankCtl(idx, st) {
+    const tk = st.tk || {};
+    const sw = ['Tab', 'door', 'Changer de poste (1 à 4)'];
+    if (idx === 0) return [['ZQSD', 'wheel', 'Rouler (tourne sur place)'], ['Espace', 'brake', 'Frein'], sw, ['C', 'camera', 'Caméra'], ['R', 'flip', 'Remettre droit'], ['E', 'door', 'Sortir']];
+    if (idx === 1) return [['Clic G', 'camera', tk.rel > 0 ? 'Recharge…' : 'TIRER (obus)'], ['Clic D', 'camera', 'Viseur (zoom)'], sw, ['E', 'door', 'Sortir']];
+    if (idx === 2) return [['Clic G', 'camera', tk.hot ? 'Surchauffe…' : 'Mitrailleuse (maintenir)'], sw, ['E', 'door', 'Sortir']];
+    return [['Clic G', 'flip', 'Réparer (maintenir)'], sw, ['E', 'door', 'Sortir']];
   }
 
   // accessoires pour les collisions du mannequin (sauf les plats et ceux qu'on porte)
@@ -930,7 +1273,7 @@ export class Game {
     for (const c of this.cars) {
       if (c.upright() < 0.3) continue;
       if (c.kind !== 'car' && !(st.s === 'prep' || st.s === 'attente')) continue;
-      const d = Math.hypot(c.pos.x - this.me.pos.x, c.pos.z - this.me.pos.z) - (c.V.hz - 2);
+      const d = Math.hypot(c.pos.x - this.me.pos.x, c.pos.z - this.me.pos.z) - (c.spec?.tank ? 3 : c.V.hz - 2);
       if (d < bd && Math.abs(c.pos.y - this.me.pos.y) < 2.8 && (c.seats || []).some((x) => !x)) { bd = d; best = c; }
     }
     return best;
@@ -1049,6 +1392,7 @@ export class Game {
         this.fx.smoke(p.clone().addScaledVector(back, 1.5), 0x888888);
       }
     }
+    if (this.st.gm === 'tank') this.tankVisuals(dt);
     const seatOf = (id) => { for (const c of this.cars) { const i = (c.seats || []).indexOf(id); if (i >= 0) return { c, i }; } return null; };
     for (const [id, d] of this.dummies) {
       const s = seatOf(id);
@@ -1112,9 +1456,24 @@ export class Game {
     let fov = 75;
     if (me.mode === 'seat' && this.cars[me.seat.car]) {
       const c = this.cars[me.seat.car];
-      if (this.chase) {
+      const tankAim = c.spec?.tank && (me.seat.idx === 1 || me.seat.idx === 2);
+      if (tankAim) {
+        // canonnier / mitrailleur : caméra derrière la tourelle, dans l'axe de la visée (clic droit = viseur du canon)
+        const f = new THREE.Vector3(-Math.sin(me.yaw), 0, -Math.cos(me.yaw));
+        const piv = new THREE.Vector3(me.seat.idx === 1 ? 0 : 0.55, me.seat.idx === 1 ? 1.7 : 1.9, -0.4).applyQuaternion(c.quat).add(c.pos);
+        const want = this.camZoom ? piv.clone().addScaledVector(f, 2.5).setY(piv.y - 0.4) : piv.clone().addScaledVector(f, -8.5).setY(piv.y + 2.3);
+        this.camPos.lerp(want, Math.min(1, dt * (this.camZoom ? 20 : 10)));
+        cam.position.copy(this.camPos);
+        cam.quaternion.setFromEuler(new THREE.Euler(me.pitch, me.yaw, 0, 'YXZ'));
+      } else if (c.spec?.tank && !this.chase) {
+        // pilote sans caméra extérieure : le périscope à l'avant
+        cam.position.copy(new THREE.Vector3(0, 0.75, 2.7).applyQuaternion(c.quat).add(c.pos));
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(me.pitch, me.yaw, 0, 'YXZ'));
+        cam.quaternion.copy(c.quat).multiply(q);
+        this.camPos.copy(cam.position);
+      } else if (this.chase) {
         const yaw = c.yaw();
-        const far = c.kind === 'grue' ? 15 : c.kind === 'chariot' ? 8.5 : 8, up = c.kind === 'grue' ? 7 : 3.2;
+        const far = c.spec?.tank ? 13 : c.kind === 'grue' ? 15 : c.kind === 'chariot' ? 8.5 : 8, up = c.spec?.tank ? 5.5 : c.kind === 'grue' ? 7 : 3.2;
         const want = new THREE.Vector3(-Math.sin(yaw) * far, up, -Math.cos(yaw) * far).add(c.pos);
         this.camPos.lerp(want, Math.min(1, dt * 6));
         cam.position.copy(this.camPos);
@@ -1127,6 +1486,7 @@ export class Game {
         this.camPos.copy(cam.position);
       }
       fov = 75 + Math.min(18, Math.abs(c.speed) * 0.4);
+      if (tankAim) fov = this.camZoom ? 22 : 72;
     } else {
       me.eye(cam.position);
       const roll = me.mode === 'fly' ? this.t * 7 : 0;
@@ -1134,7 +1494,7 @@ export class Game {
       this.camPos.copy(cam.position);
       if (me.speed > 6) fov = 80;
     }
-    if (this.camZoom) fov = 28;
+    if (this.camZoom && !(me.mode === 'seat' && this.cars[me.seat.car]?.spec?.tank)) fov = 28;
     if (sh > 0) { cam.position.x += (Math.random() - 0.5) * sh; cam.position.y += (Math.random() - 0.5) * sh; cam.rotateZ((Math.random() - 0.5) * sh * 0.3); }
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * (this.camZoom ? 10 : 4)); cam.updateProjectionMatrix(); }
     A.setListener(cam.position, new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion));
@@ -1143,16 +1503,17 @@ export class Game {
   updateHud(dt) {
     const st = this.st, L = this.lvl(st), hud = this.hud, me = this.me, id = this.myId();
     hud.update(dt);
-    if (this._gmLbl !== st.gm) { this._gmLbl = st.gm; const lb = document.querySelector('#sub b'); if (lb) lb.textContent = (st.gm || 'cascade') === 'cascade' ? 'LA RÉAL' : 'É.V.A.'; }
+    if (this._gmLbl !== st.gm) { this._gmLbl = st.gm; const lb = document.querySelector('#sub b'); if (lb) lb.textContent = (st.gm || 'cascade') === 'cascade' ? 'LA RÉAL' : st.gm === 'tank' ? 'RADIO' : 'É.V.A.'; }
     const isCam = st.cam === id;
     const timer = st.s === 'count' ? String(Math.max(1, Math.ceil(st.stT))) : st.s === 'take' ? '● REC' : '';
     // « 3, 2, 1, Action ! » en grand pour tout le monde
     const cd = st.s === 'count' ? Math.max(1, Math.ceil(st.stT)) : (st.s === 'take' || st.s === 'jeu' || st.s === 'course') ? 0 : -1;
     if (cd !== this.lastCd) {
       if (cd > 0) { hud.big(`<span style="font-size:2.6em">${cd}</span>`, '#ffd21a', 1.1); A.beep(); }
-      else if (cd === 0 && this.lastCd > 0) { hud.big(st.gm === 'cascade' || !st.gm ? 'ACTION !' : 'PARTEZ !', '#ff4040', 1.6, st.gm === 'trou' ? 'Tout dans le trou !' : st.gm === 'chars' ? `${CHARS_LAPS} tours !` : 'Ça tourne !'); A.beep(true); }
+      else if (cd === 0 && this.lastCd > 0) { hud.big(st.gm === 'cascade' || !st.gm ? 'ACTION !' : 'PARTEZ !', '#ff4040', 1.6, st.gm === 'trou' ? 'Tout dans le trou !' : st.gm === 'chars' ? `${CHARS_LAPS} tours !` : st.gm === 'tank' ? 'La police arrive !' : 'Ça tourne !'); A.beep(true); }
       this.lastCd = cd;
     }
+    if (st.gm === 'tank') this.tankHud(st);
     if (st.gm && st.gm !== 'cascade') this.modeHud(st);
     else {
     const phase = { attente: 'En attente', prep: 'PRÉPARATION', count: 'ACTION !', take: '● PRISE EN COURS', result: 'COUPEZ !', fin: 'Fin du tournage' }[st.s] || '';
@@ -1183,6 +1544,7 @@ export class Game {
       else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches (soulève un tremplin)'], ['Clic D', 'down', 'Descendre (le pose)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher (se soude au sol)' : 'Accrocher'], ...(c.attached ? [['R', 'rotate', 'Tourner la charge']] : []), ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      if (c.spec?.tank) ctl = this.tankCtl(me.seat.idx, st);
       if (IS_MOBILE && this.isHost && st.s === 'prep' && drv) ctl.push(['Entrée', 'camera', 'ACTION !']);
       if (this.isHost && (st.gm || 'cascade') !== 'cascade') { const k = this.modeEnterLabel(st); if (k) ctl.push(['Entrée', 'camera', k]); }
       if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);

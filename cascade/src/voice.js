@@ -35,6 +35,19 @@ export const LINES = {
   retourne: ['Voiture remise sur ses roues.'],
   pousse: ['Les structures sont soudées au sol. Prenez la grue.'],
   lourd: ["Trop lourd pour vos petits bras. C'est soudé au sol. La grue, s'il vous plaît."],
+  tank_intro: ["Ici le Q.G. Vous avez volé un char d'assaut, et toute la police du département est en route. Pilote, canonnier, mitrailleur, mécano : à vos postes."],
+  tank_go: ['Les sirènes approchent. Tout le monde dans le char !'],
+  tk_wave: ['Vague {n}. Encore plus de voitures. Ils ne comprennent pas.', 'Vague {n}. Les renforts arrivent par tous les chemins.', 'Vague {n}. Ils ont appelé les collègues des départements voisins.'],
+  tk_vague: ['Vague repoussée. Mécano, on resserre les boulons.', "Plus une voiture debout. Ça ne va pas durer.", 'Silence radio. Profitez-en, ils reviennent.'],
+  tk_feu: ['Le char est en feu ! Mécano, l\'extincteur !', 'Ça sent le brûlé. Le char brûle !'],
+  tk_chenille: ['Chenille cassée ! On ne bouge plus. Mécano !'],
+  tk_tourelle: ['La tourelle est bloquée ! Mécano, vite !'],
+  tk_chaud: ['La mitrailleuse chauffe trop. Laissez-la refroidir.'],
+  tk_multi: ['Strike ! Toute une rangée de voitures.', 'Un obus, cinq voitures. Excellent rendement.'],
+  tk_ecrase: ['Écrasée. Le char a la priorité.', 'On ne se met pas devant un char.'],
+  tk_megaphone: ['Ici la police. Sortez du char, les mains sur la tête !', 'Police ! Arrêtez le véhicule ! Le gros véhicule vert !', 'Ici la police. Rendez le char, il est à l\'armée !'],
+  tk_fin: ["Le char est détruit. Fin de la balade. Belle course-poursuite quand même."],
+  tk_win: ["Ici le Q.G. La police abandonne ! Il n'y a plus une seule voiture dans le département."],
   coop_intro: ["Bonjour, mannequins. Ici É.V.A. Le protocole Crash-Trou reprend. Vingt essais. Toutes les voitures dans le trou. Ensemble. Je sais, c'est beaucoup demander."],
   coop_ok: ['Essai réussi. Notez que je ne suis pas surprise. Enfin, un peu.', "Toutes dans le trou. On passe à plus difficile. Parce que je le peux.", 'Validé. Votre prime de risque arrive. Elle est symbolique.'],
   coop_fin: ["Vingt essais sur vingt. Je n'ai pas prévu de vingt et unième. Je vais en inventer un."],
@@ -53,7 +66,7 @@ export const LINES = {
 };
 
 // répliques importantes : elles passent toujours (elles coupent les autres)
-const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 12 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset', 'trou_intro', 'chars_intro', 'action_eva', 'gagne_0', 'gagne_1', 'fin_solo', 'manche_0', 'manche_1', 'pose', 'coop_intro', 'coop_ok', 'coop_fin', ...Array.from({ length: 20 }, (_, i) => 'c' + i)]);
+const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 12 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset', 'trou_intro', 'chars_intro', 'action_eva', 'gagne_0', 'gagne_1', 'fin_solo', 'manche_0', 'manche_1', 'pose', 'coop_intro', 'coop_ok', 'coop_fin', 'tank_intro', 'tank_go', 'tk_wave', 'tk_fin', 'tk_win', ...Array.from({ length: 20 }, (_, i) => 'c' + i)]);
 
 let voice = null;
 function pickVoice() {

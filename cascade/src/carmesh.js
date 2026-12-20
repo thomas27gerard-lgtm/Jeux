@@ -7,6 +7,7 @@ import { CAR, VEH } from './physics.js';
 import { typedV, CAR_TYPES } from './cartypes.js';
 import { CAR_COLORS, PANNES } from './levels.js';
 import * as T from './textures.js';
+import { canvasTex } from './textures.js';
 
 const mat = (o) => new THREE.MeshStandardMaterial(o);
 const W = 1.74; // largeur de la caisse (sans les arrondis)
@@ -263,6 +264,7 @@ export class CarMesh {
       g.add(pivot);
       return { pivot, spin, front: i < 2, rot: 0, steer: 0 };
     });
+    if (spec.type === 'tank') { this.bodyG.visible = false; for (const w of this.wheels) w.pivot.visible = false; }
     // panneau de panne
     if (this.pannes.length) {
       const txt = this.pannes.map((p) => PANNES[p]);
@@ -334,6 +336,48 @@ export class CarMesh {
       const chrome = mat({ color: 0xeeeeee, roughness: 0.2, metalness: 1 });
       M(new THREE.BoxGeometry(hw * 2 + 0.12, 0.05, 0.05), chrome, 0, 0.42, 0);
       for (const sx of [-1, 1]) { M(new THREE.CylinderGeometry(0.015, 0.015, 0.5, 6), chrome, sx * 0.7, 0.85, hz - 0.3); M(new THREE.BoxGeometry(0.02, 0.14, 0.22), mat({ color: sx > 0 ? 0xffd21a : 0xe02020 }), sx * 0.7, 1.03, hz - 0.4); }
+    } else if (key === 'tank') {
+      // char d'assaut : chenilles, caisse blindée, tourelle qui tourne, canon, mitrailleuse sur le toit
+      const olive = mat({ color: 0x56622f, roughness: 0.75, metalness: 0.25 }), dark = mat({ color: 0x31381f, roughness: 0.8, metalness: 0.3 });
+      const steel = mat({ color: 0x2a2c2e, roughness: 0.55, metalness: 0.8 });
+      const tread = canvasTex(64, 64, (c, w) => { c.fillStyle = '#1c1c1c'; c.fillRect(0, 0, w, w); c.fillStyle = '#3a3a3a'; for (let i = 0; i < 4; i++) c.fillRect(0, i * 16 + 2, w, 9); c.fillStyle = '#555'; c.fillRect(28, 0, 8, w); }, { repeat: [1, 14] });
+      this.trackTex = tread;
+      const trackM = mat({ map: tread, roughness: 0.9, metalness: 0.3 });
+      for (const sx of [-1, 1]) {
+        const tr = M(new RoundedBoxGeometry(0.64, 0.72, 6.5, 3, 0.3), trackM, sx * 1.45, -0.62, 0);
+        tr.receiveShadow = true;
+        for (let k = 0; k < 6; k++) { const w = M(new THREE.CylinderGeometry(0.3, 0.3, 0.68, 16), dark, sx * 1.45, -0.66, -2.45 + k * 0.98); w.rotation.z = Math.PI / 2; }
+        M(new THREE.BoxGeometry(0.72, 0.06, 6.7), olive, sx * 1.45, -0.2, 0); // garde-boue
+      }
+      M(new THREE.BoxGeometry(2.3, 0.7, 6.0), olive, 0, -0.45, 0); // caisse basse
+      M(new THREE.BoxGeometry(3.5, 0.42, 5.6), olive, 0, 0.06, -0.25); // caisse haute
+      const glacis = M(new THREE.BoxGeometry(3.3, 0.16, 1.5), olive, 0, -0.08, 2.9); glacis.rotation.x = 0.38;
+      M(new THREE.BoxGeometry(3.2, 0.5, 0.2), dark, 0, -0.1, -3.1); // arrière
+      for (const sx of [-1, 1]) { const ex = M(new THREE.CylinderGeometry(0.13, 0.13, 0.4, 10), steel, sx * 0.9, 0.05, -3.25); ex.rotation.x = Math.PI / 2; M(new THREE.BoxGeometry(0.5, 0.3, 0.9), dark, sx * 1.45, 0.42, -2.3); }
+      const tur = (this.turret = new THREE.Group()); tur.position.set(0, 0.28, -0.4); g.add(tur);
+      const TM = (geo, m, x, y, z, par = tur) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; par.add(o); return o; };
+      TM(new RoundedBoxGeometry(2.15, 0.72, 2.9, 3, 0.18), olive, 0, 0.38, 0);
+      TM(new THREE.CylinderGeometry(1.2, 1.3, 0.2, 24), dark, 0, 0.06, 0);
+      TM(new THREE.BoxGeometry(1.0, 0.6, 0.5), dark, 0, 0.4, 1.5); // masque du canon
+      TM(new THREE.BoxGeometry(1.3, 0.5, 0.7), olive, 0, 0.35, -1.65); // panier arrière
+      const hatch = TM(new THREE.CylinderGeometry(0.38, 0.38, 0.1, 18), dark, -0.45, 0.8, -0.3);
+      hatch.rotation.z = 0.05;
+      const ant = TM(new THREE.CylinderGeometry(0.012, 0.02, 2.4, 5), steel, -0.85, 1.9, -1.2); ant.rotation.x = -0.2;
+      const bar = (this.barrel = new THREE.Group()); bar.position.set(0, 0.42, 1.55); tur.add(bar);
+      const tube = (this.barrelTube = new THREE.Group()); bar.add(tube);
+      const b1 = TM(new THREE.CylinderGeometry(0.12, 0.15, 4.2, 14), steel, 0, 0, 2.1, tube); b1.rotation.x = Math.PI / 2;
+      const b2 = TM(new THREE.CylinderGeometry(0.2, 0.2, 0.55, 14), steel, 0, 0, 4.25, tube); b2.rotation.x = Math.PI / 2;
+      const b3 = TM(new THREE.CylinderGeometry(0.17, 0.17, 0.5, 14), dark, 0, 0, 1.4, tube); b3.rotation.x = Math.PI / 2;
+      const flash = (this.muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd070, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })));
+      flash.position.set(0, 0, 4.9); flash.scale.set(1, 1, 2.2); flash.visible = false; tube.add(flash);
+      const mg = (this.mg = new THREE.Group()); mg.position.set(0.55, 0.78, -0.25); tur.add(mg);
+      TM(new THREE.CylinderGeometry(0.32, 0.32, 0.1, 16), dark, 0, 0, 0, mg);
+      const mgp = (this.mgGun = new THREE.Group()); mgp.position.set(0, 0.32, 0.1); mg.add(mgp);
+      TM(new THREE.BoxGeometry(0.16, 0.2, 0.7), steel, 0, 0, 0.1, mgp);
+      const mb = TM(new THREE.CylinderGeometry(0.035, 0.04, 1.0, 8), steel, 0, 0.02, 0.9, mgp); mb.rotation.x = Math.PI / 2;
+      TM(new THREE.BoxGeometry(0.5, 0.36, 0.05), dark, 0, 0.05, 0.42, mgp); // bouclier
+      TM(new THREE.CylinderGeometry(0.04, 0.04, 0.34, 6), steel, 0, -0.17, 0, mgp);
+      const mf = (this.mgFlash = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), flash.material)); mf.position.set(0, 0.02, 1.5); mf.scale.set(1, 1, 2); mf.visible = false; mgp.add(mf);
     } else if (key === 'kangourou') {
       // ressorts visibles au-dessus des roues, oreilles et queue
       const coilM = mat({ color: 0xc8c8c8, roughness: 0.3, metalness: 0.9 });
@@ -468,6 +512,20 @@ export class CarMesh {
     const blink = this.pannes.length && Math.sin(t * 6) > 0;
     this.blinkMat.emissiveIntensity = blink ? 3 : 0;
     if (this.sign) this.sign.position.y = this.V.top + 1 + Math.sin(t * 2.5) * 0.08;
+    if (this.trackTex) this.trackTex.offset.y -= (this.speed * dt) / 0.47 * 0.08;
+    if (this.turret) {
+      // tourelle, canon, mitrailleuse : angles donnés par le jeu (mode Tank)
+      const k = Math.min(1, dt * 12);
+      this.turret.rotation.y += Math.atan2(Math.sin((this.ty || 0) - this.turret.rotation.y), Math.cos((this.ty || 0) - this.turret.rotation.y)) * k;
+      this.barrel.rotation.x += (-(this.tp || 0) - this.barrel.rotation.x) * k;
+      const myRel = (this.my || 0) - (this.ty || 0);
+      this.mg.rotation.y += Math.atan2(Math.sin(myRel - this.mg.rotation.y), Math.cos(myRel - this.mg.rotation.y)) * k;
+      this.mgGun.rotation.x += (-(this.mp || 0) - this.mgGun.rotation.x) * k;
+      this.recoil = Math.max(0, (this.recoil || 0) - dt * 2.2);
+      this.barrelTube.position.z = -this.recoil * 0.9;
+      this.muzzle.visible = this.recoil > 0.86;
+      this.mgFlash.visible = !!this.mgOn && Math.random() < 0.6;
+    }
     if (this.spinTop) this.spinTop.rotation.y += dt * (4 + Math.abs(this.speed) * 0.8);
     if (this.flame) { const on = this.rocketOn; this.flame.visible = !!on; if (on) this.flame.scale.set(1, 1, 0.8 + Math.random() * 0.6); }
     if (this.coils) for (let i = 0; i < 4; i++) { const c = this.coils[i], w = this.wheels[i]; const top = this.V.wheels[i][1] + 0.1; const h = Math.max(0.1, top - w.pivot.position.y); c.position.y = w.pivot.position.y + h / 2; c.scale.y = h / 0.5; }

@@ -211,6 +211,7 @@ export class Physics {
     }
     if (e.body.type !== CANNON.Body.STATIC) { const oc = this.cars.find((c) => c.body === other); if (oc && oc.follow) { oc.follow = false; } }
     this.scoreCrash(car, other, Math.abs(ct.getImpactVelocityAlongNormal()), ct);
+    if (car.spec.tank) return; // le char est blindé : ses dégâts sont gérés par le mode Tank
     if (other.mass > 0 && other.mass < 60) return; // un cône ne cabosse pas une voiture
     const impact = Math.abs(ct.getImpactVelocityAlongNormal());
     if (impact < 3.5) return;
@@ -251,7 +252,7 @@ export class Physics {
       const dir = b.position.vsub(c0); dir.y = Math.max(0, dir.y) + 1.4; dir.normalize();
       b.applyImpulse(dir.scale(F * k), dir.scale(-0.3));
       b.angularVelocity.x += (Math.random() - 0.5) * 3 * k; b.angularVelocity.z += (Math.random() - 0.5) * 3 * k;
-      if (car.dmg) {
+      if (car.dmg && !car.spec.tank) {
         const l = b.quaternion.inverse().vmult(c0.vsub(b.position));
         const zone = Math.abs(l.z) > Math.abs(l.x) * 1.6 ? (l.z > 0 ? 0 : 1) : (l.x > 0 ? 2 : 3);
         car.dmg[zone] = Math.min(1, car.dmg[zone] + 0.35 * k * this.mods.dmg);
@@ -437,10 +438,23 @@ export class Physics {
     const idleBrake = th === 0 && !footBrake && !hand && !pushed ? (car.kind === 'remorque' ? 0 : car.kind === 'car' ? 70 : 600) : 0;
     veh.simulate({
       th, brake: footBrake, hand, steer: st, idleBrake,
-      neutral: !driver, noReverse: has('arriere'), noDrive: has('moteur') || has('bloquee') || E.emp > 0,
+      neutral: !driver, noReverse: has('arriere'), noDrive: has('moteur') || has('bloquee') || has('chenille') || E.emp > 0,
       noBrakes: has('freins'), locked: has('bloquee'),
     }, dt);
     const v = veh.speedForward;
+    // char d'assaut : il tourne sur place (une chenille avance, l'autre recule)
+    if (car.spec.tank && driver && !has('chenille') && Math.abs(st) > 0.05 && veh.wheels.some((w) => w.isGrounded)) {
+      // les pneus empêchent une voiture de pivoter : on fait tourner la caisse directement (un peu moins vite en roulant)
+      const k = Math.max(0, 1 - Math.abs(v) / 9);
+      if (k > 0) {
+        const a = st * 0.8 * k * dt, q = new CANNON.Quaternion();
+        q.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), a);
+        q.mult(car.body.quaternion, car.body.quaternion); car.body.quaternion.normalize();
+        // la vitesse tourne avec la caisse
+        const bv = car.body.velocity, c = Math.cos(a), s2 = Math.sin(a);
+        const vx = bv.x * c + bv.z * s2, vz = -bv.x * s2 + bv.z * c; bv.x = vx; bv.z = vz;
+      }
+    }
     car.braking = veh.brake > 0.05 || hand > 0;
     car.reversing = veh.gear < 0 && (th < 0 || v < -0.3);
     car.steer = V.rearSteer ? -veh.rearSteer() : veh.frontSteer();

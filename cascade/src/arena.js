@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ARENA, HOLE, baseBoxes, RESET_BUTTON, setArenaMode, INFIELD, TZ, RING } from './levels.js';
 import * as T from './textures.js';
+import { champsLayout, ROADS, CH } from './champs.js';
 
 const mat = (o) => new THREE.MeshStandardMaterial(o);
 const SKY = 0x9cc8ec;
@@ -27,13 +28,16 @@ export class Arena {
     this.mode = ARENA.mode;
     this.cams = []; this.colliders = this.colliders.filter((c) => c.level);
     const dark = this.dark; this.dark = null;
-    const aero = ARENA.mode === 'aero';
-    this.skyHex = aero ? SKY : 0x1b2028;
+    const aero = ARENA.mode === 'aero', champs = ARENA.mode === 'champs';
+    this.skyHex = aero ? SKY : champs ? 0x0b1428 : 0x1b2028;
     this.scene.background.setHex(this.skyHex); this.scene.fog.color.setHex(this.skyHex);
-    this.scene.fog.near = aero ? 140 : 400; this.scene.fog.far = aero ? 360 : 900;
-    this.buildFloor();
-    if (aero) this.buildAero(); else this.buildLab();
-    this.buildRigs();
+    this.scene.fog.near = aero ? 140 : champs ? 60 : 400; this.scene.fog.far = aero ? 360 : champs ? 290 : 900;
+    if (champs) this.buildChamps();
+    else {
+      this.buildFloor();
+      if (aero) this.buildAero(); else this.buildLab();
+      this.buildRigs();
+    }
     this.buildScreen();
     this.buildResetButton();
     for (const b of baseBoxes()) if (b.kind === 'wall' || b.kind === 'pit' || b.kind === 'hangar' || b.kind === 'tower') this.colliders.push(b);
@@ -121,6 +125,101 @@ export class Arena {
     for (const z of [-3, 3]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 3.4, 4), mat({ color: 0x222 })); c.position.set(H.x, 11.4, H.z + z); this.shell.add(c); }
     // lumière qui monte du trou (ambiance)
     const glow = (this.pitGlow = new THREE.PointLight(0x6aa8ff, 30, 12, 1.5)); glow.position.set(H.x, -3, H.z); this.shell.add(glow);
+  }
+
+  // mode Tank : la campagne la nuit (champs, chemins, haies, arbres au loin, ciel étoilé, lune)
+  buildChamps() {
+    const sh = this.shell, L = champsLayout();
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(CH * 2 + 120, CH * 2 + 120), mat({ map: T.canvasTex(2048, 2048, (g, w) => {
+      const k = w / (CH * 2 + 120), X = (x) => (x + CH + 60) * k, Z = (z) => (z + CH + 60) * k;
+      g.fillStyle = '#2f3a1c'; g.fillRect(0, 0, w, w);
+      const COL = { ble: ['#b79a4a', '#a88a3e'], colza: ['#c9b535', '#b3a02b'], vert: ['#4c6a2c', '#435f27'], labour: ['#5a4430', '#4b3828'] };
+      for (const p of L.parcels) {
+        const [a, b] = COL[p.kind];
+        g.fillStyle = a; g.fillRect(X(p.x0) + 2, Z(p.z0) + 2, (p.x1 - p.x0) * k - 4, (p.z1 - p.z0) * k - 4);
+        g.fillStyle = b;
+        const step = p.kind === 'labour' ? 1.4 : 2.2;
+        if (p.rot) for (let x = p.x0; x < p.x1; x += step) g.fillRect(X(x) + 2, Z(p.z0) + 2, Math.max(1, step * k * 0.45), (p.z1 - p.z0) * k - 4);
+        else for (let z = p.z0; z < p.z1; z += step) g.fillRect(X(p.x0) + 2, Z(z) + 2, (p.x1 - p.x0) * k - 4, Math.max(1, step * k * 0.45));
+      }
+      for (const r of ROADS) {
+        g.fillStyle = '#6e604a'; g.fillRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * k, (r.z1 - r.z0) * k);
+        g.fillStyle = '#5c503d';
+        const horiz = r.x1 - r.x0 > r.z1 - r.z0;
+        for (const f of [0.25, 0.75]) { if (horiz) g.fillRect(X(r.x0), Z(r.z0 + (r.z1 - r.z0) * f) - 3, (r.x1 - r.x0) * k, 6); else g.fillRect(X(r.x0 + (r.x1 - r.x0) * f) - 3, Z(r.z0), 6, (r.z1 - r.z0) * k); }
+      }
+      // cour de la ferme
+      g.fillStyle = '#5d5545'; g.fillRect(X(-72), Z(36), 44 * k, 40 * k);
+    }), roughness: 1 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; sh.add(floor); this.floor = floor;
+    // épis de blé et de colza (instanciés)
+    const tuftGeo = new THREE.ConeGeometry(0.22, 0.9, 5); tuftGeo.translate(0, 0.45, 0);
+    const tm = new THREE.InstancedMesh(tuftGeo, mat({ color: 0xffffff, roughness: 1 }), L.tufts.length);
+    const o = new THREE.Object3D(), c = new THREE.Color();
+    L.tufts.forEach(([x, z, kind, sc, rot], i) => { o.position.set(x, 0, z); o.rotation.set(0, rot, 0); o.scale.setScalar(sc); o.updateMatrix(); tm.setMatrixAt(i, o.matrix); tm.setColorAt(i, c.setHex(kind ? 0xd8c63a : 0xc8a656)); });
+    sh.add(tm);
+    // haies tout autour (elles arrêtent tout le monde)
+    const hedge = mat({ color: 0x1f3317, roughness: 1 });
+    for (const [x, z, w, d] of [[0, -CH - 1, CH * 2 + 4, 2], [0, CH + 1, CH * 2 + 4, 2], [-CH - 1, 0, 2, CH * 2], [CH + 1, 0, 2, CH * 2]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 3.2, d), hedge); m.position.set(x, 1.6, z); m.receiveShadow = true; sh.add(m);
+    }
+    // forêt au loin (silhouettes dans le brouillard)
+    const trees = [];
+    const rr = (n) => { const v = Math.sin(n * 91.7) * 43758.5; return v - Math.floor(v); };
+    for (let i = 0; i < 520; i++) { const a = rr(i) * Math.PI * 2, d = CH + 8 + rr(i + 7) * 45; const x = Math.cos(a) * d, z = Math.sin(a) * d; if (Math.abs(x) < CH + 4 && Math.abs(z) < CH + 4) continue; trees.push([x, z, 0.7 + rr(i + 3) * 0.8]); }
+    const fg = new THREE.InstancedMesh(new THREE.ConeGeometry(3.2, 11, 7).translate(0, 7, 0), mat({ color: 0x14220f, roughness: 1 }), trees.length);
+    trees.forEach(([x, z, sc], i) => { o.position.set(x, 0, z); o.rotation.set(0, 0, 0); o.scale.set(sc, sc * (0.8 + rr(i) * 0.5), sc); o.updateMatrix(); fg.setMatrixAt(i, o.matrix); });
+    sh.add(fg);
+    // ciel étoilé et lune (pas dans le brouillard)
+    const sp = [];
+    for (let i = 0; i < 1400; i++) { const u = rr(i * 3 + 1), v = rr(i * 5 + 2) * 0.9 + 0.08; const a = u * Math.PI * 2, el = Math.asin(v); sp.push(Math.cos(a) * Math.cos(el) * 480, Math.sin(el) * 480, Math.sin(a) * Math.cos(el) * 480); }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+    const stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xdfe8ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 }));
+    sh.add(stars); this.stars = stars;
+    const moon = new THREE.Mesh(new THREE.CircleGeometry(16, 32), new THREE.MeshBasicMaterial({ color: 0xf4f1dc, fog: false }));
+    moon.position.set(-260, 260, -300); moon.lookAt(0, 0, 0); sh.add(moon);
+    const halo = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: 0x8fa6d8, transparent: true, opacity: 0.12, fog: false, depthWrite: false }));
+    halo.position.copy(moon.position).multiplyScalar(1.01); halo.lookAt(0, 0, 0); sh.add(halo);
+    // ce que les autres décors ont (et que le jeu anime) : ici, des objets vides
+    this.beacons = [];
+    this.pitGlow = new THREE.PointLight(0, 0, 1);
+    this.neonMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.eyeLens = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), new THREE.MeshStandardMaterial()); this.eyePupil = this.eyeLens.clone();
+  }
+
+  // un bâtiment ou un objet de la ferme (mode Tank)
+  farmMesh(b, g) {
+    const M = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+    const F = (this.farmMats ||= {
+      wall: mat({ color: 0xd9cdb4, roughness: 0.95 }), roof: mat({ color: 0x8a3a2a, roughness: 0.8 }), wood: mat({ color: 0x7a2e22, roughness: 0.9 }),
+      tin: mat({ color: 0x8c949a, roughness: 0.5, metalness: 0.6 }), hay: mat({ map: T.canvasTex(64, 64, (c, w) => { c.fillStyle = '#c8a24a'; c.fillRect(0, 0, w, w); c.strokeStyle = '#a7832f'; for (let i = 0; i < 40; i++) { c.beginPath(); const y = Math.random() * w; c.moveTo(0, y); c.lineTo(w, y + (Math.random() - 0.5) * 8); c.stroke(); } }), roughness: 1 }),
+      pole: mat({ color: 0x4a3a2a, roughness: 1 }), trunk: mat({ color: 0x3b2a1c, roughness: 1 }), leaf: mat({ color: 0x24401c, roughness: 1 }),
+      win: new THREE.MeshBasicMaterial({ color: 0xffc870 }), dark: mat({ color: 0x222, roughness: 0.9 }),
+    });
+    const { hx, hy, hz } = b;
+    if (b.kind === 'house') {
+      M(new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2), F.wall);
+      const roof = M(new THREE.CylinderGeometry(0.01, hz * 1.25, hx * 2.1, 4, 1), F.roof, 0, hy + 1.3, 0); roof.rotation.set(0, Math.PI / 4, Math.PI / 2); roof.scale.set(1.25, 1, 0.55);
+      for (const x of [-2.5, 2.5]) M(new THREE.PlaneGeometry(1.2, 1.1), F.win, x, 0.6, hz + 0.02);
+      M(new THREE.PlaneGeometry(1.1, 2.1), F.wood, 0, -hy + 1.05, hz + 0.02);
+      const light = new THREE.PointLight(0xffb060, 25, 18, 1.5); light.position.set(0, 0.5, hz + 1.5); g.add(light);
+    } else if (b.kind === 'barn' || b.kind === 'shed') {
+      M(new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2), b.kind === 'barn' ? F.wood : F.tin);
+      const roof = M(new THREE.CylinderGeometry(hz, hz, hx * 2.04, 3, 1), b.kind === 'barn' ? F.tin : F.roof, 0, hy, 0); roof.rotation.z = Math.PI / 2; roof.rotation.y = 0; roof.scale.set(1, 1, 0.45);
+      M(new THREE.PlaneGeometry(hz * 1.2, hy * 1.5), F.dark, hx + 0.02, -hy * 0.25, 0).rotation.y = Math.PI / 2;
+    } else if (b.kind === 'silo') {
+      M(new THREE.CylinderGeometry(hx, hx, hy * 2, 20), F.tin);
+      M(new THREE.SphereGeometry(hx, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), F.tin, 0, hy, 0);
+    } else if (b.kind === 'bale') {
+      const m = M(new THREE.CylinderGeometry(hx, hx, hy * 1.9, 18), F.hay); m.rotation.z = Math.PI / 2;
+    } else if (b.kind === 'pole') {
+      M(new THREE.CylinderGeometry(0.12, 0.16, hy * 2, 6), F.pole);
+      M(new THREE.BoxGeometry(2.2, 0.12, 0.12), F.pole, 0, hy - 0.6, 0);
+    } else if (b.kind === 'tree') {
+      M(new THREE.CylinderGeometry(0.35, 0.5, hy * 2, 7), F.trunk);
+      M(new THREE.SphereGeometry(3.4, 10, 8), F.leaf, 0, hy + 2.2, 0);
+      M(new THREE.SphereGeometry(2.4, 10, 8), F.leaf, 1.6, hy + 1.2, 0.8);
+    }
   }
 
   // l'aérodrome : clôture, hangars, tour de contrôle, arbres au loin, balises de piste
@@ -364,9 +463,12 @@ export class Arena {
   setDark(dark) {
     if (this.dark === dark) return;
     this.dark = dark;
-    this.hemi.intensity = dark ? 0.06 : 1.35;
-    this.sun.intensity = dark ? 0.08 : 2.6;
-    for (const sp of this.spots) sp.intensity = dark ? 0 : 260;
+    const night = ARENA.mode === 'champs';
+    this.hemi.intensity = dark ? 0.06 : night ? 0.9 : 1.35;
+    this.hemi.color.setHex(night ? 0x5a6fa8 : 0xdcecff); this.hemi.groundColor.setHex(night ? 0x1c1a12 : 0x5a6a40);
+    this.sun.intensity = dark ? 0.08 : night ? 1.1 : 2.6;
+    this.sun.color.setHex(night ? 0xa8bcff : 0xfff1dc);
+    for (const sp of this.spots) sp.intensity = dark || night ? 0 : 260;
     this.pitGlow.intensity = dark ? 6 : 30;
     this.neonMat.color.setHex(dark ? 0xffd890 : 0xcfcfcf);
     this.scene.background.setHex(dark ? 0x05070c : this.skyHex ?? SKY); this.scene.fog.color.setHex(dark ? 0x05070c : this.skyHex ?? SKY);
@@ -436,7 +538,9 @@ export class Arena {
     }
     for (const b of lvl.boxes) {
       const g = new THREE.Group(); g.position.set(b.x, b.y, b.z); g.rotation.set(0, b.rotY || 0, b.rotZ || 0, 'YZX');
-      if (b.kind === 'barrier') {
+      if (['house', 'barn', 'shed', 'silo', 'bale', 'pole', 'tree'].includes(b.kind)) {
+        this.farmMesh(b, g);
+      } else if (b.kind === 'barrier') {
         // séparateur en béton (style « GBA ») avec bandes rouges et blanches
         // une seule boîte texturée (la bande se répète tous les 2 m) : léger, même sur téléphone
         const geo = new THREE.BoxGeometry(b.hx * 2, b.hy * 2, b.hz * 2);

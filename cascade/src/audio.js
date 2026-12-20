@@ -208,3 +208,45 @@ export const whoosh = () => noise(0.6, { type: 'bandpass', freq: 400, sweep: 250
 
 // laser du plafond (zone interdite)
 export const laser = () => { tone(1800, 0.5, { type: 'sawtooth', gain: 0.18, to: 300 }); tone(90, 0.6, { type: 'square', gain: 0.15 }); noise(0.7, { type: 'highpass', freq: 2500, gain: 0.25 }); };
+
+// --- mode Tank ---
+// coup de feu d'un policier (plus étouffé de loin)
+export function gunshot(pos, dist = 20) {
+  if (!ctx) return;
+  const p = panner(pos);
+  const far = Math.min(1, dist / 80);
+  noise(0.09, { type: 'bandpass', freq: 2200 - far * 1400, q: 0.8, gain: 0.5 - far * 0.3, dest: p });
+  tone(160, 0.08, { type: 'square', gain: 0.12, to: 60, dest: p });
+}
+// le canon du char : énorme
+export function cannon(pos) {
+  if (!ctx) return;
+  noise(1.2, { type: 'lowpass', freq: 900, sweep: 120, gain: 0.9, attack: 0.002 });
+  tone(70, 0.9, { type: 'sine', gain: 0.6, to: 30 });
+  noise(0.15, { type: 'highpass', freq: 2500, gain: 0.4 });
+}
+// la mitrailleuse (un coup)
+export function mgShot() { if (!ctx) return; noise(0.05, { type: 'bandpass', freq: 1500, q: 0.7, gain: 0.32 }); tone(120, 0.04, { type: 'square', gain: 0.1, to: 70 }); }
+// balle qui tape sur le blindage
+export function ting(pos) { if (!ctx) return; const p = panner(pos); tone(1700 + Math.random() * 900, 0.12, { type: 'triangle', gain: 0.12, dest: p }); noise(0.03, { type: 'highpass', freq: 4000, gain: 0.12, dest: p }); }
+// clé à molette du mécano
+export function wrench() { if (!ctx) return; tone(900 + Math.random() * 300, 0.05, { type: 'square', gain: 0.05 }); noise(0.04, { type: 'bandpass', freq: 3000, gain: 0.08 }); }
+// sirènes de police (« pin-pon ») : volume selon la voiture la plus proche et le nombre de voitures
+let sirenN = null;
+export function siren(dist, count, dt) {
+  if (!ctx) return;
+  if (!sirenN) {
+    const g = ctx.createGain(); g.gain.value = 0; g.connect(sfx);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400; f.connect(g);
+    const o1 = ctx.createOscillator(); o1.type = 'square'; const g1 = ctx.createGain(); g1.gain.value = 0.5; o1.connect(g1); g1.connect(f); o1.start();
+    const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; const g2 = ctx.createGain(); g2.gain.value = 0.35; o2.connect(g2); g2.connect(f); o2.start();
+    sirenN = { g, o1, o2, f };
+  }
+  const t = performance.now() / 1000;
+  const want = count ? Math.min(0.06, 0.012 + count * 0.0006) * Math.max(0.15, 1 - dist / 120) : 0;
+  sirenN.g.gain.value += (want - sirenN.g.gain.value) * Math.min(1, dt * 3);
+  sirenN.o1.frequency.value = Math.floor(t / 0.55) % 2 ? 435 : 580;
+  sirenN.o2.frequency.value = Math.floor(t / 0.55 + 0.4) % 2 ? 440 : 588; // une deuxième sirène un peu décalée
+  sirenN.f.frequency.value = 1400 + Math.max(0, 1 - dist / 60) * 1600;
+}
+export function stopSiren() { if (sirenN) sirenN.g.gain.value = 0; }

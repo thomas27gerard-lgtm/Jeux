@@ -45,8 +45,15 @@ export const CAR_TYPES = {
     sx: 0.98, sy: 1, sz: 0.94, ws: 1, lift: 0.18, jump: true,
     V: { rest: 0.48, springK: 0.75, damperRatio: 0.35, antiRoll: 40000 },
   },
+  // mode Tank : le char d'assaut (pas tiré au sort avec les autres types)
+  tank: {
+    name: 'CHAR D\'ASSAUT', desc: 'Lourd, blindé, il tourne sur place. Pilote, canon, mitrailleuse, mécano.', hidden: true,
+    sx: 1.9, sy: 0.9, sz: 1.5, ws: 1.3, lift: 0.1,
+    V: { mass: 8000, rest: 0.35, springK: 2, damperRatio: 0.6, antiRoll: 220000, grip: 1.5, drive: [1, 1], brakeShare: [1, 1], turningCircle: 12, brakeTorque: 26000, handbrake: 26000, comHeight: 0.55, dragArea: 3.2,
+      engine: { torque: 640, idle: 700, max: 4200, brake: 60, inertia: 0.6, gears: [3.2, 2.2, 1.6], reverse: 3.4, final: 8, shiftUp: 3800, shiftDown: 1800 } },
+  },
 };
-export const TYPE_KEYS = Object.keys(CAR_TYPES);
+export const TYPE_KEYS = Object.keys(CAR_TYPES).filter((k) => !CAR_TYPES[k].hidden);
 
 // réglages physiques d'un type (copie de la voiture de base, mise à l'échelle)
 const cache = {};

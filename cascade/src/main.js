@@ -85,7 +85,7 @@ if (IS_MOBILE) for (const id of ['solo', 'levels', 'enter', 'create', 'join']) $
 // --- Commandes ---
 const keys = new Set();
 const input = { yaw: 0, pitch: 0, mx: 0, mz: 0, sprint: false, brake: false, horn: false };
-let mineFlag = false, nextFlag = false, prevFlag = false, jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
+let seatFlag = null, mineFlag = false, nextFlag = false, prevFlag = false, jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
 const sens = 0.0023;
 // Menu des essais (F5) : l'hôte (ou le joueur solo) peut sauter à n'importe quel essai
 const lvMenuOpen = () => !$('lvmenu').classList.contains('hidden');
@@ -118,7 +118,10 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyN') nextFlag = true;
     if (e.code === 'KeyG') mineFlag = true;
     if (e.code === 'KeyP') prevFlag = true;
+    if (e.code === 'Tab') seatFlag = 'next';
+    if (/^Digit[1-4]$/.test(e.code)) seatFlag = +e.code.slice(5) - 1;
   }
+  if (e.code === 'Tab') e.preventDefault();
   keys.add(e.code);
   if (e.code === 'Space') e.preventDefault();
 });
@@ -175,6 +178,7 @@ function readInput() {
   input.nextPressed = nextFlag; nextFlag = false;
   input.minePressed = mineFlag; mineFlag = false;
   input.prevPressed = prevFlag; prevFlag = false;
+  input.seatPressed = seatFlag; seatFlag = null;
   touch?.apply();
 }
 
@@ -226,7 +230,7 @@ window.__test = {
   shot() { return canvas.toDataURL('image/jpeg', 0.85); },
   input, keys, start,
   press(code) { keys.add(code); }, release(code) { keys.delete(code); },
-  flag(name) { if (name === 'enter') enterFlag = true; if (name === 'start') startFlag = true; if (name === 'chase') chaseFlag = true; if (name === 'horn') hornFlag = true; if (name === 'lamp') lampFlag = true; if (name === 'x') xFlag = true; if (name === 'jump') jumpFlag = true; if (name === 'mine') mineFlag = true; if (name === 'flip') flipFlag = true; },
+  flag(name) { if (name === 'enter') enterFlag = true; if (name === 'start') startFlag = true; if (name === 'chase') chaseFlag = true; if (name === 'horn') hornFlag = true; if (name === 'lamp') lampFlag = true; if (name === 'x') xFlag = true; if (name === 'jump') jumpFlag = true; if (name === 'mine') mineFlag = true; if (name === 'flip') flipFlag = true; if (name === 'seat') seatFlag = 'next'; if (/^seat\d$/.test(name)) seatFlag = +name.slice(4); },
   mouse(l, r) { mouseL = !!l; mouseR = !!r; },
 };
 
