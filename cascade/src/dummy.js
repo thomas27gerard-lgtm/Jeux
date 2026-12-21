@@ -71,6 +71,15 @@ export class Dummy {
       else { armL.sh.rotation.set(-0.3, 0, 0.1); armR.sh.rotation.set(-0.3, 0, -0.1); armL.el.rotation.x = armR.el.rotation.x = -0.9; }
       return;
     }
+    if (kind === 'pray') { // à genoux, mains jointes, tête un peu baissée
+      this.spin = 0;
+      this.hips.position.y = 0.52; this.hips.rotation.set(0, 0, 0); this.torso.rotation.x = 0.12;
+      legL.hp.rotation.x = legR.hp.rotation.x = 0.05; legL.kn.rotation.x = legR.kn.rotation.x = 1.55;
+      armL.sh.rotation.set(-0.95, 0, -0.42); armR.sh.rotation.set(-0.95, 0, 0.42); armL.el.rotation.x = armR.el.rotation.x = -1.25;
+      this.head.rotation.x = 0.3;
+      return;
+    }
+    this.head.rotation.x = 0;
     if (kind === 'fly') {
       this.spin += dt * 9;
       this.hips.position.y = 0.95; this.hips.rotation.set(this.spin, 0, this.spin * 0.6);

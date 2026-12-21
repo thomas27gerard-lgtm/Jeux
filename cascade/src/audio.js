@@ -431,3 +431,19 @@ export function squelch(pos, k = 1) {
   tone(320 * j, 0.14, { type: 'sine', gain: 0.22 * k, to: 90, attack: 0.003, dest: p });
   tone(180 * j, 0.1, { type: 'triangle', gain: 0.12 * k, to: 420, at: 0.06, dest: p }); // le « bloup » qui remonte
 }
+
+// le jet d'eau sous pression (un souffle sifflant, joué par petites rafales)
+export function spray(pos) {
+  if (!ctx) return;
+  const p = panner(pos);
+  noise(0.13, { type: 'highpass', freq: 2600 + Math.random() * 600, gain: 0.07, attack: 0.01, dest: p });
+  noise(0.13, { type: 'bandpass', freq: 900, q: 0.7, gain: 0.04, attack: 0.01, dest: p });
+}
+// changer d'outil : un petit cliquetis
+export function toolSwitch() { if (!ctx) return; tone(700, 0.04, { type: 'square', gain: 0.04 }); noise(0.03, { type: 'highpass', freq: 3000, gain: 0.06, at: 0.03 }); }
+// la prière : un accord de chœur grave qui monte doucement et résonne
+export function chant() {
+  if (!ctx) return;
+  for (const [f, g] of [[110, 0.07], [164.8, 0.05], [220, 0.045], [277.2, 0.03], [329.6, 0.025]]) for (const d of [-0.6, 0.6]) tone(f + d, 3.2, { type: 'sine', gain: g, attack: 0.9 });
+  tone(55, 3.4, { type: 'triangle', gain: 0.05, attack: 1.2 });
+}

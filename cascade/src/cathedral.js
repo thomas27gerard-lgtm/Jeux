@@ -854,12 +854,29 @@ export function buildCathedral(scene) {
     // arcatures aveugles sous le balcon
     for (let x = b.x0 + 1.4; x < b.x1 - 1; x += 2.4) { const pts = [V(x - 0.8, 0.2, b.z0 - 0.02), ...archPts(0.8, 1.1, 1.6, 8).slice(1).map(([u, y]) => V(x + u, y, b.z0 - 0.02)), V(x + 0.8, 0.2, b.z0 - 0.02)]; B.add(sweepBox(pts, 0.14, 0.2, V(0, 0, 1)), mt.stoneSmooth); }
     // escalier qui descend vers l'est
-    const n = 8, sw = 1.0;
+    const n = 13, sw = 0.62; // marches de 27 cm au plus (au-delà, le joueur ne monte pas)
     for (let i = 0; i < n; i++) { const top = b.h * (n - i) / (n + 0.4), x = b.x1 + 0.5 + i * sw; B.add(box(sw, top, 2.2), mt.stoneDark, mtx(x, top / 2, C.hz - 1.2)); colliders.push({ x, y: top / 2, z: C.hz - 1.2, hx: sw / 2, hy: top / 2, hz: 1.1 }); }
-    // garde-corps en fer
-    for (let x = b.x0 + 0.2; x <= b.x1 + 0.01; x += 1.2) B.add(box(0.08, 1.1, 0.08), mt.ironPlain, mtx(x, b.h + 0.55, b.z0 + 0.12));
-    B.add(box(w, 0.1, 0.12), mt.rust, mtx(cx, b.h + 1.1, b.z0 + 0.12));
-    B.add(box(w, 0.06, 0.08), mt.ironPlain, mtx(cx, b.h + 0.6, b.z0 + 0.12));
+    // le grand escalier qui monte de la nef au balcon (entre deux piliers, face au pupitre)
+    const SX0 = 17.8, SX1 = 22.2, sc = (SX0 + SX1) / 2, sd = 0.6;
+    for (let i = 0; i < n; i++) {
+      const top = b.h * (n - i) / (n + 0.4), z = b.z0 - sd / 2 - i * sd;
+      B.add(box(SX1 - SX0, top, sd), mt.stoneDark, mtx(sc, top / 2, z));
+      B.add(box(SX1 - SX0, 0.05, 0.08), mt.brass, mtx(sc, top + 0.01, z - sd / 2 + 0.05)); // nez de marche en laiton
+      colliders.push({ x: sc, y: top / 2, z, hx: (SX1 - SX0) / 2, hy: top / 2, hz: sd / 2 });
+      for (const s2 of [-1, 1]) { const ccx = s2 < 0 ? SX0 + 0.25 : SX1 - 0.25; for (let k = 0; k < 3; k++) candleI.push([ccx + (r() - 0.5) * 0.2, top, z + (r() - 0.5) * 0.5, 0.04 + r() * 0.03, 0.1 + r() * 0.3]); }
+    }
+    for (const xr of [SX0, SX1]) { // rampes de fer
+      const top0 = b.h + 1.0, z0 = b.z0, z1 = b.z0 - n * sd, y1 = b.h / (n + 0.4) + 1.0;
+      B.add(cylBetween(V(xr, top0, z0), V(xr, y1, z1 + 0.3), 0.05, 0.05, 6), mt.rust);
+      for (let i = 0; i <= n; i += 3) { const t = i / n, y = top0 + (y1 - top0) * t, zz = z0 + (z1 + 0.3 - z0) * t; B.add(box(0.07, 1.0, 0.07), mt.ironPlain, mtx(xr, y - 0.5, zz)); }
+    }
+    glows.push({ x: sc, y: b.h + 2.2, z: b.z0 - 0.3, s: 4, c: 0xffa050, ph: 2 });
+    // garde-corps en fer (ouvert en haut du grand escalier)
+    for (let x = b.x0 + 0.2; x <= b.x1 + 0.01; x += 1.2) if (x < SX0 - 0.1 || x > SX1 + 0.1) B.add(box(0.08, 1.1, 0.08), mt.ironPlain, mtx(x, b.h + 0.55, b.z0 + 0.12));
+    for (const [xa, xb] of [[b.x0, SX0], [SX1, b.x1]]) {
+      B.add(box(xb - xa, 0.1, 0.12), mt.rust, mtx((xa + xb) / 2, b.h + 1.1, b.z0 + 0.12));
+      B.add(box(xb - xa, 0.06, 0.08), mt.ironPlain, mtx((xa + xb) / 2, b.h + 0.6, b.z0 + 0.12));
+    }
     // le pupitre-autel : socle d'autel en pierre, console de fer inclinée, gros leviers, cadrans, lampe rouge, livre ouvert
     const P = PUPITRE, py = b.h;
     const pg = new THREE.Group(); pg.position.set(P.x, py, P.z + 0.4); add(pg); pg.updateMatrixWorld(true);
@@ -884,9 +901,9 @@ export function buildCathedral(scene) {
     for (let k = 0; k < 10; k++) { const p = V(-1.2 + r() * 2.4, 1.13, -0.55 + r() * 0.3).applyMatrix4(pg.matrixWorld); candleI.push([p.x, p.y, p.z, 0.04 + r() * 0.03, 0.08 + r() * 0.25]); }
     solid(P.x, py + 0.6, P.z + 0.4, 1.4, 0.6, 0.7);
     // la marche du grutier derrière le pupitre (pour voir par-dessus la console)
-    B.add(box(2.6, 0.42, 1.5), mt.stoneDark, mtx(P.x, py + 0.21, P.z + 2.2));
-    B.add(box(2.7, 0.06, 0.1), mt.brass, mtx(P.x, py + 0.43, P.z + 1.48));
-    solid(P.x, py + 0.21, P.z + 2.2, 1.3, 0.21, 0.75);
+    B.add(box(2.6, 0.27, 1.5), mt.stoneDark, mtx(P.x, py + 0.135, P.z + 2.2));
+    B.add(box(2.7, 0.06, 0.1), mt.brass, mtx(P.x, py + 0.28, P.z + 1.48));
+    solid(P.x, py + 0.135, P.z + 2.2, 1.3, 0.135, 0.75);
     // la plaque « TU NE PASSERAS POINT SOUS LA PINCE » sur un pilier près de la zone de travail
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), new THREE.MeshStandardMaterial({ map: plaqueTex(['TU NE PASSERAS POINT', 'SOUS LA PINCE']), roughness: 0.6 })); pl.position.set(0, 3.6, -C.PZ + 1.37); add(pl);
     const pl2 = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), new THREE.MeshStandardMaterial({ map: plaqueTex(['PRIEZ', 'AVANT DE TAPER']), roughness: 0.6 })); pl2.position.set(0, 3.6, C.PZ - 1.37); pl2.rotation.y = Math.PI; add(pl2);

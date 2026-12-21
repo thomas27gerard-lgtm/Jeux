@@ -25,7 +25,7 @@ const SUB = 0.34; // taille d'un petit morceau (m)
 export const ROCK = { x: 0, z: 0, cy: 1.55 };
 export const COUNTER = { x: 0, z: -10.2 };
 export const SHOP = [{ x: -5, z: 10 }, { x: 0, z: 10 }, { x: 5, z: 10 }];
-export const CALL = [{ x: -6.8, z: -4.8 }, { x: -6.8, z: -1.6 }, { x: -6.8, z: 1.6 }, { x: -6.8, z: 4.8 }]; // boutons « acheter un rocher » (petit, moyen, géant, spécial)
+export const CALL = [{ x: 35, z: -5.6 }, { x: 35, z: -7.6 }, { x: 35, z: -9.6 }, { x: 35, z: -11.6 }]; // près de l'entrée sombre du tunnel // boutons « acheter un rocher » (petit, moyen, géant, spécial)
 export const SIZES = [{ name: 'PETIT', s: 4.25 }, { name: 'MOYEN', s: 6.25 }, { name: 'GÉANT', s: 8.5 }, { name: 'SPÉCIAL', s: 6.25 }]; // ×5 (Thomas)
 // on achète les rochers : le petit est gratuit, le spécial contient un fossile rare
 export const PRICE = [0, 300, 1200, 4000];
@@ -336,6 +336,7 @@ export class FossilMode {
     this.buildRock();
     this.buildChunks();
     this.buildHammer();
+    this.buildTools();
     this.makeHud();
     A.playMusic();
   }
@@ -343,9 +344,9 @@ export class FossilMode {
   dispose() {
     A.stopMusic();
     this.scene.remove(this.root);
-    this.g.camera.remove(this.hammer);
+    this.g.camera.remove(this.hammer); this.g.camera.remove(this.lance); this.g.camera.remove(this.bucketM);
     A.charge(0);
-    for (const id of ['fohud', 'fo-cross', 'fo-card']) document.getElementById(id)?.remove();
+    for (const id of ['fohud', 'fo-cross', 'fo-card', 'fo-tools']) document.getElementById(id)?.remove();
     document.getElementById('cross')?.classList.remove('hidden');
     for (const [, d] of this.g.dummies) if (d.d.foHam) { d.d.foHam.removeFromParent(); d.d.foHam = null; }
   }
@@ -406,10 +407,15 @@ export class FossilMode {
       const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.0, 0.8), M({ color: 0x2e2a35, roughness: 0.85 })); base.position.set(c.x, 0.5, c.z); base.castShadow = true; R.add(base);
       const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.18 + k * 0.05, 0.2 + k * 0.05, 0.12, 20), M({ color: k === 3 ? 0xb46cff : 0xd8a72a, emissive: k === 3 ? 0x401060 : 0x403010, metalness: 0.6, roughness: 0.35 })); btn.position.set(c.x, 1.06, c.z); R.add(btn);
       const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.55), new THREE.MeshBasicMaterial({ map: canvasTex(512, 216, (g, w, h) => { g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8a6a2a'; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = '#e8d6a8'; g.textAlign = 'center'; g.font = '700 44px Georgia, serif'; g.fillText('ROCHER', w / 2, 56); g.fillStyle = '#e3b544'; g.font = '700 74px Georgia, serif'; g.fillText(SIZES[k].name, w / 2, 136); g.font = '700 50px Georgia, serif'; g.fillStyle = k ? '#ff8a6a' : '#7dff6a'; g.fillText(PRICE[k] ? `${PRICE[k]} $` : 'GRATUIT', w / 2, 198); }) }));
-      sg.position.set(c.x - 0.05, 1.75, c.z); sg.rotation.y = Math.PI / 2; R.add(sg);
+      sg.position.set(c.x - 0.05, 1.75, c.z); sg.rotation.y = -Math.PI / 2; R.add(sg);
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.7, 0.06), M({ color: 0x3a3f48 })); post.position.set(c.x + 0.05, 1.3, c.z); R.add(post);
       this.callBtns.push(btn);
     });
+    { // une lanterne et un panneau au-dessus des boutons d'achat
+      const big = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.8), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 195, (g, w, h) => { g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8a6a2a'; g.lineWidth = 8; g.strokeRect(8, 8, w - 16, h - 16); g.fillStyle = '#e3b544'; g.font = '700 74px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('COMMANDER UN ROCHER', w / 2, h / 2 + 4); }) }));
+      big.position.set(CALL[0].x + 0.3, 3.1, (CALL[0].z + CALL[3].z) / 2); big.rotation.y = -Math.PI / 2; R.add(big);
+      const lt = new THREE.PointLight(0xffa050, 14, 9, 1.6); lt.position.set(CALL[0].x - 1.2, 3.2, (CALL[0].z + CALL[3].z) / 2); R.add(lt);
+    }
     // collisions (comptoir, vitrine, socles, rocher)
     this.colliders = [
       { x: C.x, y: 0.55, z: C.z, hx: 2.2, hy: 0.55, hz: 0.6, level: true }, { x: C.x, y: 1.7, z: C.z - 1.6, hx: 4.3, hy: 1.7, hz: 0.5, level: true },
@@ -466,7 +472,7 @@ export class FossilMode {
 
   // ---------- la gelée bleue de conservation autour du rocher ----------
   buildJellyMat() {
-    const U = this.jellyU = { uT: { value: 0 }, uWob: { value: 0.3 }, uN: { value: 0 }, uH: { value: Array.from({ length: 48 }, () => new THREE.Vector4(9, 9, 9, 0)) } };
+    const U = this.jellyU = { uT: { value: 0 }, uWob: { value: 0.3 }, uN: { value: 0 }, uH: { value: Array.from({ length: 96 }, () => new THREE.Vector4(9, 9, 9, 0)) } };
     const m = new THREE.MeshStandardMaterial({ color: 0x0a3aa8, emissive: 0x0826a0, emissiveIntensity: 0.55, roughness: 0.4, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
@@ -475,10 +481,10 @@ export class FossilMode {
 vJp = position;
 float jw = sin(uT * 2.3 + position.x * 9.0 + position.y * 7.0) * 0.5 + sin(uT * 3.4 + position.z * 8.0 - position.y * 5.0) * 0.5;
 transformed += normal * jw * (0.006 + 0.03 * uWob);`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform int uN; uniform vec4 uH[48]; varying vec3 vJp;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform int uN; uniform vec4 uH[96]; varying vec3 vJp;')
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 float jr = 9.0;
-for (int i = 0; i < 48; i++) { if (i >= uN) break; float d = distance(vJp, uH[i].xyz) - uH[i].w; jr = min(jr, d); }
+for (int i = 0; i < 96; i++) { if (i >= uN) break; float d = distance(vJp, uH[i].xyz) - uH[i].w; jr = min(jr, d); }
 if (jr < 0.0) discard;`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 float jf = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
@@ -491,6 +497,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   buildJelly(R) {
     if (this.jelly) { this.loc.remove(this.jelly); this.jelly.geometry.dispose(); }
     const ico = new THREE.IcosahedronGeometry(1, 5); ico.deleteAttribute('uv'); ico.deleteAttribute('normal');
+    this.jellyTh = 0;
     const geo = mergeVertices(ico), p = geo.attributes.position, D = R.D, v = new THREE.Vector3();
     const e = 0.01, grad = (x, y, z) => new THREE.Vector3(D(x + e, y, z) - D(x - e, y, z), D(x, y + e, z) - D(x, y - e, z), D(x, y, z + e) - D(x, y, z - e)).normalize().negate();
     for (let i = 0; i < p.count; i++) {
@@ -499,7 +506,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       for (let t = 0.05; t < 1.8; t += 0.04) if (D(v.x * t, v.y * t, v.z * t) < 0) { b = t; a = t - 0.04; break; }
       for (let k = 0; k < 10; k++) { const m = (a + b) / 2; if (D(v.x * m, v.y * m, v.z * m) > 0) a = m; else b = m; }
       const s = v.clone().multiplyScalar(a), n = grad(s.x, s.y, s.z);
-      const th = ((0.07 + 0.05 * vnoise(s.x * 4, s.y * 4, s.z * 4, R.ns + 40)) * 4.25 * 0.35 + 0.05) / R.S; // ~20 à 35 cm d'épaisseur
+      const th = ((0.07 + 0.05 * vnoise(s.x * 4, s.y * 4, s.z * 4, R.ns + 40)) * 4.25 * 0.35 + 0.05) / R.S; this.jellyTh = Math.max(this.jellyTh || 0, th * 1.3); // ~20 à 35 cm d'épaisseur
       s.addScaledVector(n, th - Math.max(0, n.y) * th * 0.35); // un peu moins dessus : elle coule vers le bas
       if (n.y < -0.4) s.y -= (vnoise(s.x * 7, 0, s.z * 7, R.ns + 41) > 0.68 ? 0.05 : 0) * (-n.y); // des gouttes pendent dessous
       p.setXYZ(i, s.x, s.y, s.z);
@@ -507,7 +514,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     geo.computeVertexNormals();
     this.jelly = new THREE.Mesh(geo, this.jellyMat); this.jelly.renderOrder = 2; this.jelly.frustumCulled = false;
     this.loc.add(this.jelly);
-    this.jellyU.uN.value = 0; this.jellyU.uWob.value = 0.3;
+    this.jellyU.uN.value = 0; this.jellyU.uWob.value = 0.3; this.jhKey = -1;
   }
   // un coup ouvre un trou dans la gelée ; renvoie true s'il y avait encore de la gelée là
   jellyHole(x, y, z, r) {
@@ -641,7 +648,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   // un coup : abîme les morceaux proches (soustraction, l'ordre des coups ne change rien), fait trembler les voisins
   carve(cx, cy, cz, r, a) {
     const out = [];
-    this.jellyCovered = this.jellyHole(cx, cy, cz, r);
+    this.jellyCovered = false;
     for (const fr of this.F.frags) {
       if (!fr.ref && !(this.fhp[fr.id] > 0)) continue;
       if (Math.hypot(fr.c[0] - cx, fr.c[1] - cy, fr.c[2] - cz) - fr.rad > 2 * r) continue;
@@ -705,7 +712,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   }
   chunk(pos, vel, size, color) {
     const i = this.cNext; this.cNext = (this.cNext + 1) % this.MAXC;
-    this.chunks[i] = { p: pos.clone(), v: vel.clone(), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)), w: new THREE.Vector3((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20), s: size, life: 28 + Math.random() * 8, rest: false, sc: new THREE.Vector3(size * (0.8 + Math.random() * 0.5), size * (0.6 + Math.random() * 0.5), size * (0.8 + Math.random() * 0.5)) };
+    this.chunks[i] = { p: pos.clone(), v: vel.clone(), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)), w: new THREE.Vector3((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20), s: size, life: 400 + Math.random() * 60, rest: false, sc: new THREE.Vector3(size * (0.8 + Math.random() * 0.5), size * (0.6 + Math.random() * 0.5), size * (0.8 + Math.random() * 0.5)) };
     this.cm.setColorAt(i, color); this.cm.instanceColor.needsUpdate = true;
     return this.chunks[i];
   }
@@ -757,7 +764,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     mesh.position.copy(p); mesh.quaternion.copy(q); mesh.scale.setScalar(this.S);
     this.root.add(mesh);
     const w = new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
-    this.debris.push({ mesh, v: vel.clone(), w, r: Math.max(0.03, fr.rad * this.S * 0.45), life: 22 + Math.random() * 6, rest: false });
+    this.debris.push({ mesh, v: vel.clone(), w, r: Math.max(0.03, fr.rad * this.S * 0.45), life: 400 + Math.random() * 60, rest: false });
     while (this.debris.length > 90) { const d = this.debris.shift(); this.root.remove(d.mesh); d.mesh.geometry.dispose(); }
   }
   updateDebris(dt, me) {
@@ -782,6 +789,114 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       }
       if (d.life < 1.5) m.scale.setScalar(this.S * d.life / 1.5);
     }
+  }
+
+  // ---------- les autres outils : jet d'eau (karcher) et seau ----------
+  buildTools() {
+    const M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.5, ...o });
+    const yel = M({ color: 0xd8a020, roughness: 0.45 }), blk = M({ color: 0x18181a, roughness: 0.8 }), steel = M({ color: 0x9aa3ad, metalness: 0.85, roughness: 0.3 });
+    const L = (this.lance = new THREE.Group());
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.26), yel); L.add(body);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.07), blk); grip.position.set(0, -0.12, 0.06); grip.rotation.x = 0.3; L.add(grip);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.7, 8), steel); pipe.rotation.x = Math.PI / 2; pipe.position.set(0, 0.02, -0.46); L.add(pipe);
+    const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.08, 10), blk); noz.rotation.x = Math.PI / 2; noz.position.set(0, 0.02, -0.82); L.add(noz);
+    const hose = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16, Math.PI), blk); hose.position.set(0, -0.2, 0.12); hose.rotation.y = Math.PI / 2; L.add(hose);
+    this.lanceTip = new THREE.Object3D(); this.lanceTip.position.set(0, 0.02, -0.88); L.add(this.lanceTip);
+    L.position.set(0.26, -0.3, -0.45); L.rotation.set(0.04, 0.06, 0);
+    const B = (this.bucketM = new THREE.Group());
+    const pail = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 0.26, 16, 1, true), M({ color: 0x6a6e74, metalness: 0.7, roughness: 0.45, side: THREE.DoubleSide })); B.add(pail);
+    const bot = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), pail.material); bot.rotation.x = -Math.PI / 2; bot.position.y = -0.13; B.add(bot);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 6, 20), steel); rim.rotation.x = Math.PI / 2; rim.position.y = 0.13; B.add(rim);
+    const han = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.01, 6, 16, Math.PI), steel); han.position.y = 0.13; B.add(han);
+    this.bucketFill = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.13, 0.2, 12), M({ color: 0x2a2420, roughness: 0.95 })); this.bucketFill.position.y = -0.03; B.add(this.bucketFill);
+    B.position.set(0.3, -0.42, -0.6); B.rotation.set(0.25, 0, 0);
+    for (const o of [L, B]) { o.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.renderOrder = 10; } }); o.visible = false; this.g.camera.add(o); }
+    this.tool = 1; this.bucket = 0; this.sprT = 0; this.scoopT = 0; this.praying = false; this.prayFx = 0;
+  }
+  setTool(k) {
+    this.tool = k; this.hamUpg = ''; this.ham.st = 'rest';
+    A.toolSwitch?.();
+  }
+  // le jet d'eau : il ne fait rien à la pierre, mais il décolle la gelée bleue
+  spray(dt, on) {
+    const g = this.g;
+    this.sprT -= dt;
+    if (!on) return;
+    const cam = g.camera, dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), tip = this.lanceTip.getWorldPosition(new THREE.Vector3());
+    for (let k = 0; k < 3; k++) g.fx.spawn(tip.clone(), { color: k ? 0xcfeeff : 0xffffff, size: 0.05 + Math.random() * 0.05, grow: 1.2, life: 0.45, opacity: 0.55, gravity: 3, additive: !k, vel: dir.clone().multiplyScalar(13 + Math.random() * 3).add(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8)) });
+    this.lance.position.y = -0.3 + (Math.random() - 0.5) * 0.006; // ça vibre
+    if (this.sprT > 0) return;
+    this.sprT = 0.1; A.spray(tip);
+    const hit = this.aimJelly(cam.position.clone(), dir);
+    if (!hit) return;
+    const wp = this.toWorld(hit);
+    g.net.act('fjet', { x: +hit.x.toFixed(3), y: +hit.y.toFixed(3), z: +hit.z.toFixed(3) });
+    if (this.jellyAt(hit, 0.02)) { A.squelch(wp, 0.35); for (let k = 0; k < 5; k++) g.fx.spawn(wp, { color: k % 2 ? 0x2a86ff : 0x9fdcff, size: 0.08 + Math.random() * 0.1, grow: 0.4, life: 0.6, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 3).addScaledVector(dir, -1.5) }); }
+    else g.fx.spawn(wp, { color: 0xffffff, size: 0.3, grow: 1.5, life: 0.5, opacity: 0.35, vel: new THREE.Vector3(0, 0.5, 0) }); // de la vapeur sur la pierre propre
+  }
+  // le premier point de la gelée sur la trajectoire du jet (repère du rocher)
+  aimJelly(origin, dir) {
+    if (!this.R || this.rockGone || !this.rock.visible || this.phase === 'chute' || this.phase === 'monte') return null;
+    this.loc.updateWorldMatrix(true, false);
+    const inv = this.loc.matrixWorld.clone().invert(), o = origin.applyMatrix4(inv), d = dir.transformDirection(inv);
+    const jt = this.jellyTh || 0.06, maxL = 7 / this.S, step = this.h * 0.5;
+    for (let t = 0; t < maxL; t += step) {
+      const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+      if (Math.abs(x) > 1.2 || Math.abs(y) > 1.2 || Math.abs(z) > 1.2) continue;
+      if (this.R.D(x, y, z) > -jt) return new THREE.Vector3(x, y, z);
+    }
+    return null;
+  }
+  // la gelée couvre-t-elle encore ce point (près de la surface, pas dans un trou) ?
+  jellyAt(p, extra = 0) {
+    if (!this.R || this.R.D(p.x, p.y, p.z) > this.R.t2 + 0.02) return false;
+    for (const h of this.g.st.fo?.jh || []) if (Math.hypot(p.x - h[0], p.y - h[1], p.z - h[2]) < h[3] + extra) return false;
+    return true;
+  }
+  syncJelly(fo) {
+    const U = this.jellyU, jh = fo.jh || []; if (!U) return;
+    let key = jh.length; for (const h of jh) key += h[3];
+    if (key === this.jhKey) return; this.jhKey = key;
+    const H = U.uH.value, n = Math.min(jh.length, H.length);
+    for (let i = 0; i < n; i++) H[i].set(jh[i][0], jh[i][1], jh[i][2], jh[i][3]);
+    if (n > (U.uN.value || 0)) U.uWob.value = Math.min(1.5, U.uWob.value + 0.25);
+    U.uN.value = n;
+  }
+  // le seau : on ramasse les morceaux tombés par terre, puis on les vend au comptoir
+  scoop(dt, on) {
+    const g = this.g, me = g.me, CAP = 80;
+    this.bucketFill.scale.y = Math.max(0.02, this.bucket / CAP); this.bucketFill.position.y = -0.13 + 0.1 * this.bucketFill.scale.y + 0.005;
+    this.bucketM.rotation.x = 0.25 + (on ? Math.sin(g.t * 14) * 0.15 : 0);
+    if (!on) return;
+    if (this.bucket >= CAP) { if (!(this.fullT > 0)) { this.fullT = 2; g.hud.pop('Seau plein ! Va le vendre au comptoir <b>EXPERTISE</b> (E)', 0); } this.fullT -= dt; return; }
+    this.scoopT -= dt; if (this.scoopT > 0) return; this.scoopT = 0.08;
+    const R2 = 2.2 * 2.2, m0 = new THREE.Matrix4().makeScale(0, 0, 0);
+    let got = 0;
+    for (let i = 0; i < this.chunks.length && got < 6 && this.bucket < CAP; i++) {
+      const c = this.chunks[i]; if (!c || !c.rest) continue;
+      const dx = c.p.x - me.pos.x, dz = c.p.z - me.pos.z; if (dx * dx + dz * dz > R2 || Math.abs(c.p.y - me.pos.y) > 1.5) continue;
+      this.chunks[i] = null; this.cm.setMatrixAt(i, m0); this.bucket += 1; got++;
+    }
+    if (got) this.cm.instanceMatrix.needsUpdate = true;
+    for (let k = this.debris.length - 1; k >= 0 && got < 8 && this.bucket < CAP; k--) {
+      const d = this.debris[k]; if (!d.rest) continue; const p = d.mesh.position;
+      const dx = p.x - me.pos.x, dz = p.z - me.pos.z; if (dx * dx + dz * dz > R2 || Math.abs(p.y - me.pos.y) > 1.5) continue;
+      this.root.remove(d.mesh); d.mesh.geometry.dispose(); this.debris.splice(k, 1); this.bucket = Math.min(CAP, this.bucket + 3); got++;
+    }
+    if (got) { A.pebble(me.pos, 0.06, 3 + got); g.fx.dust(me.pos.clone().setY(me.pos.y + 0.1), 1); }
+  }
+  onSeau(m) {
+    A.cash(false); this.moneyPop(`+${m.v} 💰 (seau de ${String(m.name || '').replace(/[<>&]/g, '')})`, 0xd8c8a8);
+  }
+  // prier Lindomitus : à genoux, vue de l'extérieur
+  setPray(on) {
+    const g = this.g;
+    this.praying = on; this.ham.st = 'rest';
+    if (on) { A.chant(); g.hud.pop('Tu pries <b>Lindomitus</b>… (<b>G</b> pour te relever)', 0); }
+  }
+  prayGlow(pos, dt, key) {
+    this['pg' + key] = (this['pg' + key] || 0) - dt; if (this['pg' + key] > 0) return; this['pg' + key] = 0.22;
+    this.g.fx.spawn(pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 0.8)), { color: 0xffd060, size: 0.12, grow: 0.3, life: 1.4, opacity: 0.9, additive: true, vel: new THREE.Vector3(0, 0.9, 0) });
   }
 
   // ---------- le marteau (vue à la 1re personne) ----------
@@ -839,20 +954,32 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       if (input.hornPressed && this.phase === 'livre') { if (Math.abs(fo.cx) < 2.5) g.net.act('fpose'); else { A.nope(); g.hud.big('Pas encore au-dessus de la grille', '#ff9a5a', 1.2, `encore ${Math.round(Math.abs(fo.cx))} m`); } }
       if (Math.hypot(me.pos.x - OPS.x, me.pos.z - OPS.z) > 3) g.net.act('fop', { on: 0 });
     }
-    const foot = me.mode === 'foot' && !this.carryingMine() && !this.atP;
-    this.hammer.visible = foot;
+    // outils : 1 petit marteau, 2 grosse masse, 3 jet d'eau, 4 seau (Tab = suivant) ; G = prier
+    if (input.seatPressed != null && me.mode === 'foot' && !this.atP && !this.praying) {
+      const k = input.seatPressed === 'next' ? (this.tool + 1) % 4 : input.seatPressed;
+      if (k >= 0 && k < 4 && k !== this.tool) this.setTool(k);
+      input.seatPressed = null;
+    }
+    if (input.minePressed && me.mode === 'foot' && !this.atP) this.setPray(!this.praying);
+    if (this.praying && me.mode !== 'foot') this.praying = false;
+    if (this.praying) { input.mx = 0; input.mz = 0; input.jumpPressed = false; this.prayGlow(me.pos, real, 'me'); }
+    const foot = me.mode === 'foot' && !this.carryingMine() && !this.atP && !this.praying;
+    this.hammer.visible = foot && this.tool < 2; this.lance.visible = foot && this.tool === 2; this.bucketM.visible = foot && this.tool === 3;
+    if (this.tool === 1) this.hammer.scale.setScalar(0.95); else this.hammer.scale.setScalar(0.55);
+    if (foot && this.tool === 2) this.spray(real, input.mouseL);
+    if (foot && this.tool === 3) this.scoop(real, input.mouseL);
     // viser
     const cam = g.camera, fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
     this.target = foot ? this.aim(cam.position.clone(), fwd) : null;
-    if (foot && this.phase === 'jeu') {
-      if (H.st === 'rest' && H.cd <= 0) {
-        if (input.mouseL) { H.st = 'wind'; H.t = 0; H.pw = 0.75; H.tool = 'h'; } // un clic = un coup (maintenir = on tape en continu)
-        else if (input.mouseR) { H.st = 'pick'; H.t = 0; H.tool = 'p'; H.hitDone = false; }
+    if (foot && this.phase === 'jeu' && this.tool < 2) {
+      if (H.st === 'rest' && H.cd <= 0 && input.mouseL) { // un clic = un coup (maintenir = on tape en continu)
+        if (this.tool === 1) { H.st = 'wind'; H.t = 0; H.pw = 0.9; H.tool = 'h'; } // la grosse masse
+        else { H.st = 'pick'; H.t = 0; H.tool = 'p'; H.hitDone = false; } // le petit marteau (précis, n'abîme pas les trésors)
       }
-      if (H.st === 'wind' && H.t >= 0.07) { H.st = 'swing'; H.t = 0; A.swish(H.pw); }
-      if (H.st === 'swing' && H.t >= 0.075) { H.st = 'impact'; H.t = 0; this.strike(H.pw, 'h'); }
+      if (H.st === 'wind' && H.t >= 0.13) { H.st = 'swing'; H.t = 0; A.swish(H.pw); }
+      if (H.st === 'swing' && H.t >= 0.085) { H.st = 'impact'; H.t = 0; this.strike(H.pw, 'h'); }
     } else if (H.st === 'wind') H.st = 'rest';
-    if (H.st === 'impact' && H.t > 0.22) { H.st = 'rest'; H.cd = 0.05; }
+    if (H.st === 'impact' && H.t > 0.22) { H.st = 'rest'; H.cd = 0.12; }
     if (H.st === 'pick' && !H.hitDone && H.t >= 0.055) { H.hitDone = true; this.strike(0.5, 'p'); }
     if (H.st === 'pick' && H.t > 0.2) { H.st = 'rest'; H.cd = 0.02; }
     this.hamPose(dt);
@@ -867,6 +994,13 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   strike(pw, tool) {
     const g = this.g, T = this.target, H = this.ham, me = g.me;
     if (!T) { if (tool === 'h') A.swish(pw * 0.6); H.cd = 0.15; return; }
+    if (this.jellyAt(T.p)) { // la gelée bleue amortit le coup : il faut d'abord passer le jet d'eau
+      const wp = this.toWorld(T.p); A.squelch(wp, tool === 'p' ? 0.5 : 1); H.cd = 0.25; this.flashK = 0;
+      for (let k = 0; k < 8; k++) g.fx.spawn(wp, { color: k % 3 ? 0x2a86ff : 0x9fdcff, size: 0.08 + Math.random() * 0.1, grow: 0.3, life: 0.6, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3) });
+      this.jellyU.uWob.value = Math.min(1.5, this.jellyU.uWob.value + 0.6);
+      if (!(this.jHintT > g.t)) { this.jHintT = g.t + 5; g.hud.pop('La gelée amortit le coup : passe d\'abord le <b>jet d\'eau</b> (touche <b>3</b>)', 0); }
+      return;
+    }
     const up = (g.st.fo.up || [0, 0, 0]);
     const rr = tool === 'p' ? 0.13 : (0.24 + 0.2 * pw) * (1 + 0.15 * up[1]);
     const aa = tool === 'p' ? 2.4 : (1.3 + 2.4 * pw) * (1 + 0.25 * up[0]);
@@ -1040,6 +1174,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       return true;
     }
     if (this.atP) { g.net.act('fop', { on: 0 }); return true; }
+    if (this.tool === 3 && this.bucket > 0 && this.nearCounter()) { g.net.act('fseau', { v: Math.round(this.bucket) }); this.bucket = 0; return true; }
     if (this.nearPupitre()) { if (g.st.fo.op && g.st.fo.op !== id) { A.nope(); g.hud.big('Pupitre occupé', '#ff9a5a', 1.2); } else g.net.act('fop', { on: 1 }); return true; }
     const fl = this.nearestFloor(); if (fl) { g.net.act('fgrab', { i: fl.i }); return true; }
     const sh = this.nearShop(); if (sh >= 0) { g.net.act('fbuy', { k: sh }); return true; }
@@ -1054,7 +1189,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
 
   // ---------- visuels ----------
   visuals(dt, real) {
-    const g = this.g, w = this.swing;
+    const g = this.g, w = this.swing, fo0 = g.st.fo || {};
     // balancement (ressort amorti) + écrasement
     const k = (2 * Math.PI * 1.25) ** 2, c = 2 * 0.13 * 2 * Math.PI * 1.25;
     w.vx += (-k * w.ax - c * w.vx) * dt; w.vz += (-k * w.az - c * w.vz) * dt; w.ax += w.vx * dt; w.az += w.vz * dt;
@@ -1064,6 +1199,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const q = Math.max(-0.08, Math.min(0.08, w.sq * 0.02));
     this.loc.scale.set(this.S * (1 + q * 0.5), this.S * (1 - q), this.S * (1 + q * 0.5));
     this.flashK *= Math.exp(-real * 18); this.rockMat.emissiveIntensity = this.flashK;
+    this.syncJelly(fo0);
     if (this.jellyU) { this.jellyU.uT.value += dt; this.jellyU.uWob.value = 0.3 + (this.jellyU.uWob.value - 0.3) * Math.exp(-dt * 2.5); }
     this.base.position.y = this.cy + this.clawUp;
     // les blocs qui tremblent
@@ -1142,7 +1278,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const up = g.st.fo?.up || [0, 0, 0], uk = up.join(',');
     if (uk !== this.hamUpg) {
       this.hamUpg = uk;
-      this.hamHead.scale.setScalar(1 + up[1] * 0.18);
+      this.hamHead.scale.setScalar((1 + up[1] * 0.18) * (this.tool === 1 ? 1.5 : 1));
       this.hamHeadMat.color.setHex([0x9aa3ad, 0xb8c0c8, 0xd0a060, 0xe0b040, 0xffcf40, 0xffe070][up[0]] || 0xffe070);
       this.hamHeadMat.metalness = 0.85;
     }
@@ -1150,7 +1286,9 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   }
   // les autres mannequins : marteau dans la main droite (après leur animation de marche)
   dummyPose(dt) {
-    for (const [, d] of this.g.dummies) {
+    for (const [id, d] of this.g.dummies) {
+      if (d.d.foHam) d.d.foHam.visible = !d.pr;
+      if (d.pr) { this.prayGlow(d.d.group.position, dt, id); continue; }
       if (!d.d.foHam) {
         const hm = this.hammer.clone(true); hm.scale.setScalar(1.0); hm.rotation.set(Math.PI / 2, 0, 0); hm.position.set(0, -0.32, 0.05);
         hm.traverse((o) => { o.renderOrder = 0; });
@@ -1194,6 +1332,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       const css = document.createElement('style'); css.id = 'fo-style';
       css.textContent = `#fohud{position:fixed;left:12px;top:12px;z-index:6;pointer-events:none;font:700 13px Arial,sans-serif;color:#eee;background:#0007;padding:10px 12px;border-radius:10px;min-width:220px;text-shadow:0 1px 2px #000}
 #fohud .money{font:900 30px Arial;color:#ffd21a}#fohud .fl{margin-top:6px;line-height:1.5}#fohud .fl span{display:block;white-space:nowrap}#fohud .up{margin-top:6px;opacity:.85;font-size:12px}
+#fo-tools{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;pointer-events:none;display:flex;gap:6px;font:700 12px Arial,sans-serif}#fo-tools div{background:#000a;color:#bbb;padding:6px 10px;border-radius:8px;border:2px solid #333;white-space:nowrap}#fo-tools div.on{color:#ffd21a;border-color:#ffd21a;background:#2a2010cc}#fo-tools b{color:#fff;margin-right:4px}
 #fo-cross{position:fixed;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;z-index:6;pointer-events:none}
 #fo-cross svg{width:100%;height:100%}#fo-cross .cb{position:absolute;top:52px;left:50%;transform:translateX(-50%);font:900 italic 22px Arial;color:#ffd21a;text-shadow:0 2px 0 #000;white-space:nowrap}
 #fo-card{position:fixed;left:50%;top:16%;transform:translateX(-50%) rotate(-2deg);z-index:7;pointer-events:none;background:#f4ecd8;color:#2a2014;border:4px solid #2a2014;border-radius:8px;padding:14px 26px;font:700 18px Georgia,serif;text-align:center;box-shadow:0 10px 30px #0008;transition:opacity .4s}
@@ -1206,6 +1345,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const cr = document.createElement('div'); cr.id = 'fo-cross';
     cr.innerHTML = '<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="3" fill="#fff" stroke="#000" stroke-width="1"/><circle class="ring" cx="23" cy="23" r="15" fill="none" stroke="#fff" stroke-width="2" opacity=".5"/><circle class="chg" cx="23" cy="23" r="19" fill="none" stroke="#ffd21a" stroke-width="4" stroke-dasharray="0 200" transform="rotate(-90 23 23)"/></svg><div class="cb"></div>';
     document.body.appendChild(cr);
+    const tb = document.createElement('div'); tb.id = 'fo-tools'; document.body.appendChild(tb);
     const cd = document.createElement('div'); cd.id = 'fo-card'; cd.style.opacity = 0; document.body.appendChild(cd);
     document.getElementById('cross')?.classList.add('hidden');
     this.g.hud.big('GLOIRE À LINDOMITUS', '#ffd21a', 6, 'Le rocher arrive du fond du tunnel : un grutier au <b>pupitre</b> (balcon) l\'amène sur la grille.<br><b>Clic gauche</b> = marteau · <b>clic droit</b> = pic précis<br>Ramassez les trésors (<b>E</b>) et vendez-les au comptoir <b>EXPERTISE</b>.');
@@ -1238,7 +1378,13 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (ring) { ring.setAttribute('stroke', T ? (T.fossil >= 0 ? '#ff4a3a' : '#ffffff') : '#ffffff'); ring.setAttribute('opacity', T ? 1 : 0.25); }
     if (chg) { const k = 0; chg.setAttribute('stroke-dasharray', `${(k * 119.4).toFixed(1)} 200`); chg.setAttribute('stroke', k >= 1 ? '#ff5a1a' : '#ffd21a'); }
     if (this.combo < 3) { const cb = document.querySelector('#fo-cross .cb'); if (cb && cb.textContent) cb.textContent = ''; }
-    document.getElementById('fo-cross')?.classList.toggle('hidden', this.g.me.mode !== 'foot');
+    document.getElementById('fo-cross')?.classList.toggle('hidden', this.g.me.mode !== 'foot' || this.praying);
+    const tb = document.getElementById('fo-tools');
+    if (tb) {
+      const names = ['Petit marteau', 'Grosse masse', 'Jet d\'eau', `Seau ${Math.round(this.bucket)}/80`];
+      const th = this.atP || this.praying || this.g.me.mode !== 'foot' ? '' : names.map((n, k) => `<div class="${k === this.tool ? 'on' : ''}"><b>${k + 1}</b>${n}</div>`).join('');
+      if (tb._h !== th) { tb.innerHTML = th; tb._h = th; }
+    }
   }
   prompt() {
     const id = this.g.myId(), fo = this.g.st.fo || {};
@@ -1252,6 +1398,9 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const carried = (this.fos || []).find((f) => f.s === 2 && f.c === id);
     if (carried) return this.nearCounter() ? `<b>E</b> : VENDRE ${FOSSILS[carried.t].name.toLowerCase()} (état ${Math.round(carried.hp)} %)` : `Tu portes : <b>${FOSSILS[carried.t].name}</b> · va au comptoir <b>EXPERTISE</b> (E = poser)`;
     const fl = this.nearestFloor(); if (fl) return `<b>E</b> : ramasser ${FOSSILS[fl.t].name.toLowerCase()}`;
+    if (this.praying) return 'Tu pries <b>Lindomitus</b>… · <b>G</b> : te relever';
+    if (this.tool === 3) return this.bucket > 0 && this.nearCounter() ? `<b>E</b> : vendre le seau (<b>${Math.round(this.bucket)} 💰</b>)` : `Seau : <b>${Math.round(this.bucket)} / 80</b> · <b>clic gauche</b> près des morceaux par terre pour les ramasser, puis vends-les au comptoir`;
+    if (this.tool === 2 && this.phase !== 'monte') return 'Jet d\'eau : <b>clic gauche</b> maintenu sur la gelée bleue pour la décoller';
     const sh = this.nearShop();
     if (sh >= 0) { const lv = (this.g.st.fo.up || [0, 0, 0])[sh], U = UPG[sh]; return lv >= U.max ? `${U.name} : niveau max !` : `<b>E</b> : acheter <b>${U.name}</b> (${U.desc}) pour <b>${fmtM(upPrice(sh, lv))} 💰</b>`; }
     const cl = this.nearCall(); if (cl >= 0) return `<b>E</b> : acheter un rocher <b>${SIZES[cl].name}</b> (${PRICE[cl] ? PRICE[cl] + ' 💰' : 'gratuit'}${cl === 3 ? ', fossile rare garanti' : ''})${this.phase === 'jeu' ? ' (la pince lâche celui-ci, ses fossiles encore dedans sont perdus)' : ''}`;
@@ -1277,7 +1426,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   }
 
   // ======================= l'hôte =======================
-  static init(seed) { return { s: 'desc', t: 0, n: 1, size: 0, seed, money: 0, up: [0, 0, 0], f: null, pp: [], ppBy: {}, col: [], cx: 64, cr: Math.PI / 2, op: 0, idle: 0 }; }
+  static init(seed) { return { s: 'desc', t: 0, n: 1, size: 0, seed, money: 0, up: [0, 0, 0], f: null, pp: [], ppBy: {}, col: [], cx: 64, cr: Math.PI / 2, op: 0, idle: 0, jh: [] }; }
   hostEnsure(fo) {
     this.setRock(fo.seed, fo.n, fo.size ?? 1);
     if (!fo.f) fo.f = this.R.fos.map(() => [0, 100, 0, 0, 0]);
@@ -1323,7 +1472,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (fo.s === 'monte' && fo.t > 1.0) fo.cx = Math.min(TUN_X, fo.cx + 20 * dt); // la pince vide repart chercher le suivant au fond du tunnel
     if (fo.s === 'monte' && fo.cx >= TUN_X) {
       fo.cr = Math.PI / 2; // dans le tunnel le rocher passe dans le sens de la longueur
-      fo.n++; fo.seed = 1 + Math.floor(Math.random() * 1e9); fo.size = fo.next ?? 0; /* sans achat : un petit rocher gratuit */ fo.next = null; fo.s = 'desc'; fo.t = 0; fo.pp = []; fo.ppBy = {}; fo.f = null; fo.bonus = 0;
+      fo.n++; fo.seed = 1 + Math.floor(Math.random() * 1e9); fo.size = fo.next ?? 0; /* sans achat : un petit rocher gratuit */ fo.next = null; fo.s = 'desc'; fo.t = 0; fo.pp = []; fo.ppBy = {}; fo.f = null; fo.bonus = 0; fo.jh = [];
       this.hostEnsure(fo);
       g.sayAll('fo_rocher', String(fo.n));
     }
@@ -1389,6 +1538,16 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     }
     if (m.a === 'fctl' && fo.op === from) { this.ctl = { mx: Math.max(-1, Math.min(1, +m.mx || 0)), mz: Math.max(-1, Math.min(1, +m.mz || 0)), at: performance.now() }; return; }
     if (m.a === 'fpose' && fo.op === from && fo.s === 'livre' && Math.abs(fo.cx) < 2.5) { fo.s = 'pose'; fo.t = 0; return; }
+    if (m.a === 'fjet') { // un coup de jet d'eau : un trou dans la gelée (ou il s'agrandit)
+      const jh = fo.jh || (fo.jh = []), r = 0.6 / this.S, x = +m.x || 0, y = +m.y || 0, z = +m.z || 0;
+      if (Math.abs(x) > 1.3 || Math.abs(y) > 1.3 || Math.abs(z) > 1.3) return;
+      let best = -1, bd = 9; jh.forEach((h, i) => { const d = Math.hypot(h[0] - x, h[1] - y, h[2] - z) - h[3]; if (d < bd) { bd = d; best = i; } });
+      if (best >= 0 && bd < -r * 0.4) jh[best][3] = +Math.min(r * 3.2, jh[best][3] + r * 0.12).toFixed(3);
+      else if (jh.length < 96) jh.push([+x.toFixed(3), +y.toFixed(3), +z.toFixed(3), +r.toFixed(3)]);
+      else if (best >= 0) jh[best][3] = +(jh[best][3] + r * 0.1).toFixed(3);
+      return;
+    }
+    if (m.a === 'fseau') { const v = Math.max(0, Math.min(240, m.v | 0)); if (v) { fo.money += v; g.net.broadcast('fseau', { v, name: g.solo ? g.myName : g.nameOf(from) }); } return; }
     if (m.a === 'fcall') {
       const k = Math.max(0, Math.min(3, m.k | 0));
       if (fo.money < PRICE[k]) { g.net.to(from, 'fcall', { k, ok: 0 }); return; }

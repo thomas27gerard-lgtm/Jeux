@@ -85,6 +85,7 @@ export class Game {
     n.on('fsold', (m) => this.fossil?.card(m));
     n.on('fbuy', (m) => this.fossil?.onBuy(m));
     n.on('fcall', (m) => this.fossil?.onCall(m));
+    n.on('fseau', (m) => this.fossil?.onSeau(m));
     n.on('need-sync', () => { this.foSyncT = 0; });
     n.on('shot', (m) => { if ((m.ids || []).includes(this.myId()) && this.me.mode === 'foot') { this.hud.big('TOUCHÉ !', '#ff4040', 2, 'La police t\'a eu. Reste dans le char !'); this.hud.hit(); this.shake = 1; A.fail(); this.respawn(); } });
     n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
@@ -1114,7 +1115,7 @@ export class Game {
     if (this.pT <= 0 && this.net.online) {
       this.pT = 1 / 15;
       const p = me.pos;
-      this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName });
+      this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName, pr: this.fossil?.praying ? 1 : 0 });
     }
     this.updateVisuals(dt);
     this.updateHud(dt);
@@ -1332,7 +1333,7 @@ export class Game {
     if (m.from === this.net.id) return;
     let d = this.dummies.get(m.from);
     if (!d) { d = { d: new Dummy(this.scene, m.slot ?? 0, m.n || 'Joueur'), pos: new THREE.Vector3(m.x, m.y, m.z), yaw: m.yaw }; this.dummies.set(m.from, d); }
-    d.target = new THREE.Vector3(m.x, m.y, m.z); d.tyaw = m.yaw; d.mode = m.m; d.sp = m.sp; d.slot = m.slot ?? 0;
+    d.target = new THREE.Vector3(m.x, m.y, m.z); d.tyaw = m.yaw; d.mode = m.m; d.sp = m.sp; d.slot = m.slot ?? 0; d.pr = m.pr ? 1 : 0;
   }
 
   // ---------- la photo ----------
@@ -1446,7 +1447,7 @@ export class Game {
       d.d.group.position.copy(d.pos);
       d.d.group.quaternion.setFromEuler(new THREE.Euler(0, d.yaw + Math.PI, 0));
       d.d.setCam(id === this.st.cam && (this.st.gm || 'cascade') === 'cascade');
-      d.d.pose(d.mode === 'fly' ? 'fly' : 'walk', dt, d.sp || 0);
+      d.d.pose(d.pr ? 'pray' : d.mode === 'fly' ? 'fly' : 'walk', dt, d.sp || 0);
     }
     if (this.fossil && this.st.gm === 'fossile') this.fossil.dummyPose(dt);
     const md = this.myDummy;
@@ -1456,6 +1457,10 @@ export class Game {
       md.group.position.copy(c.seatBase(this.me.seat.idx));
       md.group.quaternion.copy(c.quat);
       md.pose('sit', dt, 0, this.me.seat.idx === 0);
+    } else if (this.fossil?.praying && this.me.mode === 'foot') { // je prie : on me voit à genoux (vue de l'extérieur)
+      md.group.visible = true; md.head.visible = true; md.label.visible = false;
+      md.group.position.copy(this.me.pos); md.group.quaternion.setFromEuler(new THREE.Euler(0, this.me.yaw + Math.PI, 0));
+      md.pose('pray', dt);
     } else md.group.visible = false;
     // accessoire que je porte : devant moi (sans attendre l'hôte)
     const held = this.heldProp();
@@ -1528,6 +1533,11 @@ export class Game {
       }
       fov = 75 + Math.min(18, Math.abs(c.speed) * 0.4);
       if (tankAim) fov = this.camZoom ? 22 : 72;
+    } else if (this.fossil?.praying && me.mode === 'foot') {
+      // à genoux : la caméra passe derrière, un peu au-dessus (on tourne autour avec la souris)
+      const want = new THREE.Vector3(Math.sin(me.yaw) * 3.4, 2.3, Math.cos(me.yaw) * 3.4).add(me.pos);
+      this.camPos.lerp(want, Math.min(1, dt * 5)); cam.position.copy(this.camPos);
+      cam.lookAt(me.pos.clone().add(new THREE.Vector3(0, 0.8, 0)));
     } else {
       me.eye(cam.position);
       const roll = me.mode === 'fly' ? this.t * 7 : 0;
@@ -1617,7 +1627,7 @@ export class Game {
       if (gmode === 'fossile' && this.fossil) {
         hud.prompt(this.fossil.prompt());
         ctl.length = 0;
-        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Marteau'], ['Clic D', 'pick', 'Pic précis (n\'abîme pas les fossiles)'], ['E', 'door', 'Ramasser · vendre · acheter · appeler un rocher · pupitre de la pince']);
+        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Utiliser l\'outil'], ['E', 'door', 'Ramasser · vendre · acheter · pupitre de la pince'], ['Tab', 'next', 'Outil suivant (1 petit marteau · 2 masse · 3 jet d\'eau · 4 seau)'], ['G', 'pray', 'Prier (à genoux)']);
       }
       hud.controls(ctl);
       hud.speed(null);
