@@ -33,7 +33,7 @@ export class Arena {
     this.cath = null;
     this.skyHex = aero ? SKY : champs ? 0x0b1428 : cath ? 0x07060a : 0x1b2028;
     this.scene.background.setHex(this.skyHex); this.scene.fog.color.setHex(this.skyHex);
-    this.scene.fog.near = aero ? 140 : champs ? 60 : cath ? 26 : 400; this.scene.fog.far = aero ? 360 : champs ? 290 : cath ? 115 : 900;
+    this.scene.fog.near = aero ? 140 : champs ? 60 : cath ? 14 : 400; this.scene.fog.far = aero ? 360 : champs ? 290 : cath ? 92 : 900;
     if (champs) this.buildChamps();
     else if (cath) this.buildCath();
     else {
@@ -481,7 +481,7 @@ export class Arena {
     if (this.dark === dark) return;
     this.dark = dark;
     if (ARENA.mode === 'cathedrale') { // nuit éternelle sous la roche : presque rien en dehors des lampes
-      this.hemi.intensity = 1.6; this.hemi.color.setHex(0x7a68a8); this.hemi.groundColor.setHex(0x4a3226); // le « sol » de l'hémisphère éclaire la voûte (reflet des bougies)
+      this.hemi.intensity = 1.15; this.hemi.color.setHex(0x6a6098); this.hemi.groundColor.setHex(0x4a3226); // le « sol » de l'hémisphère éclaire la voûte (reflet des bougies)
       this.sun.intensity = 0; for (const sp of this.spots) sp.intensity = 0;
       this.scene.background.setHex(this.skyHex); this.scene.fog.color.setHex(this.skyHex);
       return;

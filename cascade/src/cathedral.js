@@ -245,7 +245,7 @@ function maskTex() {
 }
 // un vitrail aveugle (rétro-éclairé) : cellules colorées, plombs, un motif au centre
 function stainedTex(kind) {
-  const P = [['#5b2a9e', '#7d3fd0', '#3a2a8a', '#2f6fd8'], ['#1f8a3a', '#3fbf4f', '#7dd34a', '#1d6b5a'], ['#c46a14', '#e8a12a', '#9c3a1a', '#d8c040'], ['#1a7fb0', '#36c4e8', '#5a3fd0', '#2a9a9a']][kind % 4];
+  const P = [['#1f8a3a', '#3fbf4f', '#7dff6a', '#1d6b5a'], ['#2a9a4a', '#4aff4a', '#1d5a3a', '#9ad84a'], ['#1f7a3a', '#5adf5a', '#c8a030', '#2a6a3a'], ['#5b2a9e', '#7d3fd0', '#2f9a5a', '#4aff8a']][kind % 4]; // dominante verte (DA 2.1), un vitrail sur quatre garde du violet
   return canvasTex(256, 512, (g, w, h) => {
     const r = rnd(31 + kind * 7);
     g.fillStyle = '#0b0a0d'; g.fillRect(0, 0, w, h);
@@ -632,7 +632,7 @@ export function buildCathedral(scene) {
     B.add(sweepBox(pts.map((p) => p.applyMatrix4(o.matrixWorld)), 0.28, 0.45, V(0, 0, 1).applyAxisAngle(UP, ry)), mt.stoneSmooth);
     B.add(box(0.14, ys + a * 0.9, 0.2), mt.stoneSmooth, mtx(0, (ys + a * 0.9) / 2, 0.05).premultiply(o.matrixWorld));
     B.add(box(w + 0.6, 0.3, 0.6), mt.stoneSmooth, mtx(0, -0.1, 0.2).premultiply(o.matrixWorld)); // appui
-    const col = [0xa070ff, 0x60ff70, 0xffa030, 0x50d8ff][k % 4];
+    const col = [0x5aff6a, 0x4aff4a, 0x8aff5a, 0x9a70ff][k % 4];
     const wp = V(0, h * 0.45, 1.2).applyMatrix4(o.matrixWorld); winGlow.push({ x: wp.x, y: wp.y, z: wp.z, s: w * 1.6, c: col, ph: r() * 50 });
   };
   let wk = 0;
@@ -855,7 +855,20 @@ export function buildCathedral(scene) {
     if (light) { const l = new THREE.PointLight(RAD[k], 16, 9, 1.6); l.position.set(x, 1.4, z - s * (R0 + 0.8)); add(l); anim.pulses.push({ l, base: 16, f: 0.5 + r() }); }
     solid(x, H / 2, z, R0, H / 2, R0);
   };
-  vat(-28, -17.6, 0, -1); vat(-20, -17.6, 1, -1, false); vat(20, -17.6, 2, -1); vat(-28, 17.6, 1, 1); vat(28, -17.6, 0, -1, false);
+  vat(-28, -17.6, 0, -1); vat(-20, -17.6, 0, -1, false); vat(20, -17.6, 0, -1); vat(-28, 17.6, 1, 1); vat(28, -17.6, 0, -1, false);
+  // tubes radioactifs verts le long des piliers (DA 2.1 : la lueur dominante est verte)
+  {
+    const tubeMat = new THREE.MeshBasicMaterial({ color: 0x5aff5a, toneMapped: false });
+    let n = 0;
+    for (const x of C.PX) for (const s of [-1, 1]) {
+      if ((n++ + (s > 0 ? 1 : 0)) % 2) continue;
+      const z = s * (C.PZ - 1.42), y0 = 1.2, y1 = 9.5;
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, y1 - y0, 8), tubeMat); tube.position.set(x + 0.55, (y0 + y1) / 2, z); add(tube);
+      for (const y of [y0, (y0 + y1) / 2, y1]) B.add(new THREE.CylinderGeometry(0.13, 0.13, 0.16, 10), mt.ironPlain, mtx(x + 0.55, y, z));
+      for (let y = y0 + 0.6; y < y1; y += 1.4) glows.push({ x: x + 0.55, y, z: z - s * 0.15, s: 1.3, c: 0x4aff4a, ph: r() * 9 });
+      if (Math.abs(x) % 16 === 0) { const l = new THREE.PointLight(0x4aff4a, 10, 9, 1.6); l.position.set(x + 0.55, 3, z - s * 0.8); add(l); anim.pulses.push({ l, base: 10, f: 0.4 + r() * 0.5 }); }
+    }
+  }
   // tonneaux (certains débordent)
   const barrel = (x, z, k, spill) => {
     B.add(new THREE.CylinderGeometry(0.42, 0.42, 1.1, 16), mt.rust, mtx(x, 0.55, z));
@@ -863,7 +876,7 @@ export function buildCathedral(scene) {
     if (spill) { const top = new THREE.Mesh(new THREE.CircleGeometry(0.4, 16), radMat[k]); top.rotation.x = -Math.PI / 2; top.position.set(x, 1.105, z); add(top); const d = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.6, 3, 6), radMat[k]); d.position.set(x + 0.42, 0.75, z); add(d); glows.push({ x, y: 1.3, z, s: 1.6, c: RAD[k], ph: r() * 9 }); }
     solid(x, 0.55, z, 0.42, 0.55, 0.42);
   };
-  for (const [x, z, k, sp] of [[-25, -18.6, 0, 1], [-24, -17.4, 0, 0], [-17.5, -18.4, 1, 1], [17.2, -18.6, 2, 1], [22.8, -18.5, 2, 0], [31, -18.6, 0, 1], [-31, 18.5, 1, 1], [-25, 18.4, 3, 1], [-24.2, 17.6, 3, 0], [33.5, 17.8, 0, 1]]) barrel(x, z, k, sp);
+  for (const [x, z, k, sp] of [[-25, -18.6, 0, 1], [-24, -17.4, 0, 0], [-17.5, -18.4, 0, 1], [17.2, -18.6, 0, 1], [22.8, -18.5, 2, 0], [31, -18.6, 0, 1], [-31, 18.5, 1, 1], [-25, 18.4, 0, 1], [-24.2, 17.6, 3, 0], [33.5, 17.8, 0, 1]]) barrel(x, z, k, sp);
   puddle(-24.5, -16.2, 1.8, 0); puddle(32.5, 16.5, 1.6, 0); puddle(-25, 16.3, 1.7, 3);
   // conduites le long des murs des bas-côtés
   for (const s of [-1, 1]) for (const y of [9.2, 9.8]) B.add(new THREE.CylinderGeometry(0.14, 0.14, 2 * C.hx - 2, 10), y > 9.5 ? mt.rust : mt.ironPlain, mtx(0, y, s * (C.hz - 0.45), 0, 0, Math.PI / 2));
