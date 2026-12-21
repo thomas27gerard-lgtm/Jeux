@@ -21,7 +21,8 @@ export const ROCK = { x: 46, z: 0, cy: 1.55 };
 export const COUNTER = { x: 46, z: -10.2 };
 export const SHOP = [{ x: 41, z: 10 }, { x: 46, z: 10 }, { x: 51, z: 10 }];
 export const CALL = [{ x: 39.2, z: -3.2 }, { x: 39.2, z: 0 }, { x: 39.2, z: 3.2 }]; // boutons « appeler un rocher » (petit, moyen, géant)
-export const SIZES = [{ name: 'PETIT', s: 0.85 }, { name: 'MOYEN', s: 1.25 }, { name: 'GÉANT', s: 1.7 }];
+export const SIZES = [{ name: 'PETIT', s: 4.25 }, { name: 'MOYEN', s: 6.25 }, { name: 'GÉANT', s: 8.5 }]; // ×5 (Thomas)
+const FS = 2.6; // les fossiles sont plus gros que nature, pour qu'on les voie dans un si gros rocher
 const CEIL = 12.4, CLAW_UP = 1.05; // la pince est 1,05 m au-dessus du centre du rocher
 const REACH = 2.7;
 
@@ -75,14 +76,14 @@ function basisQ(h, f) {
 const fmtM = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 // ---------- le rocher (même calcul chez tout le monde) ----------
-// les matières (de l'extérieur vers le cœur) : couleur, dureté (≈ nombre de coups), son, effets
+// les matières (de l'extérieur vers le cœur) : couleur, h = nombre de coups de marteau pour casser un morceau (Thomas : au moins 3), son, effets
 // sound : 0 « thud » sourd (terre), 1 « clack » sec (grès), 2 « tink » cristallin (ardoise)
 export const MATS = [
-  { name: 'Boue', c: [0.47, 0.35, 0.23], h: 1.0, snd: 0 },
-  { name: 'Croûte', c: [0.66, 0.53, 0.41], h: 1.7, snd: 0 },
-  { name: 'Argile ocre', c: [0.76, 0.38, 0.22], h: 2.0, snd: 0 },
-  { name: 'Grès doré', c: [0.9, 0.73, 0.44], h: 4.2, snd: 1 },
-  { name: 'Ardoise', c: [0.31, 0.39, 0.5], h: 6.4, snd: 2 },
+  { name: 'Boue', c: [0.47, 0.35, 0.23], h: 3, snd: 0 },
+  { name: 'Croûte', c: [0.66, 0.53, 0.41], h: 3, snd: 0 },
+  { name: 'Argile ocre', c: [0.76, 0.38, 0.22], h: 3, snd: 0 },
+  { name: 'Grès doré', c: [0.9, 0.73, 0.44], h: 4, snd: 1 },
+  { name: 'Ardoise', c: [0.31, 0.39, 0.5], h: 5, snd: 2 },
 ];
 // fossiles de l'argile (os, en haut) et de l'ardoise (trilobites & co, en bas)
 const TOP_FOS = new Set([2, 3, 5, 6, 7]);
@@ -124,7 +125,7 @@ export function genRock(seed, n, size = 1) {
   const fos = [];
   for (let k = 0; k < nf; k++) {
     const pool = FOSSILS.map((f, i) => ({ i, w: f.min <= n ? f.w : 0 }));
-    const t = pool[pickW(pool, r)].i, rl = FOSSILS[t].r / S, top = TOP_FOS.has(t);
+    const t = pool[pickW(pool, r)].i, rl = FOSSILS[t].r * FS / S, top = TOP_FOS.has(t);
     let best = null;
     for (let tries = 0; tries < 120 && !best; tries++) {
       const p = [(r() * 2 - 1) * ax * 0.8, (r() * 2 - 1) * ay * 0.8, (r() * 2 - 1) * az * 0.85];
@@ -138,14 +139,14 @@ export function genRock(seed, n, size = 1) {
   }
   // pépites (dans le cœur surtout)
   const gems = [];
-  const ng = Math.min(40, [6, 12, 24][size] + 2 * n);
+  const ng = Math.min(60, [16, 26, 40][size] + 2 * n);
   for (let k = 0, tries = 0; k < ng && tries < 600; tries++) {
     const p = [(r() * 2 - 1) * ax, (r() * 2 - 1) * ay, (r() * 2 - 1) * az];
     if (R.D(...p) < 0.04) continue;
     gems.push({ t: pickW(GEMS, r), p, s: 0.028 + r() * 0.03, rot: r() * 6 }); k++;
   }
   R.fos = fos; R.gems = gems;
-  R.nz = [[22, 40, 64], [32, 56, 90], [90, 160, 270]].map((a) => a[size]);
+  R.nz = [[80, 110, 140], [90, 130, 160], [260, 360, 460]].map((a) => a[size]);
   return R;
 }
 
@@ -173,8 +174,8 @@ function rockFns(R) {
   const DG = (i, j, k) => Dg[i + j * P + k * P * P];
   const cav = (x, y, z) => { let d = 9; for (const f of fos) d = Math.min(d, Math.hypot(x - f.p[0], y - f.p[1], z - f.p[2]) - f.rl * 0.8); return d; };
   return [
-    { n: R.nz[0], fine: 1.6, grid: (i, j, k) => { const d = DG(i, j, k); return Math.min(d, t1 - d); }, dens: (x, y, z) => { const d = D(x, y, z); return Math.min(d, t1 - d); }, mat: () => 0, color: (x, y, z, i) => paint(0, x, y, z, i) },
-    { n: R.nz[1], fine: 1.8, grid: (i, j, k) => { const d = DG(i, j, k); return Math.min(d - t1, t2 - d); }, dens: (x, y, z) => { const d = D(x, y, z); return Math.min(d - t1, t2 - d); }, mat: () => 1, color: (x, y, z, i) => paint(1, x, y, z, i) },
+    { n: R.nz[0], fine: 2.4, grid: (i, j, k) => { const d = DG(i, j, k); return Math.min(d, t1 - d); }, dens: (x, y, z) => { const d = D(x, y, z); return Math.min(d, t1 - d); }, mat: () => 0, color: (x, y, z, i) => paint(0, x, y, z, i) },
+    { n: R.nz[1], fine: 2.4, grid: (i, j, k) => { const d = DG(i, j, k); return Math.min(d - t1, t2 - d); }, dens: (x, y, z) => { const d = D(x, y, z); return Math.min(d - t1, t2 - d); }, mat: () => 1, color: (x, y, z, i) => paint(1, x, y, z, i) },
     { n: R.nz[2], grid: (i, j, k) => { const d = DG(i, j, k) - t2; return d < -0.1 ? d : Math.min(d, cav(-1 + i * h, -1 + j * h, -1 + k * h)); }, dens: (x, y, z) => Math.min(D(x, y, z) - t2, cav(x, y, z)), mat: coreMat, color: (x, y, z, i) => paint(coreMat(x, y, z), x, y, z, i) },
   ];
 }
@@ -398,7 +399,7 @@ export class FossilMode {
     // hauteur : le bas du rocher reste au-dessus du sol
     this.cy = Math.max(ROCK.cy, R.ay * R.S + 0.35);
     this.clawUp = R.ay * R.S * 0.82 + 0.25;
-    this.claw.scale.setScalar(Math.max(0.75, R.S / 1.3));
+    this.claw.scale.setScalar(Math.min(3.4, Math.max(0.75, R.S / 1.6)));
     this.rock.position.y = -this.clawUp;
     this.loc.scale.setScalar(R.S);
     const col = this.colliders?.find((c) => c.foRock); if (col) { col.hx = R.ax * R.S * 0.9; col.hz = R.az * R.S * 0.9; col.hy = R.ay * R.S; col.y = this.cy; }
@@ -409,11 +410,11 @@ export class FossilMode {
     this.wobbling = new Set();
     for (const o of [...this.inner.children]) { this.inner.remove(o); o.traverse((m) => m.geometry?.dispose()); }
     this.fos = R.fos.map((f, i) => {
-      const m = fossilMesh(f.t); m.scale.setScalar(1 / R.S); m.position.set(...f.p); m.rotation.set(...f.rot);
+      const m = fossilMesh(f.t); m.scale.setScalar(FS / R.S); m.position.set(...f.p); m.rotation.set(...f.rot);
       this.inner.add(m);
       return { ...f, i, mesh: m, exp: 0, seen: false, s: 0, hp: 100, fall: null, glow: 0 };
     });
-    this.gems = R.gems.map((gm) => { const m = gemMesh(gm.t, gm.s / R.S); m.position.set(...gm.p); m.rotation.set(gm.rot, gm.rot * 2, 0); this.inner.add(m); return { ...gm, mesh: m, out: false }; });
+    this.gems = R.gems.map((gm) => { const m = gemMesh(gm.t, gm.s * 2.6 / R.S); m.position.set(...gm.p); m.rotation.set(gm.rot, gm.rot * 2, 0); this.inner.add(m); return { ...gm, mesh: m, out: false }; });
     this.expCache = this.fos.map(() => 0);
     this.rock.visible = true; this.rockGone = false;
   }
@@ -448,7 +449,7 @@ export class FossilMode {
       const dd = Math.hypot(fr.c[0] - cx, fr.c[1] - cy, fr.c[2] - cz);
       const d = Math.max(0, dd - fr.rad * 0.55) / r;
       if (d < 1) {
-        this.fhp[i] -= a * (1 - d * d * 0.6) * (0.85 + 0.3 * h3(i, 3, 9, 77)) / this.fhard[i] * 0.42;
+        this.fhp[i] -= (a / 3.1) * (1 - d * d * 0.6) * (1.0 + 0.08 * h3(i, 3, 9, 77)) / this.fhard[i]; // un coup franc au centre = 1/h
         if (this.fhp[i] <= 0) { this.fhp[i] = 0; out.push(i); }
       }
       if (d < 2) { this.fwob[i] = Math.min(1, this.fwob[i] + (2 - d) * 0.4 * Math.min(1.5, a / 2)); this.wobbling?.add(i); }
@@ -662,7 +663,7 @@ export class FossilMode {
     const g = this.g, T = this.target, H = this.ham, me = g.me;
     if (!T) { if (tool === 'h') A.swish(pw * 0.6); H.cd = 0.15; return; }
     const up = (g.st.fo.up || [0, 0, 0]);
-    const rr = tool === 'p' ? 0.085 : (0.15 + 0.15 * pw) * (1 + 0.15 * up[1]);
+    const rr = tool === 'p' ? 0.13 : (0.24 + 0.2 * pw) * (1 + 0.15 * up[1]);
     const aa = tool === 'p' ? 2.4 : (1.3 + 2.4 * pw) * (1 + 0.25 * up[0]);
     const dirW = new THREE.Vector3(0, 0, -1).applyQuaternion(g.camera.quaternion);
     const u = `${g.myId()}-${++this.uid}`;
@@ -713,7 +714,7 @@ export class FossilMode {
       const sp = (isPick ? 1.5 : 2 + pw * 4.5) * (0.5 + Math.random());
       const v = nW.clone().multiplyScalar(sp).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5 + 0.5, (Math.random() - 0.5) * 3));
       const big = !isPick && Math.random() < 0.12 * pw;
-      const ch = this.chunk(from, v, (isPick ? 0.012 : 0.018) + Math.random() * (big ? 0.05 : 0.025), this.colorOf(c));
+      const ch = this.chunk(from, v, ((isPick ? 0.012 : 0.018) + Math.random() * (big ? 0.05 : 0.025)) * Math.sqrt(this.S / 1.25), this.colorOf(c));
       const m = this.fbyId[c]?.mat ?? 1;
       if (ch && m === 4) ch.sc.y *= 0.3; // l'ardoise part en plaques fines
       if (ch && m === 3) { ch.sc.y *= 0.5; ch.v.addScaledVector(nW, 2); } // le grès : éclats plats dans la normale
@@ -726,7 +727,7 @@ export class FossilMode {
     g.fx.spawn(p, { color: 0xffffff, size: isPick ? 0.15 : 0.35 + pw * 0.5, grow: 0.6, life: 0.09, opacity: 0.9, additive: true, vel: new THREE.Vector3() });
     // le rocher bouge sur sa pince
     const L = new THREE.Vector3(p.x - this.base.position.x, 0, p.z - this.base.position.z);
-    const imp = (isPick ? 0.05 : 0.3 + pw * 0.6);
+    const imp = (isPick ? 0.05 : 0.3 + pw * 0.6) * Math.min(1, 1.6 / this.S); // un rocher énorme bouge à peine
     const hd = new THREE.Vector3(dir.x, 0, dir.z).normalize();
     this.swing.vz += -hd.x * imp; this.swing.vx += hd.z * imp;
     this.swing.vs += (L.x * hd.z - L.z * hd.x) * imp * 1.6;
@@ -780,7 +781,7 @@ export class FossilMode {
     if (s === 1 && f.s === 0) {
       // déterré ! il tombe du rocher
       const wp = this.toWorld(new THREE.Vector3(...f.p));
-      this.inner.remove(f.mesh); this.root.add(f.mesh); f.mesh.scale.setScalar(1); f.mesh.position.copy(wp);
+      this.inner.remove(f.mesh); this.root.add(f.mesh); f.mesh.scale.setScalar(FS); f.mesh.position.copy(wp);
       f.fall = { t: 0, from: wp, vy: 1.5 };
       A.freed(); g.hud.big('DÉTERRÉ !', '#ffd21a', 2.4, `${FOSSILS[f.t].name} · état ${Math.round(f.hp)} %<br><b>E</b> pour le ramasser, puis va le vendre au comptoir`);
       for (let k = 0; k < 18; k++) g.fx.spawn(wp, { color: 0xffe080, size: 0.18, grow: 0.5, life: 0.8, opacity: 1, additive: true, gravity: 4, vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 4, (Math.random() - 0.5) * 4) });
@@ -899,11 +900,11 @@ export class FossilMode {
           f.mesh.rotation.x += dt * 8; f.mesh.rotation.z += dt * 5;
           if (y <= 0.12) { A.thud(f.mesh.position); A.pebble(f.mesh.position, 0.12, 4); g.fx.dust(f.mesh.position, 4); f.fall = null; f.mesh.rotation.set(0, f.mesh.rotation.y, 0); }
         } else { f.mesh.position.set(f.x, 0.14 + Math.sin(g.t * 3 + f.i) * 0.03, f.z); f.mesh.rotation.y += dt * 1.2; }
-        f.mesh.scale.setScalar(1.6);
+        f.mesh.scale.setScalar(FS);
       }
       if (f.s === 2) {
         if (f.mesh.parent !== this.root) { f.mesh.removeFromParent(); this.root.add(f.mesh); }
-        f.fall = null; f.mesh.scale.setScalar(1.6);
+        f.fall = null; f.mesh.scale.setScalar(FS * 0.7);
         if (f.c === id) { f.mesh.position.copy(new THREE.Vector3(0.05, -0.32, -0.75).applyQuaternion(g.camera.quaternion).add(g.camera.position)); f.mesh.rotation.y += dt * 1.5; }
         else { const d = g.dummies.get(f.c); if (d) { f.mesh.position.copy(new THREE.Vector3(0, 1.15, 0.45).applyQuaternion(d.d.group.quaternion).add(d.d.group.position)); } }
       }
@@ -1094,7 +1095,9 @@ export class FossilMode {
         // libéré : il tombe à côté du rocher
         const wp = this.toWorld(new THREE.Vector3(...f.p));
         const dir = new THREE.Vector3(wp.x - ROCK.x, 0, wp.z - ROCK.z); if (dir.lengthSq() < 0.01) dir.set(Math.random() - 0.5, 0, Math.random() - 0.5); dir.normalize();
-        const land = new THREE.Vector3(ROCK.x, 0, ROCK.z).addScaledVector(dir, 1.45 + Math.random() * 0.4);
+        // il atterrit juste à côté du rocher (dehors), même pour un rocher énorme
+        const hx = this.R.ax * this.S * 0.95 + 1.1, hz = this.R.az * this.S * 0.95 + 1.1;
+        const land = new THREE.Vector3(ROCK.x, 0, ROCK.z).addScaledVector(dir, 1 / Math.max(Math.abs(dir.x) / hx, Math.abs(dir.z) / hz) + Math.random() * 0.4);
         e[0] = 1; e[2] = +land.x.toFixed(2); e[3] = +land.z.toFixed(2);
         if (!(g.cool.foTrouve > 0)) { g.cool.foTrouve = 6; g.sayAll('fo_trouve'); }
       }
