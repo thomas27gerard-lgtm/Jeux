@@ -18,13 +18,14 @@ export function buildFracture(R, zones, rnd) {
   const M = R.M, P = M + 1, NP = P * P * P;
   const pos = [], nor = [], col = [], frag = [], fcen = [], edg = [], frags = [];
   const owner = new Int16Array(NP).fill(-1), dens = new Float32Array(NP).fill(-1);
-  let off = 0;
+  let off = 0; const zinfo = [];
   zones.forEach((zn, zi) => {
     const Z = buildZone(R, zn.dens, zn.color, zn.mat, rnd, zn.n, zn.grid, zn.fine || 3.2);
     const base = pos.length / 3;
     for (let i = 0; i < Z.pos.length; i++) { pos.push(Z.pos[i]); nor.push(Z.nor[i]); col.push(Z.col[i]); fcen.push(Z.fcen[i]); }
     for (let i = 0; i < Z.frag.length; i++) { frag.push(Z.frag[i] + off); edg.push(Z.edg[i]); }
     for (const fr of Z.frags) frags.push({ ...fr, id: fr.id + off, start: fr.start + base, zone: zi });
+    zinfo.push({ densI: Z.densI, colorAt: Z.colorAt, matAt: Z.matAt, h: 2 / M });
     for (let i = 0; i < NP; i++) if (Z.dens[i] > 0) { dens[i] = Z.dens[i]; owner[i] = Z.owner[i] + off; } else if (dens[i] <= 0) dens[i] = Math.max(dens[i], Z.dens[i]);
     off += Z.NS;
   });
@@ -36,7 +37,7 @@ export function buildFracture(R, zones, rnd) {
   geo.setAttribute('fc', new THREE.Float32BufferAttribute(fcen, 3));
   geo.setAttribute('edge', new THREE.Float32BufferAttribute(edg, 1));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.8);
-  return { geo, frags, NS: off, owner, dens, M, P };
+  return { geo, frags, NS: off, owner, dens, M, P, zones: zinfo };
 }
 
 function buildZone(R, densAt, colorAt, matAt, rnd, nFrag, gridAt, fine) {
@@ -144,6 +145,7 @@ function buildZone(R, densAt, colorAt, matAt, rnd, nFrag, gridAt, fine) {
     return l(l(l(d(0, 0, 0), d(1, 0, 0), fx), l(d(0, 1, 0), d(1, 1, 0), fx), fy), l(l(d(0, 0, 1), d(1, 0, 1), fx), l(d(0, 1, 1), d(1, 1, 1), fx), fy), fz);
   };
   const tris = seeds.map(() => []); // par morceau : [x,y,z,nx,ny,nz,inner] x3
+  const skinT = seeds.map(() => []); // la peau de chaque morceau (pour le redécouper plus tard)
   // 3a) les faces intérieures (cassures) : chaque face de cellule, découpée par la forme du rocher
   const lerpV = (A, B, t) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t];
   // un triangle de cassure : entier s'il est bien dans la pierre, rien s'il est dehors, sinon on le coupe en 4
@@ -215,7 +217,7 @@ function buildZone(R, densAt, colorAt, matAt, rnd, nFrag, gridAt, fine) {
             poly = out; if (poly.length < 3) break;
           }
           if (poly.length < 3) continue;
-          for (let j = 1; j < poly.length - 1; j++) for (const v of [poly[0], poly[j], poly[j + 1]]) tris[f].push(v[0], v[1], v[2], v[3], v[4], v[5], 0);
+          for (let j = 1; j < poly.length - 1; j++) for (const v of [poly[0], poly[j], poly[j + 1]]) skinT[f].push(v[0], v[1], v[2], v[3], v[4], v[5]), tris[f].push(v[0], v[1], v[2], v[3], v[4], v[5], 0);
         }
       }
     }
@@ -237,9 +239,9 @@ function buildZone(R, densAt, colorAt, matAt, rnd, nFrag, gridAt, fine) {
       frag.push(f); fcen.push(cx, cy, cz); edg.push(inner ? 1 : Math.max(0, bisDist(f, x, y, z)));
       rad = Math.max(rad, Math.hypot(x - cx, y - cy, z - cz));
     }
-    frags.push({ id: f, start, count: nv, c, rad, mat: matAt(seeds[f][0], seeds[f][1], seeds[f][2]), color: colorAt(cx, cy, cz, true) });
+    frags.push({ id: f, start, count: nv, c, rad, mat: matAt(seeds[f][0], seeds[f][1], seeds[f][2]), color: colorAt(cx, cy, cz, true), cell: cells[f], skin: new Float32Array(skinT[f]), seed: seeds[f] });
   }
-  return { pos, nor, col, frag, fcen, edg, frags, NS, owner, dens };
+  return { pos, nor, col, frag, fcen, edg, frags, NS, owner, dens, densI, colorAt, matAt };
 }
 
 // le matériau du rocher : chaque morceau peut bouger, disparaître, et montrer des fissures quand il est abîmé
@@ -290,4 +292,129 @@ if (vDmg > 0.001) {
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => inject(sh, false);
   return { mat, depth };
+}
+
+// ---------- redécoupage : un gros bloc touché se fend en petits morceaux ----------
+// (calculé pareil chez tout le monde : ne dépend que du bloc et de la graine)
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+function cutCell(faces, n, d) {
+  const side = (p) => p[0] * n[0] + p[1] * n[1] + p[2] * n[2] - d;
+  if (!faces.some((fc) => fc.pts.some((p) => side(p) > 1e-9))) return null;
+  const nf = [], cap = [];
+  for (const fc of faces) {
+    const out = [], P = fc.pts;
+    for (let i = 0; i < P.length; i++) {
+      const A = P[i], B = P[(i + 1) % P.length], sa = side(A), sb = side(B);
+      if (sa <= 0) out.push(A);
+      if ((sa <= 0) !== (sb <= 0)) { const t = sa / (sa - sb), X = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t]; out.push(X); cap.push(X); }
+    }
+    if (out.length >= 3) nf.push({ pts: out, n: fc.n, ext: fc.ext });
+  }
+  if (cap.length >= 3) {
+    const c = cap.reduce((a, p) => [a[0] + p[0] / cap.length, a[1] + p[1] / cap.length, a[2] + p[2] / cap.length], [0, 0, 0]);
+    const u0 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const u = [n[1] * u0[2] - n[2] * u0[1], n[2] * u0[0] - n[0] * u0[2], n[0] * u0[1] - n[1] * u0[0]], ul = Math.hypot(...u); u[0] /= ul; u[1] /= ul; u[2] /= ul;
+    const v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+    const ang = (p) => Math.atan2((p[0] - c[0]) * v[0] + (p[1] - c[1]) * v[1] + (p[2] - c[2]) * v[2], (p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1] + (p[2] - c[2]) * u[2]);
+    const pts = []; for (const p of cap.sort((a, b) => ang(a) - ang(b))) if (!pts.length || Math.hypot(...sub3(p, pts[pts.length - 1])) > 1e-7) pts.push(p);
+    if (pts.length >= 3 && Math.hypot(...sub3(pts[0], pts[pts.length - 1])) < 1e-7) pts.pop();
+    if (pts.length >= 3) nf.push({ pts, n, ext: false });
+  }
+  return nf;
+}
+export function refineChunk(F, fr, nSub, rnd) {
+  const Z = F.zones[fr.zone], h = Z.h, cell = fr.cell;
+  const inCell = (p) => cell.planes.every((q) => q.n[0] * p[0] + q.n[1] * p[1] + q.n[2] * p[2] <= q.d);
+  const mn = [9, 9, 9], mx = [-9, -9, -9];
+  for (const fc of cell.faces) for (const p of fc.pts) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], p[k]); mx[k] = Math.max(mx[k], p[k]); }
+  const seeds = [];
+  for (let t = 0; t < nSub * 40 && seeds.length < nSub; t++) {
+    const p = [mn[0] + rnd() * (mx[0] - mn[0]), mn[1] + rnd() * (mx[1] - mn[1]), mn[2] + rnd() * (mx[2] - mn[2])];
+    if (inCell(p) && Z.densI(p[0], p[1], p[2]) > 0.002) seeds.push(p);
+  }
+  if (seeds.length < 2) return null;
+  // les faces du bloc, avec leur normale vers l'extérieur ; les faces de la « boîte » (-1) sont dehors
+  const base = cell.faces.map((fc) => {
+    const P = fc.pts, a = sub3(P[1], P[0]), b = sub3(P[2], P[0]);
+    let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; const L = Math.hypot(...n) || 1; n = n.map((v) => v / L);
+    if (n[0] * (P[0][0] - fr.seed[0]) + n[1] * (P[0][1] - fr.seed[1]) + n[2] * (P[0][2] - fr.seed[2]) < 0) n = n.map((v) => -v);
+    return { pts: P, n, ext: fc.pl === -1 };
+  });
+  const lerpV = (A, B, t) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t];
+  const out = { pos: [], nor: [], col: [], fc: [], edg: [], loc: [] }, subs = [], ccache = new Map();
+  // centres des triangles de peau (pour ne couper que ceux qui sont près de chaque petit morceau)
+  const skC = new Float32Array(fr.skin.length / 6); let skR = 0;
+  for (let t = 0, ti = 0; t < fr.skin.length; t += 18, ti++) {
+    for (let k = 0; k < 3; k++) skC[ti * 3 + k] = (fr.skin[t + k] + fr.skin[t + 6 + k] + fr.skin[t + 12 + k]) / 3;
+    for (let v = 0; v < 3; v++) skR = Math.max(skR, Math.hypot(fr.skin[t + v * 6] - skC[ti * 3], fr.skin[t + v * 6 + 1] - skC[ti * 3 + 1], fr.skin[t + v * 6 + 2] - skC[ti * 3 + 2]));
+  }
+  seeds.forEach((sf, i) => {
+    let faces = base;
+    const planes = [];
+    const order = seeds.map((S, j) => [j, (S[0] - sf[0]) ** 2 + (S[1] - sf[1]) ** 2 + (S[2] - sf[2]) ** 2]).filter((x) => x[0] !== i).sort((a, b) => a[1] - b[1]);
+    let maxR = 0; for (const fc of faces) for (const p of fc.pts) maxR = Math.max(maxR, (p[0] - sf[0]) ** 2 + (p[1] - sf[1]) ** 2 + (p[2] - sf[2]) ** 2);
+    for (const [j, d2] of order) {
+      if (d2 / 4 > maxR) break;
+      const S = seeds[j], L = Math.sqrt(d2), n = [(S[0] - sf[0]) / L, (S[1] - sf[1]) / L, (S[2] - sf[2]) / L];
+      const d = n[0] * (S[0] + sf[0]) / 2 + n[1] * (S[1] + sf[1]) / 2 + n[2] * (S[2] + sf[2]) / 2;
+      const nf = cutCell(faces, n, d); if (!nf) continue;
+      faces = nf; planes.push({ n, d });
+      maxR = 0; for (const fc of faces) for (const p of fc.pts) maxR = Math.max(maxR, (p[0] - sf[0]) ** 2 + (p[1] - sf[1]) ** 2 + (p[2] - sf[2]) ** 2);
+    }
+    const T = [];
+    // faces cassées (entre petits morceaux, et entre ce bloc et ses voisins), coupées par la forme du rocher
+    const emit = (Tr, n) => {
+      const ins = Tr.filter((v) => v[1] > 0).length; if (!ins) return;
+      let poly;
+      if (ins === 3) poly = Tr.map((v) => v[0]);
+      else { poly = []; for (let j = 0; j < 3; j++) { const a = Tr[j], b = Tr[(j + 1) % 3]; if (a[1] > 0) poly.push(a[0]); if ((a[1] > 0) !== (b[1] > 0)) poly.push(lerpV(a[0], b[0], a[1] / (a[1] - b[1]))); } }
+      for (let j = 1; j < poly.length - 1; j++) for (const p of [poly[0], poly[j], poly[j + 1]]) T.push(p[0], p[1], p[2], n[0], n[1], n[2], 1);
+    };
+    const mid = (a, b) => { const p = lerpV(a[0], b[0], 0.5); return [p, Z.densI(p[0], p[1], p[2])]; };
+    const subd = (A, B, C, n, depth) => {
+      const me = Math.max(Math.hypot(...sub3(A[0], B[0])), Math.hypot(...sub3(B[0], C[0])), Math.hypot(...sub3(A[0], C[0])));
+      if (me <= h * 1.7 || depth > 7) return emit([A, B, C], n);
+      const ab = mid(A, B), bc = mid(B, C), ca = mid(C, A);
+      const vals = [A[1], B[1], C[1], ab[1], bc[1], ca[1]], m = me * 0.62;
+      if (vals.every((v) => v > m)) return emit([A, B, C], n);
+      if (vals.every((v) => v < -m)) return;
+      subd(A, ab, ca, n, depth + 1); subd(ab, B, bc, n, depth + 1); subd(ca, bc, C, n, depth + 1); subd(ab, bc, ca, n, depth + 1);
+    };
+    for (const fc of faces) {
+      if (fc.ext) continue;
+      const P = fc.pts;
+      for (let j = 1; j < P.length - 1; j++) subd([P[0], Z.densI(...P[0])], [P[j], Z.densI(...P[j])], [P[j + 1], Z.densI(...P[j + 1])], fc.n, 0);
+    }
+    // la peau du bloc, coupée par les plans des petits morceaux
+    const sk = fr.skin, lim = Math.sqrt(maxR) + skR;
+    for (let t = 0, ti = 0; t < sk.length; t += 18, ti++) {
+      if ((skC[ti * 3] - sf[0]) ** 2 + (skC[ti * 3 + 1] - sf[1]) ** 2 + (skC[ti * 3 + 2] - sf[2]) ** 2 > lim * lim) continue; // trop loin
+      let poly = [0, 1, 2].map((k) => Array.from(sk.subarray(t + k * 6, t + k * 6 + 6)));
+      for (const pl of planes) {
+        const sd = (v) => v[0] * pl.n[0] + v[1] * pl.n[1] + v[2] * pl.n[2] - pl.d;
+        const o = [];
+        for (let k = 0; k < poly.length; k++) { const A = poly[k], B = poly[(k + 1) % poly.length], sa = sd(A), sb = sd(B); if (sa <= 0) o.push(A); if ((sa <= 0) !== (sb <= 0)) { const tt = sa / (sa - sb); o.push(A.map((q, j) => q + (B[j] - q) * tt)); } }
+        poly = o; if (poly.length < 3) break;
+      }
+      if (poly.length < 3) continue;
+      for (let j = 1; j < poly.length - 1; j++) for (const v of [poly[0], poly[j], poly[j + 1]]) T.push(v[0], v[1], v[2], v[3], v[4], v[5], 0);
+    }
+    const nv = T.length / 7; if (nv < 3) { subs.push(null); return; }
+    let cx = 0, cy = 0, cz = 0; for (let k = 0; k < nv; k++) { cx += T[k * 7] / nv; cy += T[k * 7 + 1] / nv; cz += T[k * 7 + 2] / nv; }
+    const start = out.pos.length / 3, allP = planes.concat(cell.planes);
+    let rad = 0;
+    for (let k = 0; k < nv; k++) {
+      const x = T[k * 7], y = T[k * 7 + 1], z = T[k * 7 + 2], inner = T[k * 7 + 6] === 1;
+      out.pos.push(x, y, z); out.nor.push(T[k * 7 + 3], T[k * 7 + 4], T[k * 7 + 5]);
+      const key = (Math.round((x + 1) * 4000) * 8001 + Math.round((y + 1) * 4000)) * 8001 + Math.round((z + 1) * 4000) + (inner ? 0.5 : 0);
+      let cl = ccache.get(key); if (!cl) { cl = Z.colorAt(x, y, z, inner); ccache.set(key, cl); }
+      out.col.push(cl[0], cl[1], cl[2]);
+      out.fc.push(cx, cy, cz); out.loc.push(i);
+      let e = 1; if (!inner) for (const pl of allP) e = Math.min(e, pl.d - (pl.n[0] * x + pl.n[1] * y + pl.n[2] * z));
+      out.edg.push(Math.max(0, e));
+      rad = Math.max(rad, Math.hypot(x - cx, y - cy, z - cz));
+    }
+    subs.push({ c: [cx, cy, cz], rad, start, count: nv, mat: Z.matAt(sf[0], sf[1], sf[2]), color: Z.colorAt(cx, cy, cz, true), seed: sf });
+  });
+  return { ...out, subs, seeds };
 }
