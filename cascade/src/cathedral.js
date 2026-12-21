@@ -19,6 +19,7 @@ export const CATH = {
   SPRING: 19, RISE: 16, // naissance et flèche de la grande voûte (sommet à 35 m)
   RAIL_Y: 14.2, RAIL_Z: 2.7, // rails de la grue
   IDOL_X: -35,
+  PIT: { x0: -24, x1: -11, z0: -9.8, z1: 9.8 }, // la fosse sans fond près de l'idole (on y jette les rochers)
   TUN: { hw: 7, spring: 9, rise: 8 }, // ouverture du tunnel (mur est)
   BALC: { x0: 8.6, x1: 23.4, z0: 15.4, z1: 20, h: 3.5 }, // balcon du pupitre-autel (bas-côté nord)
 };
@@ -431,7 +432,7 @@ function beamMesh(len, r0, r1, color) {
 export function buildCathedral(scene) {
   const C = CATH, root = new THREE.Group(), B = new Batch(), mt = materials();
   const fog = scene.fog;
-  let idolG = null;
+  let idolG = null, pitDoors = null;
   const colliders = [], flames = [], glows = [], anim = { lights: [], chains: [], goo: [], beams: [], pulses: [] };
   const candleI = []; // [x, y, z, rayon, hauteur, rouge?]
   const r = rnd(2024);
@@ -444,13 +445,13 @@ export function buildCathedral(scene) {
   {
     const sh = new THREE.Shape();
     sh.moveTo(-C.hx, -C.hz); sh.lineTo(C.hx, -C.hz); sh.lineTo(C.hx, C.hz); sh.lineTo(-C.hx, C.hz); sh.closePath();
-    const hole = new THREE.Path(); hole.moveTo(GZ.x0, -GZ.z0); hole.lineTo(GZ.x0, -GZ.z1); hole.lineTo(GZ.x1, -GZ.z1); hole.lineTo(GZ.x1, -GZ.z0); hole.closePath(); sh.holes.push(hole);
+    for (const Z of [GZ, C.PIT]) { const hole = new THREE.Path(); hole.moveTo(Z.x0, -Z.z0); hole.lineTo(Z.x0, -Z.z1); hole.lineTo(Z.x1, -Z.z1); hole.lineTo(Z.x1, -Z.z0); hole.closePath(); sh.holes.push(hole); }
     const g = new THREE.ShapeGeometry(sh), p = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + C.hx) / (2 * C.hx), (p.getY(i) + C.hz) / (2 * C.hz));
     const floor = new THREE.Mesh(g, mt.floor); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; add(floor);
     // allée centrale : grandes dalles plus sombres bordées de laiton (du tunnel jusqu'à l'idole)
     const path = mt.stoneDark;
-    for (const [x0, x1] of [[-27, GZ.x0 - 0.6], [GZ.x1 + 0.6, 39.5]]) {
+    for (const [x0, x1] of [[-27, C.PIT.x0 - 0.6], [C.PIT.x1 + 0.6, GZ.x0 - 0.6], [GZ.x1 + 0.6, 39.5]]) {
       B.add(box(x1 - x0, 0.04, 4.2), path, mtx((x0 + x1) / 2, 0.02, 0));
       for (const s of [-1, 1]) B.add(box(x1 - x0, 0.05, 0.12), mt.brass, mtx((x0 + x1) / 2, 0.025, s * 2.15));
     }
@@ -463,6 +464,25 @@ export function buildCathedral(scene) {
     // cadre en fer autour de la grille + poutres sous la grille
     for (const [x, z, w, d] of [[0, GZ.z0 - 0.2, GZ.x1 - GZ.x0 + 0.8, 0.4], [0, GZ.z1 + 0.2, GZ.x1 - GZ.x0 + 0.8, 0.4], [GZ.x0 - 0.2, 0, 0.4, GZ.z1 - GZ.z0], [GZ.x1 + 0.2, 0, 0.4, GZ.z1 - GZ.z0]]) B.add(box(w, 0.08, d), mt.iron, mtx(x, 0.03, z));
     for (let x = GZ.x0 + 2.2; x < GZ.x1 - 1; x += 2.2) B.add(box(0.25, 0.5, GZ.z1 - GZ.z0), mt.ironPlain, mtx(x, -0.3, 0));
+    // la fosse sans fond : un puits noir sous une grille à deux battants qui s'ouvrent vers le bas
+    {
+      const P = C.PIT, cx = (P.x0 + P.x1) / 2, w = P.x1 - P.x0, d = P.z1 - P.z0, D = 90;
+      const shaftMat = new THREE.MeshStandardMaterial({ color: 0x15110f, roughness: 1, side: THREE.BackSide });
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(w, D, d), shaftMat); shaft.position.set(cx, -D / 2 - 0.05, 0); add(shaft);
+      for (let k = 0; k < 7; k++) { const y = -2 - k * 3.5; for (const [x, z, ww, dd] of [[cx, P.z0 + 0.1, w, 0.2], [cx, P.z1 - 0.1, w, 0.2], [P.x0 + 0.1, 0, 0.2, d], [P.x1 - 0.1, 0, 0.2, d]]) B.add(box(ww, 0.25, dd), mt.ironPlain, mtx(x, y, z)); }
+      const deep = new THREE.PointLight(0xd0361a, 40, 22, 1.3); deep.position.set(cx, -9, 0); add(deep); anim.pulses.push({ l: deep, base: 40, f: 0.25 });
+      const abyss = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: 0x4a0d05 })); abyss.rotation.x = -Math.PI / 2; abyss.position.set(cx, -D + 0.5, 0); add(abyss);
+      for (const [x, z, ww, dd] of [[cx, P.z0 - 0.2, w + 0.8, 0.4], [cx, P.z1 + 0.2, w + 0.8, 0.4], [P.x0 - 0.2, 0, 0.4, d], [P.x1 + 0.2, 0, 0.4, d]]) B.add(box(ww, 0.1, dd), mt.iron, mtx(x, 0.04, z));
+      // chevrons jaunes et noirs sur le cadre : danger
+      for (let x = P.x0 + 0.4; x < P.x1 - 0.2; x += 0.8) for (const z of [P.z0 - 0.2, P.z1 + 0.2]) B.add(box(0.4, 0.02, 0.36), mt.brass, mtx(x, 0.1, z));
+      pitDoors = [];
+      for (const sg of [-1, 1]) {
+        const piv = new THREE.Group(); piv.position.set(cx, -0.02, sg * P.z1); add(piv);
+        const leaf = new THREE.Mesh(new THREE.PlaneGeometry(w, d / 2), mt.grate); leaf.rotation.x = -Math.PI / 2; leaf.position.z = -sg * d / 4; leaf.receiveShadow = true; piv.add(leaf);
+        for (const [x, z, ww, dd] of [[0, -sg * 0.1, w, 0.2], [0, -sg * (d / 2 - 0.1), w, 0.2], [-w / 2 + 0.1, -sg * d / 4, 0.2, d / 2], [w / 2 - 0.1, -sg * d / 4, 0.2, d / 2]]) { const b = new THREE.Mesh(box(ww, 0.12, dd), mt.iron); b.position.set(x, -0.06, z); piv.add(b); }
+        piv.userData.s = sg; pitDoors.push(piv);
+      }
+    }
     const gl = new THREE.PointLight(0x3fd6f0, 14, 9, 1.6); gl.position.set(0, -0.3, 0); add(gl); anim.pulses.push({ l: gl, base: 14, f: 0.7 });
     // rigoles de gelée vers les bas-côtés
     const rig = gooTex('#147fa0', '#6cf0ff'); rig.wrapS = rig.wrapT = THREE.RepeatWrapping; rig.repeat.set(1, 3); anim.goo.push(rig);
@@ -981,5 +1001,5 @@ export function buildCathedral(scene) {
     // de temps en temps, une goutte qui tombe quelque part dans la nef (écho de cathédrale)
     if (sound) { dripT -= dt; if (dripT <= 0) { dripT = 2.5 + Math.random() * 6; sound(); } }
   };
-  return { group: root, colliders, update, grate: GZ, idol: idolG };
+  return { group: root, colliders, update, grate: GZ, idol: idolG, pitDoors };
 }

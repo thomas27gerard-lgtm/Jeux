@@ -38,6 +38,7 @@ const CEIL = 13.8, CLAW_UP = 1.05; // la pince est 1,05 m au-dessus du centre du
 const REACH = 2.7;
 // la grue : le rocher arrive du fond du tunnel noir (x = TUN_X), attend à l'entrée (x = MOUTH), puis on l'amène au-dessus de la grille (x = 0)
 const TUN_X = 104, MOUTH = 46, LIFT = 1.3;
+const PIT_CX = (CATH.PIT.x0 + CATH.PIT.x1) / 2; // la fosse sans fond, près de l'idole (x du rail)
 const OPS = { x: PUPITRE.x, z: PUPITRE.z + 2.2 }; // là où se tient le grutier, derrière le pupitre
 const angTo = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
@@ -321,6 +322,28 @@ function gemMesh(t, s) {
 }
 
 // ---------- le mode (un par joueur ; l'hôte s'en sert aussi pour décider) ----------
+// la peinture de la statue : le corps en pierre, la tête (et le col) en or, les yeux bleus qui brillent.
+// La texture du modèle ne sert plus que pour les reliefs (sa luminosité) ; hauteur du modèle = 0..1.
+const IDOL_NECK = 0.742;
+function idolMat(src) {
+  const m = new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, roughness: 1, metalness: 1, envMapIntensity: 1.2 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vIY;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvIY = position.y;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vIY;\nfloat iGold; float iEye;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 tx = diffuseColor.rgb; float lum = dot(tx, vec3(0.299, 0.587, 0.114));
+        iGold = smoothstep(${IDOL_NECK.toFixed(3)}, ${(IDOL_NECK + 0.012).toFixed(3)}, vIY);
+        iEye = (tx.b > tx.r * 1.6 + 0.04 && tx.b > 0.28 && tx.g > 0.12 && vIY > 0.8) ? 1.0 : 0.0;
+        vec3 stone = vec3(0.2, 0.19, 0.175) * (0.35 + 1.3 * sqrt(lum));
+        vec3 gold = vec3(1.0, 0.68, 0.24) * (0.35 + 1.5 * sqrt(lum));
+        diffuseColor.rgb = mix(mix(stone, gold, iGold), vec3(0.05, 0.3, 1.0), iEye);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.88, 0.32, iGold);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.0, 0.8, iGold) * (1.0 - iEye);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += iEye * vec3(0.02, 0.25, 1.4) * 1.6;');
+  };
+  return m;
+}
+
 export class FossilMode {
   constructor(game) {
     this.g = game; this.scene = game.scene;
@@ -346,7 +369,7 @@ export class FossilMode {
   loadIdol() {
     new GLTFLoader().load('assets/models/idole.glb', (gl) => {
       if (!this.root.parent) return;
-      const m = gl.scene; m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.material.metalness = 0.55; o.material.envMapIntensity = 1; } });
+      const m = gl.scene; m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.material = idolMat(o.material); } });
       m.scale.setScalar(20.5); m.position.set(CATH.IDOL_X, 1.5, 0); m.rotation.y = Math.PI / 2;
       this.root.add(m); this.idolModel = m;
       const old = this.g.arena?.cath?.idol; if (old) old.visible = false;
@@ -963,6 +986,15 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       const mx = input.mx || 0, mz = input.mz || 0; input.mx = 0; input.mz = 0; input.jumpPressed = false;
       this.ctlT = (this.ctlT || 0) - real;
       if (this.ctlT <= 0 || mx !== this.lastMx || mz !== this.lastMz) { this.ctlT = 0.15; this.lastMx = mx; this.lastMz = mz; g.net.act('fctl', { mx: +mx.toFixed(2), mz: +mz.toFixed(2) }); }
+      if (input.hornPressed && this.phase === 'jeu') {
+        if (performance.now() - (this.liftAsk || 0) < 2500) { this.liftAsk = 0; g.net.act('flift'); }
+        else { this.liftAsk = performance.now(); A.nope(); g.hud.big('Soulever le rocher ?', '#ff9a5a', 2.2, 'Clique encore pour le soulever (pour le jeter dans la fosse)'); }
+      }
+      if (input.hornPressed && this.phase === 'jette') {
+        if (Math.abs(fo.cx - PIT_CX) < 2.5) g.net.act('ftrappe');
+        else if (Math.abs(fo.cx) < 2.5) g.net.act('fpose');
+        else { A.nope(); g.hud.big('Ni au-dessus de la fosse, ni de la grille', '#ff9a5a', 1.4, `fosse dans ${Math.round(Math.abs(fo.cx - PIT_CX))} m`); }
+      }
       if (input.hornPressed && this.phase === 'livre') { if (Math.abs(fo.cx) < 2.5) g.net.act('fpose'); else { A.nope(); g.hud.big('Pas encore au-dessus de la grille', '#ff9a5a', 1.2, `encore ${Math.round(Math.abs(fo.cx))} m`); } }
       if (Math.hypot(me.pos.x - OPS.x, me.pos.z - OPS.z) > 3) g.net.act('fop', { on: 0 });
     }
@@ -1131,6 +1163,8 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (s === 'ouvre') { A.clawOpen(this.base.position); }
     if (s === 'chute') { this.fall = { y: 0, v: 0, hit: false }; }
     if (s === 'monte') { A.winch(this.base.position, 1.6, true); }
+    if (s === 'leve') A.winch(this.base.position, 1, true);
+    if (s === 'trappe') { A.thud(new THREE.Vector3(PIT_CX, 0, 0)); g.shake = Math.max(g.shake, 0.2); }
     if (s === 'jeu' && prev === 'pose') { g.shake = Math.max(g.shake, 0.25); A.thud(this.base.position); }
   }
   onFossil(f, s, x, z) {
@@ -1232,6 +1266,16 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (this.phase === 'ouvre') open = ease(this.phT / 0.6);
     if (this.phase === 'chute') open = 1;
     if (this.phase === 'monte') { open = 1 - ease(this.phT / 1.2); off = 2.5 * ease(this.phT / 1.0); }
+    if (this.phase === 'leve') off = LIFT * ease(this.phT / 0.95);
+    if (this.phase === 'jette') off = LIFT;
+    if (this.phase === 'trappe') { off = LIFT; open = this.phT > 1.3 ? ease((this.phT - 1.3) / 0.5) : 0; if (this.phT > 1.4 && !this.fall) { this.fall = { y: 0, v: 0, hit: false, pit: true }; A.clawOpen(this.base.position); } }
+    // les battants de la fosse : ouverts pendant la trappe
+    const doors = g.arena?.cath?.pitDoors;
+    if (doors) {
+      const tgt = this.phase === 'trappe' && this.phT > 0.3 && this.phT < 3.6 ? 1.5 : 0;
+      this.doorA = (this.doorA || 0) + (tgt - (this.doorA || 0)) * Math.min(1, dt * (tgt ? 2.2 : 1.6));
+      for (const d of doors) d.rotation.x = -d.userData.s * this.doorA;
+    }
     this.base.position.set(ROCK.x + this.cxV, this.cy + this.clawUp + off, ROCK.z);
     this.base.rotation.y = this.crV;
     const dv = vx - (this.vxPrev ?? vx); this.vxPrev = vx; if (Math.abs(dv) < 3) w.vz += dv * 0.35; // le bloc se balance quand la pince accélère ou freine
@@ -1246,7 +1290,8 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       if (!F.hit) {
         F.v += 18 * dt; F.y += F.v * dt; this.rock.position.y = -this.clawUp - F.y;
         const rockBottom = this.cy - F.y - this.R.ay * this.S * 0.85;
-        if (rockBottom <= 0.05) { F.hit = true; this.shatter(); }
+        if (F.pit) { if (F.y > 70) { F.hit = true; this.rock.visible = false; } }
+        else if (rockBottom <= 0.05) { F.hit = true; this.shatter(); }
       }
     } else this.rock.position.y = -this.clawUp;
     if (this.phase === 'monte' || this.phase === 'vide') this.rock.visible = false;
@@ -1403,7 +1448,8 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (this.atP) {
       const d = Math.abs(fo.cx ?? 0);
       if (this.phase === 'livre') return d < 2.5 ? '<b>PUPITRE</b> · au-dessus de la grille ! <b>Clic gauche</b> : POSER le rocher · Q/D : tourner · E : quitter' : `<b>PUPITRE</b> · <b>Z/S</b> : rouler sur le rail (grille dans ${Math.round(d)} m) · <b>Q/D</b> : tourner le bloc · E : quitter`;
-      if (this.phase === 'jeu') return '<b>PUPITRE</b> · <b>Q/D</b> : tourner le bloc pendant qu\'on tape · E : quitter';
+      if (this.phase === 'jeu') return '<b>PUPITRE</b> · <b>Q/D</b> : tourner le bloc pendant qu\'on tape · <b>double clic</b> : soulever le rocher (pour le jeter dans la fosse) · E : quitter';
+      if (this.phase === 'jette') { const dp = Math.abs(fo.cx - PIT_CX); return dp < 2.5 ? '<b>PUPITRE</b> · au-dessus de la FOSSE ! <b>Clic gauche</b> : ouvrir la trappe et le jeter · E : quitter' : Math.abs(fo.cx) < 2.5 ? '<b>PUPITRE</b> · au-dessus de la grille : <b>clic gauche</b> pour le reposer · <b>Z</b> : vers la fosse' : `<b>PUPITRE</b> · <b>Z/S</b> : rouler sur le rail (fosse dans ${Math.round(dp)} m, côté statue) · Q/D : tourner`; }
       return '<b>PUPITRE</b> · la pince est occupée… · E : quitter';
     }
     if (this.nearPupitre()) return fo.op && fo.op !== id ? 'Pupitre occupé par un autre grutier' : '<b>E</b> : prendre les commandes de la pince';
@@ -1415,11 +1461,14 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (this.tool === 2 && this.phase !== 'monte') return 'Jet d\'eau : <b>clic gauche</b> maintenu sur la gelée bleue pour la décoller';
     const sh = this.nearShop();
     if (sh >= 0) { const lv = (this.g.st.fo.up || [0, 0, 0])[sh], U = UPG[sh]; return lv >= U.max ? `${U.name} : niveau max !` : `<b>E</b> : acheter <b>${U.name}</b> (${U.desc}) pour <b>${fmtM(upPrice(sh, lv))} 💰</b>`; }
-    const cl = this.nearCall(); if (cl >= 0) return `<b>E</b> : acheter un rocher <b>${SIZES[cl].name}</b> (${PRICE[cl] ? PRICE[cl] + ' 💰' : 'gratuit'}${cl === 3 ? ', fossile rare garanti' : ''})${this.phase === 'jeu' ? ' (la pince lâche celui-ci, ses fossiles encore dedans sont perdus)' : ''}`;
+    const cl = this.nearCall(); if (cl >= 0) return (this.phase === 'vide' || this.phase === 'monte') && fo.next == null ? `<b>E</b> : commander un rocher <b>${SIZES[cl].name}</b> (${PRICE[cl] ? PRICE[cl] + ' 💰' : 'gratuit'}${cl === 3 ? ', fossile rare garanti' : ''})` : '<span class="warn">Un rocher est déjà en cours : finis-le, ou le grutier le jette dans la fosse près de la statue.</span>';
     if (this.target?.fossil >= 0) return '<span class="warn">Attention, c\'est le fossile ! Le marteau l\'abîme, prends le <b>pic</b> (clic droit).</span>';
     if (this.phase === 'desc') return 'Le nouveau rocher arrive du fond du tunnel…';
     if (this.phase === 'livre') return fo.op ? 'Le grutier amène le rocher…' : `Le rocher attend sous la pince : monte au <b>pupitre</b> (balcon) pour l'amener${fo.idle > 8 ? ' · la pince le livre toute seule' : ` · sinon la pince le livre seule dans ${Math.max(0, Math.ceil(8 - (fo.idle || 0)))} s`}`;
-    if (this.phase === 'monte') return 'La pince repart chercher un rocher au fond du tunnel…';
+    if (this.phase === 'monte') return fo.next != null ? 'La pince repart chercher le rocher commandé au fond du tunnel…' : 'La pince repart au fond du tunnel…';
+    if (this.phase === 'vide') return 'Plus de rocher : commande-en un avec les boutons jaunes près du tunnel (le PETIT est gratuit)';
+    if (this.phase === 'leve' || this.phase === 'jette') return 'Le grutier a soulevé le rocher…';
+    if (this.phase === 'trappe') return 'La trappe s\'ouvre : le rocher part dans le noir !';
     return '';
   }
   drawShop(up) {
@@ -1469,6 +1518,17 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
         }
       }
     }
+    // le grutier a soulevé le rocher : il le promène sur le rail (vers la fosse, ou le repose sur la grille)
+    if (fo.s === 'leve' && fo.t > 1.0) { fo.s = 'jette'; fo.t = 0; }
+    if (fo.s === 'jette') {
+      if (opOn) { fo.cx = Math.max(PIT_CX - 2, Math.min(MOUTH, fo.cx - C.mz * 7 * dt)); fo.cr = (fo.cr - C.mx * 1.0 * dt) % (Math.PI * 2); }
+      else if (fo.t > 20) { fo.s = 'pose'; fo.t = 0; } // plus de grutier : il revient tout seul sur la grille
+    }
+    // la trappe : la grille s'ouvre, la pince lâche, le rocher tombe dans le noir
+    if (fo.s === 'trappe') {
+      fo.cx += (PIT_CX - fo.cx) * Math.min(1, dt * 4); const d = angTo(fo.cr, 0); fo.cr += Math.sign(d) * Math.min(Math.abs(d), 1.5 * dt);
+      if (fo.t > 4.2) { fo.s = 'monte'; fo.t = 0; }
+    }
     // il descend sur la grille
     if (fo.s === 'pose') { fo.cx *= Math.exp(-dt * 6); if (fo.t > 1.0) { fo.cx = 0; fo.s = 'jeu'; fo.t = 0; fo.auto = 0; } }
     // pendant qu'on tape, le grutier peut tourner le bloc
@@ -1482,9 +1542,11 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     }
     if (fo.s === 'chute' && fo.t > 2.4) { fo.s = 'monte'; fo.t = 0; }
     if (fo.s === 'monte' && fo.t > 1.0) fo.cx = Math.min(TUN_X, fo.cx + 20 * dt); // la pince vide repart chercher le suivant au fond du tunnel
-    if (fo.s === 'monte' && fo.cx >= TUN_X) {
+    if (fo.s === 'monte' && fo.cx >= TUN_X && fo.next == null) { fo.s = 'vide'; fo.t = 0; }
+    if (fo.s === 'vide' && fo.next != null) { fo.s = 'monte'; fo.cx = TUN_X; }
+    if (fo.s === 'monte' && fo.cx >= TUN_X && fo.next != null) {
       fo.cr = Math.PI / 2; // dans le tunnel le rocher passe dans le sens de la longueur
-      fo.n++; fo.seed = 1 + Math.floor(Math.random() * 1e9); fo.size = fo.next ?? 0; /* sans achat : un petit rocher gratuit */ fo.next = null; fo.s = 'desc'; fo.t = 0; fo.pp = []; fo.ppBy = {}; fo.f = null; fo.bonus = 0; fo.jh = [];
+      fo.n++; fo.seed = 1 + Math.floor(Math.random() * 1e9); fo.size = fo.next; fo.next = null; fo.s = 'desc'; fo.t = 0; fo.pp = []; fo.ppBy = {}; fo.f = null; fo.bonus = 0; fo.jh = [];
       this.hostEnsure(fo);
       g.sayAll('fo_rocher', String(fo.n));
     }
@@ -1549,7 +1611,12 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       return;
     }
     if (m.a === 'fctl' && fo.op === from) { this.ctl = { mx: Math.max(-1, Math.min(1, +m.mx || 0)), mz: Math.max(-1, Math.min(1, +m.mz || 0)), at: performance.now() }; return; }
-    if (m.a === 'fpose' && fo.op === from && fo.s === 'livre' && Math.abs(fo.cx) < 2.5) { fo.s = 'pose'; fo.t = 0; return; }
+    if (m.a === 'fpose' && fo.op === from && (fo.s === 'livre' || fo.s === 'jette') && Math.abs(fo.cx) < 2.5) { fo.s = 'pose'; fo.t = 0; return; }
+    if (m.a === 'flift' && fo.op === from && fo.s === 'jeu') { fo.s = 'leve'; fo.t = 0; return; }
+    if (m.a === 'ftrappe' && fo.op === from && fo.s === 'jette' && Math.abs(fo.cx - PIT_CX) < 2.5) {
+      for (const e of fo.f) if (e[0] === 0) e[0] = 5; // ce qui est encore dedans est perdu
+      fo.s = 'trappe'; fo.t = 0; g.sayAll('fo_fosse'); return;
+    }
     if (m.a === 'fjet') { // un coup de jet d'eau : un trou dans la gelée (ou il s'agrandit)
       const jh = fo.jh || (fo.jh = []), r = 0.6 / this.S, x = +m.x || 0, y = +m.y || 0, z = +m.z || 0;
       if (Math.abs(x) > 1.3 || Math.abs(y) > 1.3 || Math.abs(z) > 1.3) return;
@@ -1562,10 +1629,12 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (m.a === 'fseau') { const v = Math.max(0, Math.min(240, m.v | 0)); if (v) { fo.money += v; g.net.broadcast('fseau', { v, name: g.solo ? g.myName : g.nameOf(from) }); } return; }
     if (m.a === 'fcall') {
       const k = Math.max(0, Math.min(3, m.k | 0));
-      if (fo.money < PRICE[k]) { g.net.to(from, 'fcall', { k, ok: 0 }); return; }
+      // un seul rocher à la fois : il faut d'abord finir celui-ci (ou le jeter dans la fosse)
+      if ((fo.s !== 'vide' && fo.s !== 'monte') || fo.next != null) { if (from === g.myId()) this.onCall({ k, ok: 0, busy: 1 }); else g.net.to(from, 'fcall', { k, ok: 0, busy: 1 }); return; }
+      if (fo.money < PRICE[k]) { if (from === g.myId()) this.onCall({ k, ok: 0 }); else g.net.to(from, 'fcall', { k, ok: 0 }); return; }
       fo.money -= PRICE[k];
       fo.next = k;
-      if (fo.s === 'jeu') { for (const e of fo.f) if (e[0] < 2) e[0] = 5; fo.s = 'ouvre'; fo.t = 0; fo.called = 1; g.sayAll('fo_appel', SIZES[k].name.toLowerCase()); }
+      g.sayAll('fo_appel', SIZES[k].name.toLowerCase());
       g.net.broadcast('fcall', { k, ok: 1 });
     }
     if (m.a === 'fbuy') {
@@ -1584,6 +1653,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     }
   }
   onCall(m) {
+    if (m.ok === 0 && m.busy) { A.nope(); this.g.hud.big('Un rocher est déjà là', '#ff9a5a', 2.2, 'Finis-le, ou le grutier le jette dans la fosse près de la statue'); return; }
     if (m.ok === 0) { A.nope(); this.g.hud.big('Pas assez d\'argent', '#ff6a5a', 1.6, `Ce rocher coûte ${PRICE[m.k]} 💰`); return; }
     if (PRICE[m.k]) this.g.hud.big(`Rocher ${SIZES[m.k].name} acheté !`, '#ffd21a', 2);
     A.buy(); this.callBtns?.[m.k]?.position.setY(1.0); setTimeout(() => this.callBtns?.[m.k]?.position.setY(1.06), 250); }
