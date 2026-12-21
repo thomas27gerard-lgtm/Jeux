@@ -1615,7 +1615,7 @@ export class Game {
       if (gmode === 'fossile' && this.fossil) {
         hud.prompt(this.fossil.prompt());
         ctl.length = 0;
-        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Marteau (maintenir = coup chargé)'], ['Clic D', 'pick', 'Pic précis (n\'abîme pas les fossiles)'], ['E', 'door', 'Ramasser · vendre · acheter · appeler un rocher']);
+        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Marteau'], ['Clic D', 'pick', 'Pic précis (n\'abîme pas les fossiles)'], ['E', 'door', 'Ramasser · vendre · acheter · appeler un rocher']);
       }
       hud.controls(ctl);
       hud.speed(null);

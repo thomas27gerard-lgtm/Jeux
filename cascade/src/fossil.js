@@ -3,7 +3,7 @@
 // au comptoir d'expertise, puis la pince lâche le reste du rocher et en descend un nouveau.
 //
 // Ce qui rend la frappe satisfaisante (tout est ici) :
-//  - on CHARGE le coup (maintenir le clic) : le marteau recule, tremble, un son monte, « ting » quand c'est plein ;
+//  - un clic = un coup franc : le marteau recule puis s'abat (maintenir = on tape en continu) ;
 //  - au contact : ARRÊT SUR IMAGE de quelques centièmes de seconde (plus long si le coup est fort),
 //    puis secousse de la caméra, petit recul de la vue, éclair blanc sur la pierre ;
 //  - le rocher est une vraie matière (champ de densité « marching cubes ») : chaque coup creuse un cratère
@@ -389,7 +389,7 @@ export class FossilMode {
       const a = Math.sin(t * 55 + i * 1.7) * w * 0.014;
       d[o] = a * Math.sin(i * 2.3); d[o + 1] = a * Math.cos(i * 1.1); d[o + 2] = a * Math.sin(i * 0.7 + 1);
     } else d[o] = d[o + 1] = d[o + 2] = 0;
-    d[o + 3] = 1 - dmg * 0.05;
+    d[o + 3] = 1;
     d[o + 4] = dmg;
   }
 
@@ -510,9 +510,9 @@ export class FossilMode {
   // un morceau qui se détache : SA vraie forme (faces cassées) part en l'air, rebondit, reste par terre
   breakOff(i, vel) {
     const fr = this.fbyId[i]; if (!fr) return;
-    const src = this.F.dgeo, n = fr.count, st = fr.start, c = fr.c;
+    const src = this.F.geo.attributes, n = fr.count, st = fr.start, c = fr.c;
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
-    for (let k = 0; k < n * 3; k++) { const j = st * 3 + k; pos[k] = src.pos[j] - c[k % 3]; nor[k] = src.nor[j]; col[k] = src.col[j]; }
+    for (let k = 0; k < n * 3; k++) { const j = st * 3 + k; pos[k] = src.position.array[j] - c[k % 3]; nor[k] = src.normal.array[j]; col[k] = src.color.array[j]; }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const mesh = new THREE.Mesh(geo, this.debrisMat); mesh.castShadow = true;
@@ -575,11 +575,11 @@ export class FossilMode {
     const CHG = P([0.3, -0.4, -0.5], [0.45, 0.85, 0.25], [-0.6, 0.3, -0.7]);
     const HIT = P([0.2, -0.5, -0.5], [-0.4, 0.7, -0.6], [0, 0, -1]);
     let A0 = REST, B0 = REST, t = 0;
-    if (H.st === 'charge') { B0 = CHG; t = ease(k); }
+    if (H.st === 'wind') { B0 = CHG; t = ease(Math.min(1, H.t / 0.07)); }
     else if (H.st === 'swing') { A0 = CHG; B0 = HIT; t = Math.min(1, H.t / 0.075) ** 1.6; }
     else if (H.st === 'impact') { const b = Math.sin(Math.min(1, H.t / 0.12) * Math.PI) * 0.35 * H.pw; A0 = HIT; B0 = REST; t = H.t > 0.12 ? ease((H.t - 0.12) / 0.1) : -b; }
     else if (H.st === 'pick') { const PK = P([0.16, -0.46, -0.62], [-0.35, 0.75, -0.55], [0, 0.1, 1]), jab = H.t < 0.06 ? H.t / 0.06 : Math.max(0, 1 - (H.t - 0.06) / 0.14); A0 = REST; B0 = PK; t = jab; }
-    const tremble = H.st === 'charge' ? k * k * 0.007 : 0;
+    const tremble = 0; void k;
     const pos = A0.g.clone().lerp(B0.g, t).add(new THREE.Vector3((Math.random() - 0.5) * tremble, (Math.random() - 0.5) * tremble, 0));
     const q = A0.q.clone().slerp(B0.q, Math.max(0, Math.min(1, t)));
     const hm = this.hammer, s = H.st === 'rest' ? Math.min(1, dt * 14) : 1;
@@ -602,15 +602,12 @@ export class FossilMode {
     this.target = foot ? this.aim(cam.position.clone(), fwd) : null;
     if (foot && this.phase === 'jeu') {
       if (H.st === 'rest' && H.cd <= 0) {
-        if (input.mouseL) { H.st = 'charge'; H.chg = 0; H.t = 0; }
+        if (input.mouseL) { H.st = 'wind'; H.t = 0; H.pw = 0.75; H.tool = 'h'; } // un clic = un coup (maintenir = on tape en continu)
         else if (input.mouseR) { H.st = 'pick'; H.t = 0; H.tool = 'p'; H.hitDone = false; }
       }
-      if (H.st === 'charge') {
-        H.chg += dt; A.charge(Math.min(1, H.chg / 0.7));
-        if (!input.mouseL) { A.charge(0); H.pw = 0.32 + 0.68 * ease(Math.min(1, H.chg / 0.7)); H.st = 'swing'; H.t = 0; H.tool = 'h'; A.swish(H.pw); }
-      }
+      if (H.st === 'wind' && H.t >= 0.07) { H.st = 'swing'; H.t = 0; A.swish(H.pw); }
       if (H.st === 'swing' && H.t >= 0.075) { H.st = 'impact'; H.t = 0; this.strike(H.pw, 'h'); }
-    } else if (H.st === 'charge') { A.charge(0); H.st = 'rest'; }
+    } else if (H.st === 'wind') H.st = 'rest';
     if (H.st === 'impact' && H.t > 0.22) { H.st = 'rest'; H.cd = 0.05; }
     if (H.st === 'pick' && !H.hitDone && H.t >= 0.055) { H.hitDone = true; this.strike(0.5, 'p'); }
     if (H.st === 'pick' && H.t > 0.2) { H.st = 'rest'; H.cd = 0.02; }
@@ -936,7 +933,7 @@ export class FossilMode {
     document.body.appendChild(cr);
     const cd = document.createElement('div'); cd.id = 'fo-card'; cd.style.opacity = 0; document.body.appendChild(cd);
     document.getElementById('cross')?.classList.add('hidden');
-    this.g.hud.big('ROCHER À FOSSILES', '#ffd21a', 6, 'Tapez sur le rocher pour en sortir les fossiles.<br><b>Clic gauche</b> = marteau (maintenir pour un gros coup) · <b>clic droit</b> = pic précis<br>Ramassez les fossiles (<b>E</b>) et vendez-les au comptoir <b>EXPERTISE</b>.');
+    this.g.hud.big('ROCHER À FOSSILES', '#ffd21a', 6, 'Tapez sur le rocher pour en sortir les fossiles.<br><b>Clic gauche</b> = marteau · <b>clic droit</b> = pic précis<br>Ramassez les fossiles (<b>E</b>) et vendez-les au comptoir <b>EXPERTISE</b>.');
   }
   moneyPop(txt, color = 0xffd21a) {
     const e = document.createElement('div'); e.className = 'fo-money';
@@ -964,7 +961,7 @@ export class FossilMode {
     // viseur : anneau quand le rocher est à portée, rouge sur un fossile, jauge de charge
     const T = this.target, ring = document.querySelector('#fo-cross .ring'), chg = document.querySelector('#fo-cross .chg');
     if (ring) { ring.setAttribute('stroke', T ? (T.fossil >= 0 ? '#ff4a3a' : '#ffffff') : '#ffffff'); ring.setAttribute('opacity', T ? 1 : 0.25); }
-    if (chg) { const k = this.ham.st === 'charge' ? Math.min(1, this.ham.chg / 0.7) : 0; chg.setAttribute('stroke-dasharray', `${(k * 119.4).toFixed(1)} 200`); chg.setAttribute('stroke', k >= 1 ? '#ff5a1a' : '#ffd21a'); }
+    if (chg) { const k = 0; chg.setAttribute('stroke-dasharray', `${(k * 119.4).toFixed(1)} 200`); chg.setAttribute('stroke', k >= 1 ? '#ff5a1a' : '#ffd21a'); }
     if (this.combo < 3) { const cb = document.querySelector('#fo-cross .cb'); if (cb && cb.textContent) cb.textContent = ''; }
     document.getElementById('fo-cross')?.classList.toggle('hidden', this.g.me.mode !== 'foot');
   }
