@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTex } from './textures.js';
+import { musicLevel } from './audio.js';
 
 export const CATH = {
   hx: 40, hz: 20, // murs
@@ -397,11 +398,11 @@ function glowPoints(list, { flame = false, fog }) {
   g.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aPh', new THREE.BufferAttribute(ph, 1));
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uScale: { value: 600 }, uNear: { value: fog.near }, uFar: { value: fog.far } },
-    vertexShader: `attribute float aSize; attribute vec3 aCol; attribute float aPh; uniform float uTime, uScale, uNear, uFar;
+    uniforms: { uTime: { value: 0 }, uScale: { value: 600 }, uNear: { value: fog.near }, uFar: { value: fog.far }, uGain: { value: 1 } },
+    vertexShader: `attribute float aSize; attribute vec3 aCol; attribute float aPh; uniform float uTime, uScale, uNear, uFar, uGain;
       varying vec3 vCol; varying float vF, vK;
       void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0);
-        float k = 0.82 + 0.12*sin(uTime*11.0+aPh) + 0.08*sin(uTime*23.0+aPh*1.7);
+        float k = (0.84 + 0.1*sin(uTime*1.3+aPh) + 0.06*sin(uTime*2.7+aPh*1.7)) * uGain;
         vK = k; vCol = aCol; vF = 1.0 - smoothstep(uNear, uFar, -mv.z);
         gl_PointSize = aSize * k * uScale / max(0.5, -mv.z); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: flame
@@ -1001,18 +1002,35 @@ export function buildCathedral(scene) {
 
   // ---------------- animation ----------------
   let dripT = 2;
+  // toutes les lumières de la nef : elles vacillent lentement, respirent avec la musique, et s'éteignent pendant un grondement
+  const allL = []; root.traverse((o) => { if (o.isLight) allL.push([o, o.intensity]); });
+  const emis = []; root.traverse((o) => { const m = o.material; if (o.isMesh && m?.isMeshBasicMaterial && m.toneMapped === false && !emis.some((e) => e[0] === m)) emis.push([m, m.color.clone()]); });
+  const animated = new Set([...anim.lights.map((L) => L.l), ...anim.pulses.map((P) => P.l)]);
+  const LG = { music: 0, ev: 0, evDur: 1, gain: 1 };
+  const blackout = (dur = 2.5) => { LG.ev = dur; LG.evDur = dur; };
   const update = (dt, t, camera, sound, bufH = innerHeight) => {
-    for (const m of anim.pts) { m.uniforms.uTime.value = t; m.uniforms.uScale.value = bufH / (2 * Math.tan(((camera?.fov ?? 75) * Math.PI) / 360)); }
-    for (const L of anim.lights) L.l.intensity = L.base * (0.82 + 0.1 * Math.sin(t * 9 + L.ph) + 0.08 * Math.sin(t * 17.3 + L.ph * 2));
-    for (const P of anim.pulses) P.l.intensity = P.base * (0.85 + 0.15 * Math.sin(t * P.f * 2));
+    // la musique : un niveau de basses lissé (attaque rapide, retombée lente)
+    const ml = musicLevel(); LG.music += (ml - LG.music) * Math.min(1, dt * (ml > LG.music ? 6 : 1.5));
+    let G = (0.8 + 0.45 * LG.music) * (0.94 + 0.06 * Math.sin(t * 0.7));
+    if (LG.ev > 0) { // le grondement : noir presque total, puis ça vacille fort avant de revenir
+      LG.ev -= dt; const u = 1 - LG.ev / LG.evDur;
+      const fl = u < 0.12 ? 0.04 : 0.05 + Math.max(0, Math.sin(t * 23) * Math.sin(t * 7.3 + 1)) * (0.4 + u) + (u > 0.75 ? (u - 0.75) * 4 : 0);
+      G *= Math.min(1, fl);
+    }
+    LG.gain = G;
+    for (const m of anim.pts) { m.uniforms.uTime.value = t; m.uniforms.uScale.value = bufH / (2 * Math.tan(((camera?.fov ?? 75) * Math.PI) / 360)); m.uniforms.uGain.value = 0.35 + 0.65 * G; }
+    for (const [l, b] of allL) if (!animated.has(l)) l.intensity = b * G;
+    for (const [m, col] of emis) m.color.copy(col).multiplyScalar(0.2 + 0.8 * Math.min(1.15, G));
+    for (const L of anim.lights) L.l.intensity = G * L.base * (0.84 + 0.1 * Math.sin(t * 1.1 + L.ph) + 0.06 * Math.sin(t * 2.3 + L.ph * 2));
+    for (const P of anim.pulses) P.l.intensity = G * P.base * (0.85 + 0.15 * Math.sin(t * P.f * 0.8));
     for (const tx of anim.goo) tx.offset.y = (t * 0.06) % 1;
     for (const c of anim.chains) { c.g.rotation.z = Math.sin(t * 0.6 + c.ph) * c.a; c.g.rotation.x = Math.sin(t * 0.47 + c.ph * 2) * c.a * 0.6; }
-    if (anim.beacon) { const on = Math.sin(t * 6) > 0; anim.beacon.m.visible = on; anim.beacon.l.intensity = on ? 6 : 0.5; }
+    if (anim.beacon) { const k = 0.55 + 0.45 * Math.sin(t * 1.6); anim.beacon.m.visible = k > 0.2; anim.beacon.l.intensity = 6 * k * G; }
     if (anim.redLamp) { const k = 0.6 + 0.4 * Math.max(0, Math.sin(t * 2.2)); anim.redLamp.l.intensity = 5 * k; anim.redLamp.m.material.color.setRGB(k, 0.1 * k, 0.05 * k); }
     if (anim.far) anim.far.material.opacity = 0.25 + 0.25 * Math.sin(t * 0.4);
     if (anim.eyes) { const k = 0.8 + 0.2 * Math.sin(t * 0.8); anim.eyes.color.setRGB(0.88 * k, 0.98 * k, 1 * k); }
     // de temps en temps, une goutte qui tombe quelque part dans la nef (écho de cathédrale)
     if (sound) { dripT -= dt; if (dripT <= 0) { dripT = 2.5 + Math.random() * 6; sound(); } }
   };
-  return { group: root, colliders, update, grate: GZ, idol: idolG, pitDoors };
+  return { group: root, colliders, update, grate: GZ, idol: idolG, pitDoors, blackout, get gain() { return LG.gain; } };
 }

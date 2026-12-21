@@ -405,9 +405,9 @@ export class FossilMode {
     // (le rail, le chariot de la grue et la grille au sol sont dans le décor de la cathédrale)
     void yellow;
     // projecteur sur le rocher
-    const sp = new THREE.SpotLight(0xffe2b4, 120, 26, 0.45, 0.55, 1.3);
+    const sp = (this.spotRock = new THREE.SpotLight(0xffe2b4, 120, 26, 0.45, 0.55, 1.3));
     sp.position.set(ROCK.x + 4, 10.5, ROCK.z + 5); sp.target.position.set(ROCK.x, ROCK.cy, ROCK.z); R.add(sp, sp.target);
-    const rim = new THREE.PointLight(0x8fc0ff, 18, 10, 1.4); rim.position.set(ROCK.x - 2.8, 2.6, ROCK.z - 2.5); R.add(rim);
+    const rim = (this.rimRock = new THREE.PointLight(0x8fc0ff, 18, 10, 1.4)); rim.position.set(ROCK.x - 2.8, 2.6, ROCK.z - 2.5); R.add(rim);
     // comptoir d'expertise + vitrine du musée derrière
     const C = COUNTER, wood = M({ color: 0x2e2a35, roughness: 0.85 }), blue = M({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 }); // autel de pierre, plateau de laiton
     void wood; void blue; // (le comptoir « expertise · vente » est retiré : on vend au chariot et à la statue)
@@ -514,6 +514,7 @@ export class FossilMode {
     // l'offrande acceptée : les yeux de la statue s'allument
     this.flare = Math.max(0, (this.flare || 0) - dt);
     const f = Math.min(1, this.flare / 1.2) * (0.85 + 0.15 * Math.sin(this.g.t * 18));
+    const G = this.g.arena?.cath?.gain ?? 1; if (this.spotRock) this.spotRock.intensity = 120 * G; if (this.rimRock) this.rimRock.intensity = 18 * G;
     IDOL_U.uFlare.value = f; if (this.eyeL) this.eyeL.intensity = f * 30;
     for (const sp of this.eyeS || []) { sp.material.opacity = 0.3 + f * 0.7; sp.scale.setScalar(0.03 + f * 0.09); }
   }
@@ -973,6 +974,11 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (n > (U.uN.value || 0)) U.uWob.value = Math.min(1.5, U.uWob.value + 0.25);
     U.uN.value = n;
   }
+  // un grand grondement : la cathédrale tremble, les lumières s'éteignent puis vacillent fort
+  quake() {
+    const g = this.g; A.rumble?.(); g.shake = Math.max(g.shake || 0, 0.35);
+    g.arena?.cath?.blackout?.(2.6);
+  }
   // la gelée n'a plus de sens là où il n'y a plus de pierre dessous ; et quand il n'en reste qu'un petit bout, elle part toute seule
   updateJellyVis(dt, fo) {
     if (!this.jelly || !this.jBase || !this.R) return;
@@ -1049,8 +1055,8 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     this.bucketM.rotation.z = this.pourT > 0 ? Math.sin((this.pourT / 0.5) * Math.PI) * 0.9 : 0;
     if (!on) return;
     // près du chariot : on verse la pelle dedans
-    if (this.bucket > 0 && this.nearCart()) {
-      if (this.pourT > 0) return;
+    if (this.nearCart()) { // à côté du chariot on ne ramasse rien : on verse (sinon la pelle se remplissait aussitôt avec les débris de la grille)
+      if (this.pourT > 0 || this.bucket <= 0) return;
       const fo = g.st.fo || {}, room = CART.cap - (fo.cart || 0);
       if (room <= 0) { if (!(this.fullT > 0)) { this.fullT = 2; A.nope(); g.hud.pop('Le chariot est plein : tourne la <b>manivelle</b> (E) pour l\'envoyer à Lindomitus', 0); } this.fullT -= dt; return; }
       const v = Math.min(room, Math.round(this.bucket)); g.net.act('fpelle', { v }); this.bucket -= v; this.pourT = 0.5;
@@ -1076,6 +1082,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (got) { A.pebble(me.pos, 0.06, 3 + got); g.fx.dust(me.pos.clone().setY(me.pos.y + 0.1), 1); }
   }
   onSeau(m) {
+    if (m.cart) this.quake();
     A.cash(false); this.moneyPop(m.cart ? `+${m.v} 💰 (chariot de débris)` : `+${m.v} 💰 (seau de ${String(m.name || '').replace(/[<>&]/g, '')})`, 0xd8c8a8);
   }
   // prier Lindomitus : à genoux, vue de l'extérieur
@@ -1316,7 +1323,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   }
   onPhase(s, prev) {
     const g = this.g;
-    if (s === 'desc') { this.rock.visible = true; this.fall = null; }
+    if (s === 'desc') { this.rock.visible = true; this.fall = null; if (prev) this.quake(); }
     if (s === 'livre') { A.thud(this.base.position); if (prev === 'desc') g.hud.pop('Le rocher attend à l\'entrée du tunnel : un grutier au <b>pupitre</b> (balcon) !', 0); }
     if (s === 'pose') A.winch(this.base.position, 1, true);
     if (s === 'ouvre') { A.clawOpen(this.base.position); }
@@ -1589,6 +1596,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     e.style.opacity = 1; clearTimeout(this.cardT); this.cardT = setTimeout(() => { e.style.opacity = 0; }, 3800);
     A.cash(m.value >= 800);
     this.flare = 3.5; A.idolSing(); // les yeux de Lindomitus s'illuminent
+    this.quake();
   }
   hud(st) {
     const fo = st.fo, el = document.getElementById('fohud'); if (!el || !fo) return;
@@ -1633,7 +1641,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const cl = this.nearCall(); if (cl >= 0) return (this.phase === 'vide' || this.phase === 'monte') && fo.next == null ? `<b>E</b> : commander un rocher <b>${SIZES[cl].name}</b> (${PRICE[cl] ? PRICE[cl] + ' 💰' : 'gratuit'}${cl === 3 ? ', fossile rare garanti' : ''})` : '<span class="warn">Un rocher est déjà en cours : finis-le, ou le grutier le jette dans la fosse près de la statue.</span>';
     if (this.target?.fossil >= 0) return '<span class="warn">Attention, c\'est le fossile ! Le marteau l\'abîme, prends le <b>pic</b> (clic droit).</span>';
     if (this.phase === 'desc') return 'Le nouveau rocher arrive du fond du tunnel…';
-    if (this.phase === 'livre') return fo.op ? 'Le grutier amène le rocher…' : `Le rocher attend sous la pince : monte au <b>pupitre</b> (balcon) pour l'amener${fo.idle > 8 ? ' · la pince le livre toute seule' : ` · sinon la pince le livre seule dans ${Math.max(0, Math.ceil(8 - (fo.idle || 0)))} s`}`;
+    if (this.phase === 'livre') return fo.op ? 'Le grutier amène le rocher…' : 'Le rocher attend sous la pince : il faut un grutier au <b>pupitre</b> (balcon, grand escalier) pour l\'amener sur la grille';
     if (this.phase === 'monte') return fo.next != null ? 'La pince repart chercher le rocher commandé au fond du tunnel…' : 'La pince repart au fond du tunnel…';
     if (this.phase === 'vide') return 'Plus de rocher : commande-en un avec les boutons jaunes près du tunnel (le PETIT est gratuit)';
     if (this.phase === 'leve' || this.phase === 'jette') return 'Le grutier a soulevé le rocher…';
@@ -1679,12 +1687,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
         fo.cx = Math.max(-3, Math.min(MOUTH + 6, fo.cx - C.mz * 7 * dt)); // Z : vers la grille (vers -x)
         fo.cr = (fo.cr - C.mx * 1.0 * dt) % (Math.PI * 2);
       } else {
-        fo.idle += dt;
-        if (fo.idle > 8) {
-          fo.auto = 1; fo.cx += Math.sign(-fo.cx) * Math.min(Math.abs(fo.cx), 9 * dt);
-          const d = angTo(fo.cr, 0); fo.cr += Math.sign(d) * Math.min(Math.abs(d), 0.9 * dt);
-          if (Math.abs(fo.cx) < 0.01 && Math.abs(angTo(fo.cr, 0)) < 0.01) { fo.s = 'pose'; fo.t = 0; }
-        }
+        fo.idle += dt; // (Thomas : la pince ne livre jamais toute seule, il faut un grutier au pupitre)
       }
     }
     // le grutier a soulevé le rocher : il le promène sur le rail (vers la fosse, ou le repose sur la grille)

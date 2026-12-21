@@ -469,3 +469,22 @@ export function sonarEcho(at, pitch = 1) {
   if (!ctx) return;
   tone(1300 * pitch, 0.07, { type: 'sine', gain: 0.14, at, attack: 0.002 }); tone(2600 * pitch, 0.05, { type: 'sine', gain: 0.04, at, attack: 0.002 });
 }
+
+// le grand grondement (vente, nouveau rocher) : basse profonde + roulement de pierre
+export function rumble() {
+  if (!ctx) return;
+  tone(38, 3.2, { type: 'sine', gain: 0.7, to: 26, attack: 0.05 }); tone(55, 2.4, { type: 'triangle', gain: 0.25, to: 34, attack: 0.05 });
+  noise(3.0, { type: 'lowpass', freq: 260, gain: 0.8, attack: 0.08, sweep: 90 }); noise(1.2, { type: 'bandpass', freq: 900, q: 0.7, gain: 0.15, attack: 0.02, at: 0.2 });
+}
+// le niveau des basses de la musique (0..1), pour faire respirer les lumières
+let musicAn = null, musicBuf = null;
+export function musicLevel() {
+  if (!ctx || !music || music.paused) return 0;
+  if (!musicAn) {
+    try { const src = ctx.createMediaElementSource(music); musicAn = ctx.createAnalyser(); musicAn.fftSize = 512; musicAn.smoothingTimeConstant = 0.85; src.connect(musicAn); musicAn.connect(ctx.destination); musicBuf = new Uint8Array(musicAn.frequencyBinCount); }
+    catch { musicAn = false; }
+  }
+  if (!musicAn) return 0;
+  musicAn.getByteFrequencyData(musicBuf);
+  let s = 0; for (let i = 1; i < 24; i++) s += musicBuf[i]; return s / (23 * 255);
+}
