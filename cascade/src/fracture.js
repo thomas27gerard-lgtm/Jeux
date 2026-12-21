@@ -11,23 +11,49 @@ const CORNER = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1]
 const BIT = [1, 2, 8, 4, 16, 32, 128, 64];
 const EDGE = [[0, 1], [1, 3], [2, 3], [0, 2], [4, 5], [5, 7], [6, 7], [4, 6], [0, 4], [1, 5], [3, 7], [2, 6]];
 
-// R : le rocher (genRock), densAt(x,y,z) : densité (>0 dedans), colorAt(x,y,z, inner) : couleur linéaire [r,g,b],
-// hardAt(x,y,z) : dureté. Renvoie la géométrie fusionnée et les infos de chaque morceau.
-export function buildFracture(R, densAt, colorAt, hardAt, rnd) {
+// R : le rocher (genRock). zones : les couches « en oignon » (boue, croûte, cœur), chacune avec
+// dens(x,y,z) (>0 dedans), color(x,y,z, inner) : couleur linéaire [r,g,b], mat(x,y,z) : matière, n : nombre de morceaux.
+// Chaque couche est découpée en morceaux à part : la boue part en plaques, puis la croûte, puis le cœur.
+export function buildFracture(R, zones, rnd) {
+  const M = R.M, P = M + 1, NP = P * P * P;
+  const pos = [], nor = [], col = [], frag = [], fcen = [], edg = [], frags = [];
+  const owner = new Int16Array(NP).fill(-1), dens = new Float32Array(NP).fill(-1);
+  let off = 0;
+  zones.forEach((zn, zi) => {
+    const Z = buildZone(R, zn.dens, zn.color, zn.mat, rnd, zn.n, zn.grid, zn.fine || 3.2);
+    const base = pos.length / 3;
+    for (let i = 0; i < Z.pos.length; i++) { pos.push(Z.pos[i]); nor.push(Z.nor[i]); col.push(Z.col[i]); fcen.push(Z.fcen[i]); }
+    for (let i = 0; i < Z.frag.length; i++) { frag.push(Z.frag[i] + off); edg.push(Z.edg[i]); }
+    for (const fr of Z.frags) frags.push({ ...fr, id: fr.id + off, start: fr.start + base, zone: zi });
+    for (let i = 0; i < NP; i++) if (Z.dens[i] > 0) { dens[i] = Z.dens[i]; owner[i] = Z.owner[i] + off; } else if (dens[i] <= 0) dens[i] = Math.max(dens[i], Z.dens[i]);
+    off += Z.NS;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('frag', new THREE.Float32BufferAttribute(frag, 1));
+  geo.setAttribute('fc', new THREE.Float32BufferAttribute(fcen, 3));
+  geo.setAttribute('edge', new THREE.Float32BufferAttribute(edg, 1));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.8);
+  return { geo, frags, NS: off, owner, dens, M, P };
+}
+
+function buildZone(R, densAt, colorAt, matAt, rnd, nFrag, gridAt, fine) {
   const M = R.M, P = M + 1, h = 2 / M;
   const NP = P * P * P;
   const pid = (x, y, z) => x + y * P + z * P * P;
   // 1) densité sur la grille
   const dens = new Float32Array(NP);
   for (let z = 0; z < P; z++) for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
-    const v = (x === 0 || y === 0 || z === 0 || x === M || y === M || z === M) ? -1 : densAt(-1 + x * h, -1 + y * h, -1 + z * h);
+    const v = (x === 0 || y === 0 || z === 0 || x === M || y === M || z === M) ? -1 : gridAt ? gridAt(x, y, z) : densAt(-1 + x * h, -1 + y * h, -1 + z * h);
     dens[pid(x, y, z)] = v;
   }
   // 2) graines des morceaux, dans le rocher
   const seeds = [];
-  for (let tries = 0; tries < R.nFrag * 40 && seeds.length < R.nFrag; tries++) {
+  for (let tries = 0; tries < nFrag * 60 && seeds.length < nFrag; tries++) {
     const x = (rnd() * 2 - 1) * R.ax, y = (rnd() * 2 - 1) * R.ay, z = (rnd() * 2 - 1) * R.az;
-    if (densAt(x, y, z) > -0.02) seeds.push([x, y, z]);
+    if (densAt(x, y, z) > 0.003) seeds.push([x, y, z]);
   }
   const NS = seeds.length;
   // petite grille pour trouver vite la graine la plus proche
@@ -132,9 +158,9 @@ export function buildFracture(R, densAt, colorAt, hardAt, rnd) {
   const mid = (a, b) => { const p = lerpV(a[0], b[0], 0.5); return [p, densI(p[0], p[1], p[2])]; };
   const sub = (A, B, C, f, n, depth) => {
     const me = Math.max(Math.hypot(A[0][0] - B[0][0], A[0][1] - B[0][1], A[0][2] - B[0][2]), Math.hypot(B[0][0] - C[0][0], B[0][1] - C[0][1], B[0][2] - C[0][2]), Math.hypot(A[0][0] - C[0][0], A[0][1] - C[0][1], A[0][2] - C[0][2]));
-    if (me <= h * 1.7 || depth > 7) return emit([A, B, C], f, n);
+    if (me <= h * fine || depth > 8) return emit([A, B, C], f, n);
     const ab = mid(A, B), bc = mid(B, C), ca = mid(C, A);
-    const vals = [A[1], B[1], C[1], ab[1], bc[1], ca[1]], m = me * 0.9;
+    const vals = [A[1], B[1], C[1], ab[1], bc[1], ca[1]], m = me * 0.62;
     if (vals.every((v) => v > m)) return emit([A, B, C], f, n);
     if (vals.every((v) => v < -m)) return;
     sub(A, ab, ca, f, n, depth + 1); sub(ab, B, bc, f, n, depth + 1); sub(ca, bc, C, f, n, depth + 1); sub(ab, bc, ca, f, n, depth + 1);
@@ -196,6 +222,7 @@ export function buildFracture(R, densAt, colorAt, hardAt, rnd) {
   }
   // 3c) on range tout, morceau par morceau
   const pos = [], nor = [], col = [], frag = [], fcen = [], edg = [], frags = [];
+  const ccache = new Map();
   for (let f = 0; f < NS; f++) {
     const T = tris[f], nv = T.length / 7; if (nv < 3) continue;
     let cx = 0, cy = 0, cz = 0; for (let k = 0; k < nv; k++) { cx += T[k * 7] / nv; cy += T[k * 7 + 1] / nv; cz += T[k * 7 + 2] / nv; }
@@ -204,21 +231,15 @@ export function buildFracture(R, densAt, colorAt, hardAt, rnd) {
     for (let k = 0; k < nv; k++) {
       const x = T[k * 7], y = T[k * 7 + 1], z = T[k * 7 + 2], inner = T[k * 7 + 6] === 1;
       pos.push(x, y, z); nor.push(T[k * 7 + 3], T[k * 7 + 4], T[k * 7 + 5]);
-      const cl = colorAt(x, y, z, inner); col.push(cl[0], cl[1], cl[2]);
+      const key = (Math.round((x + 1) * 4000) * 8001 + Math.round((y + 1) * 4000)) * 8001 + Math.round((z + 1) * 4000) + (inner ? 0.5 : 0);
+      let cl = ccache.get(key); if (!cl) { cl = colorAt(x, y, z, inner); ccache.set(key, cl); }
+      col.push(cl[0], cl[1], cl[2]);
       frag.push(f); fcen.push(cx, cy, cz); edg.push(inner ? 1 : Math.max(0, bisDist(f, x, y, z)));
       rad = Math.max(rad, Math.hypot(x - cx, y - cy, z - cz));
     }
-    frags.push({ id: f, start, count: nv, c, rad, hard: hardAt(seeds[f][0], seeds[f][1], seeds[f][2]), color: colorAt(cx, cy, cz, true) });
+    frags.push({ id: f, start, count: nv, c, rad, mat: matAt(seeds[f][0], seeds[f][1], seeds[f][2]), color: colorAt(cx, cy, cz, true) });
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setAttribute('frag', new THREE.Float32BufferAttribute(frag, 1));
-  geo.setAttribute('fc', new THREE.Float32BufferAttribute(fcen, 3));
-  geo.setAttribute('edge', new THREE.Float32BufferAttribute(edg, 1));
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.8);
-  return { geo, frags, NS, seeds, owner, dens, M, P };
+  return { pos, nor, col, frag, fcen, edg, frags, NS, owner, dens };
 }
 
 // le matériau du rocher : chaque morceau peut bouger, disparaître, et montrer des fissures quand il est abîmé
@@ -229,25 +250,42 @@ export function fractureMaterial(tex) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float frag; attribute vec3 fc; attribute float edge;
-uniform highp sampler2D fragTex; varying float vDmg; varying float vEdge;`)
+uniform highp sampler2D fragTex; varying float vDmg; varying float vEdge; varying vec3 vLp; varying float vFi;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 int fi = int(frag + 0.5) * 2;
 vec4 T = texelFetch(fragTex, ivec2(fi % ${TEXW}, fi / ${TEXW}), 0);
 vec4 Dm = texelFetch(fragTex, ivec2((fi + 1) % ${TEXW}, (fi + 1) / ${TEXW}), 0);
+vLp = position; vFi = frag;
 transformed = (transformed - fc) * T.w + fc + T.xyz;
 vDmg = Dm.x; vEdge = edge;`);
     if (frag) {
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vDmg; varying float vEdge;')
+        .replace('#include <common>', `#include <common>
+varying float vDmg; varying float vEdge; varying vec3 vLp; varying float vFi;
+vec3 hh3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+// lignes de fissure (cellules de Worley : distance au 2e point - distance au 1er)
+float crk(vec3 p) {
+  vec3 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0;
+  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec3 g = vec3(float(x), float(y), float(z)), r = g + hh3(i + g) - f; float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+  }
+  return sqrt(d2) - sqrt(d1);
+}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
 if (vDmg > 0.001) {
-  float w = 0.004 + 0.022 * vDmg;
+  // fissures en 4 étapes : le contour du morceau, puis des lignes qui traversent, de plus en plus larges
+  float st = ceil(vDmg * 3.999);
+  float w = 0.004 + 0.007 * st;
   float ck = 1.0 - smoothstep(w * 0.4, w, vEdge);
-  diffuseColor.rgb *= (1.0 - vDmg * 0.18) * mix(1.0, 0.12, ck);
+  vec3 q = vLp * 5.0 + vec3(vFi * 1.37, vFi * 0.71, vFi * 2.13);
+  if (st >= 2.0) ck = max(ck, 1.0 - smoothstep(0.012 * (st - 1.0), 0.03 * (st - 1.0), crk(q)));
+  if (st >= 3.0) ck = max(ck, (1.0 - smoothstep(0.01, 0.025, crk(q * 2.1 + 5.0))) * 0.75);
+  diffuseColor.rgb *= (1.0 - st * 0.05) * mix(1.0, 0.1, ck);
 }`);
     }
   };
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0 });
   mat.onBeforeCompile = (sh) => inject(sh, true);
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => inject(sh, false);

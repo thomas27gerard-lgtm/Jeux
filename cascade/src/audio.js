@@ -314,11 +314,13 @@ export function gem(pos, rare = 0) {
   tone(b, 0.5, { gain: 0.14, attack: 0.002, dest: p }); tone(b * 2.01, 0.3, { gain: 0.05, attack: 0.002, dest: p }); tone(b * 1.5, 0.35, { type: 'triangle', gain: 0.06, at: 0.06, dest: p });
 }
 // on a tapé sur le fossile : « toc » creux + craquement inquiétant
-export function fossilTock(pos) {
+export function fossilTock(pos) { // os / céramique : creux et résonnant
   if (!ctx) return;
-  const p = panner(pos);
-  tone(420, 0.09, { type: 'triangle', gain: 0.3, to: 300, dest: p });
-  for (let i = 0; i < 5; i++) noise(0.02, { type: 'highpass', freq: 3000 + Math.random() * 3000, gain: 0.12, at: 0.03 + i * 0.03 * Math.random() * 2, dest: p });
+  const p = panner(pos), v = 0.95 + Math.random() * 0.1;
+  tone(610 * v, 0.22, { type: 'triangle', gain: 0.28, to: 560 * v, attack: 0.001, dest: p });
+  tone(1530 * v, 0.16, { type: 'sine', gain: 0.1, attack: 0.001, dest: p });
+  tone(2290 * v, 0.1, { type: 'sine', gain: 0.05, attack: 0.001, dest: p });
+  noise(0.03, { type: 'bandpass', freq: 900, q: 4, gain: 0.25, attack: 0.001, dest: p });
 }
 export function fossilBreak(pos) {
   if (!ctx) return;
@@ -360,4 +362,39 @@ export function shatter(pos) {
   noise(1.3, { type: 'lowpass', freq: 500, gain: 0.6, attack: 0.002, dest: p });
   noise(0.4, { type: 'bandpass', freq: 1500, gain: 0.4, attack: 0.002, dest: p });
   for (let i = 0; i < 40; i++) noise(0.015 + Math.random() * 0.03, { type: 'bandpass', freq: 2000 + Math.random() * 5000, q: 3, gain: 0.04 + Math.random() * 0.1, at: 0.05 + Math.random() * 1.4, attack: 0.001, dest: p });
+}
+
+// ---------- un son par matière (rocher à fossiles) ----------
+// snd : 0 terre/argile « thud » sourd + crissement de sable, 1 grès « clack » sec, 2 ardoise « tink » cristallin.
+// tension (0 à 1) : plus la roche est près de casser, plus ça monte. Chaque coup varie un peu (0.9 à 1.15).
+export function matHit(pos, snd = 0, tension = 0, combo = 0) {
+  if (!ctx) return;
+  const p = panner(pos), v = 0.9 + Math.random() * 0.25, k = v * (1 + tension * 0.35) * (1 + Math.min(0.2, combo * 0.02));
+  tone(3200 * k, 0.01, { type: 'square', gain: 0.06, attack: 0.001, dest: p }); // le contact du métal
+  if (snd === 0) {
+    tone(95 * k, 0.16, { gain: 0.6, to: 45, attack: 0.002, dest: p });
+    noise(0.12, { type: 'lowpass', freq: 600 * k, gain: 0.5, attack: 0.002, dest: p });
+    noise(0.22, { type: 'highpass', freq: 3500, gain: 0.08, at: 0.03, attack: 0.02, dest: p }); // crissement de sable
+  } else if (snd === 1) {
+    noise(0.03, { type: 'bandpass', freq: 1700 * k, q: 2.5, gain: 0.7, attack: 0.001, dest: p });
+    tone(520 * k, 0.05, { type: 'triangle', gain: 0.25, to: 380 * k, attack: 0.001, dest: p });
+    tone(140 * k, 0.09, { gain: 0.35, to: 70, attack: 0.002, dest: p });
+  } else {
+    noise(0.02, { type: 'highpass', freq: 4500 * k, gain: 0.45, attack: 0.001, dest: p });
+    [1, 2.76, 5.4].forEach((m, i) => tone(1250 * k * m, 0.35 - i * 0.08, { type: 'sine', gain: 0.14 / (i + 1), attack: 0.001, dest: p })); // résonance minérale
+    tone(180 * k, 0.07, { gain: 0.3, to: 90, attack: 0.002, dest: p });
+  }
+}
+// rupture : « CRACK » sec puis cascade de gravillons
+export function crack(pos, snd = 0, n = 1) {
+  if (!ctx) return;
+  const p = panner(pos), v = 0.9 + Math.random() * 0.25;
+  noise(0.05, { type: 'bandpass', freq: (snd === 2 ? 3800 : snd === 1 ? 2600 : 1500) * v, q: 0.8, gain: 0.9, attack: 0.001, dest: p });
+  noise(0.025, { type: 'highpass', freq: 5000, gain: 0.35, attack: 0.001, at: 0.008, dest: p });
+  tone((snd === 0 ? 70 : 110) * v, 0.2, { gain: 0.45, to: 35, attack: 0.002, dest: p });
+  const m = Math.min(26, 6 + n * 4);
+  for (let i = 0; i < m; i++) {
+    const at = 0.06 + Math.random() * 0.55 + i * 0.01;
+    noise(0.01 + Math.random() * 0.025, { type: 'bandpass', freq: (snd === 2 ? 3500 : 2200) + Math.random() * 3500, q: 3, gain: 0.05 + Math.random() * 0.09, at, attack: 0.001, dest: p });
+  }
 }
