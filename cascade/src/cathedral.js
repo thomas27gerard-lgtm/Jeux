@@ -402,7 +402,7 @@ function glowPoints(list, { flame = false, fog }) {
     vertexShader: `attribute float aSize; attribute vec3 aCol; attribute float aPh; uniform float uTime, uScale, uNear, uFar, uGain;
       varying vec3 vCol; varying float vF, vK;
       void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0);
-        float k = (0.84 + 0.1*sin(uTime*1.3+aPh) + 0.06*sin(uTime*2.7+aPh*1.7)) * uGain;
+        float k = (0.68 + 0.17*sin(uTime*1.3+aPh) + 0.1*sin(uTime*3.1+aPh*1.7) + 0.05*sin(uTime*5.3+aPh*2.9)) * uGain; // vacillement lent mais bien visible
         vK = k; vCol = aCol; vF = 1.0 - smoothstep(uNear, uFar, -mv.z);
         gl_PointSize = aSize * k * uScale / max(0.5, -mv.z); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: flame
@@ -1008,6 +1008,9 @@ export function buildCathedral(scene) {
   const animated = new Set([...anim.lights.map((L) => L.l), ...anim.pulses.map((P) => P.l)]);
   const LG = { music: 0, ev: 0, evDur: 1, gain: 1 };
   const blackout = (dur = 2.5) => { LG.ev = dur; LG.evDur = dur; };
+  // vacillement « flamme » : somme de sinus lents de fréquences non multiples (entre -1 et 1, jamais de clignotement sec)
+  const wob = (t, ph) => 0.5 * Math.sin(t * 1.3 + ph) + 0.3 * Math.sin(t * 3.1 + ph * 1.7) + 0.2 * Math.sin(t * 5.3 + ph * 2.9);
+  allL.forEach((e) => e.push(Math.random() * 40)); emis.forEach((e) => e.push(Math.random() * 40));
   const update = (dt, t, camera, sound, bufH = innerHeight) => {
     // la musique : un niveau de basses lissé (attaque rapide, retombée lente)
     const ml = musicLevel(); LG.music += (ml - LG.music) * Math.min(1, dt * (ml > LG.music ? 6 : 1.5));
@@ -1019,10 +1022,10 @@ export function buildCathedral(scene) {
     }
     LG.gain = G;
     for (const m of anim.pts) { m.uniforms.uTime.value = t; m.uniforms.uScale.value = bufH / (2 * Math.tan(((camera?.fov ?? 75) * Math.PI) / 360)); m.uniforms.uGain.value = 0.35 + 0.65 * G; }
-    for (const [l, b] of allL) if (!animated.has(l)) l.intensity = b * G;
-    for (const [m, col] of emis) m.color.copy(col).multiplyScalar(0.2 + 0.8 * Math.min(1.15, G));
-    for (const L of anim.lights) L.l.intensity = G * L.base * (0.84 + 0.1 * Math.sin(t * 1.1 + L.ph) + 0.06 * Math.sin(t * 2.3 + L.ph * 2));
-    for (const P of anim.pulses) P.l.intensity = G * P.base * (0.85 + 0.15 * Math.sin(t * P.f * 0.8));
+    for (const [l, b, ph] of allL) if (!animated.has(l)) l.intensity = b * G * (0.75 + 0.25 * wob(t, ph));
+    for (const [m, col, ph] of emis) m.color.copy(col).multiplyScalar((0.2 + 0.8 * Math.min(1.15, G)) * (0.78 + 0.22 * wob(t * 0.8, ph)));
+    for (const L of anim.lights) L.l.intensity = G * L.base * (0.68 + 0.32 * wob(t, L.ph));
+    for (const P of anim.pulses) P.l.intensity = G * P.base * (0.7 + 0.3 * wob(t * P.f * 0.5, P.f * 7));
     for (const tx of anim.goo) tx.offset.y = (t * 0.06) % 1;
     for (const c of anim.chains) { c.g.rotation.z = Math.sin(t * 0.6 + c.ph) * c.a; c.g.rotation.x = Math.sin(t * 0.47 + c.ph * 2) * c.a * 0.6; }
     if (anim.beacon) { const k = 0.55 + 0.45 * Math.sin(t * 1.6); anim.beacon.m.visible = k > 0.2; anim.beacon.l.intensity = 6 * k * G; }
