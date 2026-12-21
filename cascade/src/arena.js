@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { ARENA, HOLE, baseBoxes, RESET_BUTTON, setArenaMode, INFIELD, TZ, RING } from './levels.js';
 import * as T from './textures.js';
 import { champsLayout, ROADS, CH } from './champs.js';
+import { buildCathedral } from './cathedral.js';
 
 const mat = (o) => new THREE.MeshStandardMaterial(o);
 const SKY = 0x9cc8ec;
@@ -28,20 +29,24 @@ export class Arena {
     this.mode = ARENA.mode;
     this.cams = []; this.colliders = this.colliders.filter((c) => c.level);
     const dark = this.dark; this.dark = null;
-    const aero = ARENA.mode === 'aero', champs = ARENA.mode === 'champs';
-    this.skyHex = aero ? SKY : champs ? 0x0b1428 : 0x1b2028;
+    const aero = ARENA.mode === 'aero', champs = ARENA.mode === 'champs', cath = ARENA.mode === 'cathedrale';
+    this.cath = null;
+    this.skyHex = aero ? SKY : champs ? 0x0b1428 : cath ? 0x07060a : 0x1b2028;
     this.scene.background.setHex(this.skyHex); this.scene.fog.color.setHex(this.skyHex);
-    this.scene.fog.near = aero ? 140 : champs ? 60 : 400; this.scene.fog.far = aero ? 360 : champs ? 290 : 900;
+    this.scene.fog.near = aero ? 140 : champs ? 60 : cath ? 26 : 400; this.scene.fog.far = aero ? 360 : champs ? 290 : cath ? 115 : 900;
     if (champs) this.buildChamps();
+    else if (cath) this.buildCath();
     else {
       this.buildFloor();
       if (aero) this.buildAero(); else this.buildLab();
       this.buildRigs();
     }
     this.buildScreen();
+    if (cath) this.screenGroup.visible = false; // pas d'écran géant dans la cathédrale (l'argent est dans le HUD)
     this.buildResetButton();
     for (const b of baseBoxes()) if (b.kind === 'wall' || b.kind === 'pit' || b.kind === 'hangar' || b.kind === 'tower') this.colliders.push(b);
     // l'ombre du soleil suit la zone où l'on joue (l'aérodrome est trop grand pour une seule carte d'ombre)
+    this.sun.castShadow = !cath; // dans la cathédrale, c'est un projecteur qui fait les ombres
     const c = this.sun.shadow.camera;
     c.left = -45; c.right = 45; c.top = 45; c.bottom = -45; c.far = 160; c.updateProjectionMatrix();
     this.sun.position.set(30, 60, 20);
@@ -125,6 +130,18 @@ export class Arena {
     for (const z of [-3, 3]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 3.4, 4), mat({ color: 0x222 })); c.position.set(H.x, 11.4, H.z + z); this.shell.add(c); }
     // lumière qui monte du trou (ambiance)
     const glow = (this.pitGlow = new THREE.PointLight(0x6aa8ff, 30, 12, 1.5)); glow.position.set(H.x, -3, H.z); this.shell.add(glow);
+  }
+
+  // mode Rocher à fossiles : la cathédrale de Lindomitus (voir cathedral.js)
+  buildCath() {
+    this.cath = buildCathedral(this.scene);
+    this.shell.add(this.cath.group);
+    for (const c of this.cath.colliders) this.colliders.push(c);
+    // ce que les autres décors ont (et que le jeu anime) : ici, des objets vides
+    this.beacons = [];
+    this.pitGlow = new THREE.PointLight(0, 0, 1);
+    this.neonMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.eyeLens = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), new THREE.MeshStandardMaterial()); this.eyePupil = this.eyeLens.clone();
   }
 
   // mode Tank : la campagne la nuit (champs, chemins, haies, arbres au loin, ciel étoilé, lune)
@@ -414,7 +431,7 @@ export class Arena {
   buildScreen() {
     const c = (this.screenCanvas = document.createElement('canvas')); c.width = 1024; c.height = 512;
     const tex = (this.screenTex = new THREE.CanvasTexture(c)); tex.colorSpace = THREE.SRGBColorSpace;
-    const g = new THREE.Group(); if (ARENA.mode === 'aero') { g.position.set(60, 6.5, -50); g.rotation.y = Math.PI; } else { g.position.set(ARENA.hx * 0.35, 6.5, -ARENA.hz + 0.6); }
+    const g = (this.screenGroup = new THREE.Group()); if (ARENA.mode === 'aero') { g.position.set(60, 6.5, -50); g.rotation.y = Math.PI; } else { g.position.set(ARENA.hx * 0.35, 6.5, -ARENA.hz + 0.6); }
     for (const x of [-5, 5]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 6.5, 0.3), mat({ color: 0x333 })); leg.position.set(x, -3.25, -0.3); g.add(leg); }
     const frame = new THREE.Mesh(new THREE.BoxGeometry(12.6, 6.6, 0.3), mat({ color: 0x15171b })); g.add(frame);
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(12, 6), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); scr.position.z = 0.16; g.add(scr);
@@ -463,6 +480,12 @@ export class Arena {
   setDark(dark) {
     if (this.dark === dark) return;
     this.dark = dark;
+    if (ARENA.mode === 'cathedrale') { // nuit éternelle sous la roche : presque rien en dehors des lampes
+      this.hemi.intensity = 1.6; this.hemi.color.setHex(0x7a68a8); this.hemi.groundColor.setHex(0x4a3226); // le « sol » de l'hémisphère éclaire la voûte (reflet des bougies)
+      this.sun.intensity = 0; for (const sp of this.spots) sp.intensity = 0;
+      this.scene.background.setHex(this.skyHex); this.scene.fog.color.setHex(this.skyHex);
+      return;
+    }
     const night = ARENA.mode === 'champs';
     this.hemi.intensity = dark ? 0.06 : night ? 0.9 : 1.35;
     this.hemi.color.setHex(night ? 0x5a6fa8 : 0xdcecff); this.hemi.groundColor.setHex(night ? 0x1c1a12 : 0x5a6a40);
@@ -565,7 +588,8 @@ export class Arena {
     }
   }
 
-  update(dt, t, carPositions, speaking) {
+  update(dt, t, carPositions, speaking, camera) {
+    this.cath?.update(dt, t, camera, this.cathSound, this.scene.userData.bufH);
     if (this.focus) {
       const f = this.focus;
       this.sun.position.set(f.x + 30, 60, f.z + 20); this.sun.target.position.set(f.x, 0, f.z); this.sun.target.updateMatrixWorld();

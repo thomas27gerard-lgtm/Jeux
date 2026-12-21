@@ -19,10 +19,11 @@ import { buildFracture, fractureMaterial, refineChunk, TEXW } from './fracture.j
 const TEXH = 32, MAXP = TEXW * TEXH / 2; // jusqu'à 16 384 morceaux
 const SUB = 0.34; // taille d'un petit morceau (m)
 
-export const ROCK = { x: 46, z: 0, cy: 1.55 };
-export const COUNTER = { x: 46, z: -10.2 };
-export const SHOP = [{ x: 41, z: 10 }, { x: 46, z: 10 }, { x: 51, z: 10 }];
-export const CALL = [{ x: 39.2, z: -4.8 }, { x: 39.2, z: -1.6 }, { x: 39.2, z: 1.6 }, { x: 39.2, z: 4.8 }]; // boutons « acheter un rocher » (petit, moyen, géant, spécial)
+// (au centre de la nef de la cathédrale de Lindomitus, voir cathedral.js)
+export const ROCK = { x: 0, z: 0, cy: 1.55 };
+export const COUNTER = { x: 0, z: -10.2 };
+export const SHOP = [{ x: -5, z: 10 }, { x: 0, z: 10 }, { x: 5, z: 10 }];
+export const CALL = [{ x: -6.8, z: -4.8 }, { x: -6.8, z: -1.6 }, { x: -6.8, z: 1.6 }, { x: -6.8, z: 4.8 }]; // boutons « acheter un rocher » (petit, moyen, géant, spécial)
 export const SIZES = [{ name: 'PETIT', s: 4.25 }, { name: 'MOYEN', s: 6.25 }, { name: 'GÉANT', s: 8.5 }, { name: 'SPÉCIAL', s: 6.25 }]; // ×5 (Thomas)
 // on achète les rochers : le petit est gratuit, le spécial contient un fossile rare
 export const PRICE = [0, 300, 1200, 4000];
@@ -30,7 +31,7 @@ export const PRICE = [0, 300, 1200, 4000];
 export const STRUCTS = ['à plat', 'strates inclinées', 'strates verticales et faille', 'poches lenticulaires', 'pli en arche'];
 const STRUCT_OF = [[0, 1], [0, 1, 2], [1, 2, 3, 4], [3, 4]];
 const FS = 2.6; // les fossiles sont plus gros que nature, pour qu'on les voie dans un si gros rocher
-const CEIL = 12.4, CLAW_UP = 1.05; // la pince est 1,05 m au-dessus du centre du rocher
+const CEIL = 13.8, CLAW_UP = 1.05; // la pince est 1,05 m au-dessus du centre du rocher
 const REACH = 2.7;
 
 export const UPG = [
@@ -278,9 +279,11 @@ export class FossilMode {
     this.buildChunks();
     this.buildHammer();
     this.makeHud();
+    A.playMusic();
   }
 
   dispose() {
+    A.stopMusic();
     this.scene.remove(this.root);
     this.g.camera.remove(this.hammer);
     A.charge(0);
@@ -293,22 +296,14 @@ export class FossilMode {
   buildDecor() {
     const R = this.root, M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.6, ...o });
     const steel = M({ color: 0x3a3f48, metalness: 0.7, roughness: 0.35 }), yellow = M({ color: 0xffc21a, roughness: 0.45 });
-    // rail au plafond + chariot
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 30), yellow); rail.position.set(ROCK.x, CEIL - 0.3, ROCK.z); R.add(rail);
-    const trolley = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 1.2), steel); trolley.position.set(ROCK.x, CEIL - 0.85, ROCK.z); R.add(trolley);
+    // (le rail, le chariot de la grue et la grille au sol sont dans le décor de la cathédrale)
+    void yellow;
     // projecteur sur le rocher
     const sp = new THREE.SpotLight(0xffe2b4, 120, 26, 0.45, 0.55, 1.3);
     sp.position.set(ROCK.x + 4, 10.5, ROCK.z + 5); sp.target.position.set(ROCK.x, ROCK.cy, ROCK.z); R.add(sp, sp.target);
     const rim = new THREE.PointLight(0x8fc0ff, 18, 10, 1.4); rim.position.set(ROCK.x - 2.8, 2.6, ROCK.z - 2.5); R.add(rim);
-    // tapis au sol (zone de frappe)
-    const mat = new THREE.Mesh(new THREE.CircleGeometry(4.2, 48), M({ map: canvasTex(512, 512, (g, w) => {
-      g.fillStyle = '#2a2d33'; g.fillRect(0, 0, w, w);
-      g.strokeStyle = '#ffc21a'; g.lineWidth = 18; g.setLineDash([46, 30]); g.beginPath(); g.arc(w / 2, w / 2, w / 2 - 14, 0, 7); g.stroke();
-      g.setLineDash([]); g.fillStyle = '#ffc21a'; g.font = '900 34px Arial'; g.textAlign = 'center'; g.fillText('ZONE DE FRAPPE', w / 2, 70);
-    }), roughness: 0.9 }));
-    mat.rotation.x = -Math.PI / 2; mat.position.set(ROCK.x, 0.012, ROCK.z); mat.receiveShadow = true; R.add(mat);
     // comptoir d'expertise + vitrine du musée derrière
-    const C = COUNTER, wood = M({ color: 0x7a4e2c, roughness: 0.55 }), blue = M({ color: 0x1f4fc4, roughness: 0.5 });
+    const C = COUNTER, wood = M({ color: 0x2e2a35, roughness: 0.85 }), blue = M({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 }); // autel de pierre, plateau de laiton
     const desk = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.05, 1.1), wood); desk.position.set(C.x, 0.525, C.z); desk.castShadow = desk.receiveShadow = true; R.add(desk);
     const top = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 1.25), blue); top.position.set(C.x, 1.09, C.z); R.add(top);
     const reg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.45), M({ color: 0x2b2f36, metalness: 0.5 })); reg.position.set(C.x + 1.4, 1.3, C.z - 0.1); R.add(reg);
@@ -320,12 +315,12 @@ export class FossilMode {
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), new THREE.MeshStandardMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.35, metalness: 0.2, roughness: 0 })); lens.position.copy(ring.position); lens.rotation.copy(ring.rotation); lp.add(lens);
     R.add(lp);
     this.sellPad = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.02, 0.6), new THREE.MeshBasicMaterial({ color: 0x40ff80 })); this.sellPad.position.set(C.x, 1.14, C.z + 0.2); R.add(this.sellPad);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.7), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 170, (g, w, h) => { g.fillStyle = '#1f3a8a'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffc21a'; g.font = '900 92px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXPERTISE · VENTE', w / 2, h / 2 + 4); }) }));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.7), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 170, (g, w, h) => { g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8a6a2a'; g.lineWidth = 8; g.strokeRect(8, 8, w - 16, h - 16); g.fillStyle = '#e3b544'; g.font = '700 86px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXPERTISE · VENTE', w / 2, h / 2 + 4); }) }));
     sign.position.set(C.x, 3.0, C.z - 0.9); R.add(sign);
     // vitrine (3 étagères × 8 places) : les fossiles vendus y sont exposés
     const V = this.vitrine = new THREE.Group(); V.position.set(C.x, 0, C.z - 1.6); R.add(V);
     const frame = M({ color: 0x2a2f38, metalness: 0.4 });
-    const back = new THREE.Mesh(new THREE.BoxGeometry(8.4, 3.4, 0.2), M({ color: 0x14203a })); back.position.set(0, 1.7, -0.45); V.add(back);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(8.4, 3.4, 0.2), M({ color: 0x1a1520 })); back.position.set(0, 1.7, -0.45); V.add(back);
     for (const x of [-4.2, 4.2]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.4, 0.9), frame); p.position.set(x, 1.7, 0); V.add(p); }
     for (let k = 0; k < 4; k++) {
       const sh = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.06, 0.9), frame); sh.position.set(0, 0.25 + k * 1.0, 0); V.add(sh);
@@ -333,14 +328,14 @@ export class FossilMode {
     }
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(8.3, 3.3), new THREE.MeshStandardMaterial({ color: 0xcfefff, transparent: true, opacity: 0.12, roughness: 0, metalness: 0.3, depthWrite: false })); glass.position.set(0, 1.7, 0.46); V.add(glass);
     const vl = new THREE.PointLight(0xfff0d0, 8, 7, 1.5); vl.position.set(0, 2.6, 1); V.add(vl);
-    const vs = new THREE.Mesh(new THREE.PlaneGeometry(4, 0.45), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 115, (g, w, h) => { g.fillStyle = '#e9ecef'; g.fillRect(0, 0, w, h); g.fillStyle = '#1f3a8a'; g.font = '900 64px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('COLLECTION DU MUSÉE', w / 2, h / 2 + 3); }) }));
+    const vs = new THREE.Mesh(new THREE.PlaneGeometry(4, 0.45), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 115, (g, w, h) => { g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.fillStyle = '#e3b544'; g.font = '700 70px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('RELIQUAIRE', w / 2, h / 2 + 3); }) }));
     vs.position.set(0, 3.65, -0.3); V.add(vs);
     this.shelf = new THREE.Group(); V.add(this.shelf); this.shelfN = 0;
     // boutique : 3 socles avec un gros bouton
     this.shopSigns = [];
     SHOP.forEach((s, k) => {
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 1.0, 20), M({ color: 0xdfe3ea })); base.position.set(s.x, 0.5, s.z); base.castShadow = true; R.add(base);
-      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.14, 24), M({ color: [0xff3a2a, 0x2dc0ff, 0x6ae04a][k], emissive: [0x601010, 0x103a60, 0x1f4a10][k] })); btn.position.set(s.x, 1.07, s.z); R.add(btn);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 1.0, 8), M({ color: 0x3d3847, roughness: 0.85 })); base.position.set(s.x, 0.5, s.z); base.castShadow = true; R.add(base);
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.14, 24), M({ color: [0xb46cff, 0x4fe3ff, 0x7dff6a][k], emissive: [0x5a2a90, 0x14708a, 0x2a8a20][k] })); btn.position.set(s.x, 1.07, s.z); R.add(btn);
       const c = document.createElement('canvas'); c.width = 512; c.height = 320;
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
       const pn = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.0), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); pn.position.set(s.x, 2.2, s.z + 0.05); pn.rotation.y = Math.PI; R.add(pn);
@@ -350,9 +345,9 @@ export class FossilMode {
     // console d'appel : 3 boutons pour faire venir un autre rocher (petit, moyen, géant)
     this.callBtns = [];
     CALL.forEach((c, k) => {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.0, 0.8), M({ color: 0x2a2f38, metalness: 0.4 })); base.position.set(c.x, 0.5, c.z); base.castShadow = true; R.add(base);
-      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.18 + k * 0.05, 0.2 + k * 0.05, 0.12, 20), M({ color: k === 3 ? 0xc040ff : 0xffc21a, emissive: k === 3 ? 0x300040 : 0x403000 })); btn.position.set(c.x, 1.06, c.z); R.add(btn);
-      const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.55), new THREE.MeshBasicMaterial({ map: canvasTex(512, 216, (g, w, h) => { g.fillStyle = '#ffc21a'; g.fillRect(0, 0, w, h); g.fillStyle = '#111'; g.textAlign = 'center'; g.font = '900 46px Arial'; g.fillText('ROCHER', w / 2, 56); g.font = '900 78px Arial'; g.fillText(SIZES[k].name, w / 2, 136); g.font = '900 50px Arial'; g.fillStyle = k ? '#7a1010' : '#0a6a20'; g.fillText(PRICE[k] ? `${PRICE[k]} $` : 'GRATUIT', w / 2, 198); }) }));
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.0, 0.8), M({ color: 0x2e2a35, roughness: 0.85 })); base.position.set(c.x, 0.5, c.z); base.castShadow = true; R.add(base);
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.18 + k * 0.05, 0.2 + k * 0.05, 0.12, 20), M({ color: k === 3 ? 0xb46cff : 0xd8a72a, emissive: k === 3 ? 0x401060 : 0x403010, metalness: 0.6, roughness: 0.35 })); btn.position.set(c.x, 1.06, c.z); R.add(btn);
+      const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.55), new THREE.MeshBasicMaterial({ map: canvasTex(512, 216, (g, w, h) => { g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8a6a2a'; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = '#e8d6a8'; g.textAlign = 'center'; g.font = '700 44px Georgia, serif'; g.fillText('ROCHER', w / 2, 56); g.fillStyle = '#e3b544'; g.font = '700 74px Georgia, serif'; g.fillText(SIZES[k].name, w / 2, 136); g.font = '700 50px Georgia, serif'; g.fillStyle = k ? '#ff8a6a' : '#7dff6a'; g.fillText(PRICE[k] ? `${PRICE[k]} $` : 'GRATUIT', w / 2, 198); }) }));
       sg.position.set(c.x - 0.05, 1.75, c.z); sg.rotation.y = Math.PI / 2; R.add(sg);
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.7, 0.06), M({ color: 0x3a3f48 })); post.position.set(c.x + 0.05, 1.3, c.z); R.add(post);
       this.callBtns.push(btn);
@@ -370,7 +365,8 @@ export class FossilMode {
   // ---------- pince + rocher ----------
   buildRock() {
     const M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.5, ...o });
-    const steel = M({ color: 0x40464f, metalness: 0.75, roughness: 0.3 }), yellow = M({ color: 0xffc21a, roughness: 0.4 }), dark = M({ color: 0x1c1f24, metalness: 0.5 });
+    const steel = M({ color: 0x3a3532, metalness: 0.6, roughness: 0.55 }), yellow = M({ color: 0x6b3d22, metalness: 0.3, roughness: 0.75 }), dark = M({ color: 0x1c1a18, metalness: 0.5 }); // pince brute et rouillée (DA Lindomitus)
+    const chrome = M({ color: 0xc8ccd2, metalness: 1, roughness: 0.18 });
     this.base = new THREE.Group(); this.base.position.set(ROCK.x, ROCK.cy + CLAW_UP, ROCK.z); this.root.add(this.base);
     this.pivot = new THREE.Group(); this.base.add(this.pivot);
     // câble jusqu'au plafond
@@ -390,6 +386,8 @@ export class FossilMode {
       const up = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.42), steel); up.position.set(0, -0.08, 0.17); up.rotation.x = 0.45; up.castShadow = true; hinge.add(up);
       const knuckle = new THREE.Group(); knuckle.position.set(0, -0.2, 0.36); hinge.add(knuckle);
       const kj = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), yellow); knuckle.add(kj);
+      const pis = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 8), chrome); pis.position.set(0, 0.02, 0.2); pis.rotation.x = Math.PI / 2 + 0.45; hinge.add(pis); // vérin hydraulique
+      const pisB = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.2, 8), dark); pisB.position.set(0, 0.06, 0.06); pisB.rotation.x = Math.PI / 2 + 0.45; hinge.add(pisB);
       const lo = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.55, 0.08), steel); lo.position.set(0, -0.26, -0.06); lo.rotation.x = 0.35; lo.castShadow = true; knuckle.add(lo);
       const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 6), dark); tip.position.set(0, -0.56, -0.2); tip.rotation.x = Math.PI + 0.9; knuckle.add(tip);
       this.fingers.push(hinge);
@@ -1106,8 +1104,8 @@ export class FossilMode {
       const lv = up[k], U = UPG[k], key = `${lv}|${this.money >= upPrice(k, lv)}`;
       if (s.key === key) return; s.key = key;
       const g = s.c.getContext('2d'), w = s.c.width, h = s.c.height;
-      g.fillStyle = '#10161f'; g.fillRect(0, 0, w, h); g.strokeStyle = ['#ff3a2a', '#2dc0ff', '#6ae04a'][k]; g.lineWidth = 12; g.strokeRect(6, 6, w - 12, h - 12);
-      g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '900 50px Arial'; g.fillText(U.name.toUpperCase(), w / 2, 70);
+      g.fillStyle = '#1a1520'; g.fillRect(0, 0, w, h); g.strokeStyle = ['#b46cff', '#4fe3ff', '#7dff6a'][k]; g.lineWidth = 12; g.strokeRect(6, 6, w - 12, h - 12);
+      g.textAlign = 'center'; g.fillStyle = '#e8d6a8'; g.font = '700 48px Georgia, serif'; g.fillText(U.name.toUpperCase(), w / 2, 70);
       g.font = '700 30px Arial'; g.fillStyle = '#bcd'; g.fillText(U.desc, w / 2, 120);
       for (let i = 0; i < U.max; i++) { g.fillStyle = i < lv ? '#ffd21a' : '#334'; g.fillRect(w / 2 - U.max * 28 + i * 56 + 6, 150, 44, 30); }
       g.font = '900 54px Arial'; g.fillStyle = lv >= U.max ? '#6ae04a' : this.money >= upPrice(k, lv) ? '#ffd21a' : '#ff6a5a';

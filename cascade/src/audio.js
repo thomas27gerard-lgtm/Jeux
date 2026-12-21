@@ -398,3 +398,27 @@ export function crack(pos, snd = 0, n = 1) {
     noise(0.01 + Math.random() * 0.025, { type: 'bandpass', freq: (snd === 2 ? 3500 : 2200) + Math.random() * 3500, q: 3, gain: 0.05 + Math.random() * 0.09, at, attack: 0.001, dest: p });
   }
 }
+
+// ---------- cathédrale de Lindomitus : musique et ambiance ----------
+let music = null, musicWant = false;
+// la bande son (fichier copié depuis le PC de Thomas, jamais sur GitHub) ; s'il manque, rien ne joue
+export function playMusic(url = 'assets/music/lindomitus.mp3', vol = 0.32) {
+  musicWant = true;
+  if (!music) {
+    music = new Audio(url); music.loop = true; music.preload = 'auto';
+    music.addEventListener('error', () => { music = null; });
+    // si le navigateur refuse de jouer avant un clic, on réessaie au premier clic
+    const retry = () => { if (musicWant && music?.paused) music.play().catch(() => {}); };
+    addEventListener('pointerdown', retry); addEventListener('keydown', retry);
+  }
+  music.volume = vol;
+  music.play().catch(() => {});
+}
+export function stopMusic() { musicWant = false; music?.pause(); }
+// une goutte qui tombe quelque part dans la nef, avec l'écho de la cathédrale
+export function cathDrip() {
+  if (!ctx) return;
+  const f = 1400 + Math.random() * 900, g = 0.05 + Math.random() * 0.04;
+  for (let k = 0; k < 4; k++) tone(f, 0.09, { type: 'sine', gain: g * 0.55 ** k, to: f * 0.6, at: k * 0.23 });
+  if (Math.random() < 0.25) noise(2.2, { type: 'bandpass', freq: 180 + Math.random() * 120, q: 3, gain: 0.05, attack: 0.6, sweep: 90, at: 0.3 }); // grincement lointain du métal
+}

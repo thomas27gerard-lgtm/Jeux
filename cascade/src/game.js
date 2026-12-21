@@ -96,7 +96,7 @@ export class Game {
     const gm = st.gm || 'cascade';
     if (gm !== 'cascade') {
       const key = `${gm}|${st.gen}|${st.seed}|${st.lv}`;
-      if (this._lk !== key) { this._lk = key; this._lc = gm === 'fossile' ? { name: GM_NAMES.fossile, arena: 'lab', fossile: true, cars: [], boxes: [], cones: [], propList: [], lamps: [] } : gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : gm === 'tank' ? tankLevel(st) : charsLevel(st); }
+      if (this._lk !== key) { this._lk = key; this._lc = gm === 'fossile' ? { name: GM_NAMES.fossile, arena: 'cathedrale', fossile: true, cars: [], boxes: [], cones: [], propList: [], lamps: [] } : gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : gm === 'tank' ? tankLevel(st) : charsLevel(st); }
       return this._lc;
     }
     if (this._lk !== st.lv) {
@@ -921,6 +921,7 @@ export class Game {
     const L = this.lvl(st);
     this.arena.buildLevel(L);
     this.arena.setDark(!!L.dark);
+    this.renderer.toneMappingExposure = L.arena === 'cathedrale' ? 1.3 : 1.0;
     if (L.fossile) this.ensureFossil().addColliders(this.arena);
     else if (this.fossil) { this.fossil.dispose(); this.fossil = null; }
     for (const c of this.cars) c.dispose();
@@ -1468,7 +1469,8 @@ export class Game {
     this.updateLamps(t);
     this.fx.update(dt);
     this.arena.focus = this.camera.position;
-    this.arena.update(dt, t, this.cars.map((c) => c.pos), this.voice.speaking);
+    this.scene.userData.bufH = this.renderer.domElement.height; this.arena.cathSound = A.cathDrip;
+    this.arena.update(dt, t, this.cars.map((c) => c.pos), this.voice.speaking, this.camera);
   }
 
   updateLamps(t) {
