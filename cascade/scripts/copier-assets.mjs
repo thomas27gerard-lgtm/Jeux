@@ -32,3 +32,12 @@ if (MUS) {
     console.log('Musique de Lindomitus : prête.');
   }
 } else console.log('Musique de Lindomitus : pas trouvée (dossier C:\\JEUX\\JEUX INDOMITUS).');
+
+// La statue de Lindomitus (modèle 3D de Thomas, préparé pour le jeu) : JEUX INDOMITUS\asset\idole.glb
+if (MUS) {
+  const a = join(statSync(MUS).isDirectory() ? MUS : dirname(MUS), 'asset', 'idole.glb'), b = join(DST, 'models', 'idole.glb');
+  if (existsSync(a)) {
+    if (!(existsSync(b) && statSync(b).size === statSync(a).size)) { mkdirSync(dirname(b), { recursive: true }); copyFileSync(a, b); }
+    console.log('Statue de Lindomitus : prête.');
+  } else console.log('Statue de Lindomitus : pas trouvée (asset\\idole.glb), le jeu garde l\'idole dessinée à la main.');
+}

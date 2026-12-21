@@ -15,8 +15,9 @@
 import * as THREE from 'three';
 import * as A from './audio.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { canvasTex } from './textures.js';
-import { PUPITRE } from './cathedral.js';
+import { PUPITRE, CATH } from './cathedral.js';
 import { buildFracture, fractureMaterial, refineChunk, glowInject, TEXW } from './fracture.js';
 const TEXH = 32, MAXP = TEXW * TEXH / 2; // jusqu'à 16 384 morceaux
 const SUB = 0.34; // taille d'un petit morceau (m)
@@ -339,6 +340,17 @@ export class FossilMode {
     this.buildTools();
     this.makeHud();
     A.playMusic();
+    this.loadIdol();
+  }
+  // la statue de Lindomitus (modèle 3D de Thomas) : si le fichier est là, elle remplace l'idole dessinée à la main
+  loadIdol() {
+    new GLTFLoader().load('assets/models/idole.glb', (gl) => {
+      if (!this.root.parent) return;
+      const m = gl.scene; m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.material.metalness = 0.55; o.material.envMapIntensity = 1; } });
+      m.scale.setScalar(20.5); m.position.set(CATH.IDOL_X, 1.5, 0); m.rotation.y = Math.PI / 2;
+      this.root.add(m); this.idolModel = m;
+      const old = this.g.arena?.cath?.idol; if (old) old.visible = false;
+    }, undefined, () => {});
   }
 
   dispose() {

@@ -431,6 +431,7 @@ function beamMesh(len, r0, r1, color) {
 export function buildCathedral(scene) {
   const C = CATH, root = new THREE.Group(), B = new Batch(), mt = materials();
   const fog = scene.fog;
+  let idolG = null;
   const colliders = [], flames = [], glows = [], anim = { lights: [], chains: [], goo: [], beams: [], pulses: [] };
   const candleI = []; // [x, y, z, rayon, hauteur, rouge?]
   const r = rnd(2024);
@@ -638,6 +639,7 @@ export function buildCathedral(scene) {
       for (let k = 0; k < 22; k++) { const z = (r() * 2 - 1) * (hz - 0.4), len = 0.12 + r() * 0.35; B.add(box(0.06 + r() * 0.08, len, 0.05), mt.wax, mtx(x1 + 0.01, top - len / 2, z)); }
       for (let k = 0; k < 10; k++) { const z = (r() * 2 - 1) * (hz - 0.6); B.add(new THREE.CylinderGeometry(0.25 + r() * 0.3, 0.3 + r() * 0.35, 0.03, 14), mt.wax, mtx(x1 - 0.6 - r() * 0.4, top + 0.015, z)); }
     }
+    const BI = new Batch(); idolG = new THREE.Group(); add(idolG); // l'idole faite à la main (remplacée par le modèle 3D s'il est là)
     // la robe : une longue colonne droite, à peine évasée en bas, sans bras (silhouette de moine-prophète)
     const R = (y) => { const t = y / 13; return t < 0.06 ? 2.55 - t * 3 : 2.37 - (t - 0.06) * 0.35; };
     const prof = []; for (let i = 0; i <= 26; i++) { const y = i / 26 * 13; prof.push(new THREE.Vector2(R(y), y)); }
@@ -650,37 +652,38 @@ export function buildCathedral(scene) {
       rp.setXYZ(i, x * fold * 0.8, y, z * fold);
     }
     robe.computeVertexNormals();
-    B.add(robe, mt.idol, mtx(X, 1.5, 0));
+    BI.add(robe, mt.idol, mtx(X, 1.5, 0));
     // la bande tressée au milieu de la robe, du sol jusqu'au col
     const bandPts = []; for (let i = 0; i <= 20; i++) { const y = 0.1 + i / 20 * 12.4; bandPts.push(V(X + R(y) * 0.8 + 0.05, 1.5 + y, 0)); }
-    B.add(sweepBox(bandPts, 1.0, 0.18, V(0, 0, 1)), mt.braid);
-    for (const s of [-1, 1]) { const ep = bandPts.map((p) => p.clone().add(V(-0.02, 0, s * 0.56))); B.add(sweepBox(ep, 0.12, 0.2, V(0, 0, 1)), mt.idol); } // liserés de la bande
+    BI.add(sweepBox(bandPts, 1.0, 0.18, V(0, 0, 1)), mt.braid);
+    for (const s of [-1, 1]) { const ep = bandPts.map((p) => p.clone().add(V(-0.02, 0, s * 0.56))); BI.add(sweepBox(ep, 0.12, 0.2, V(0, 0, 1)), mt.idol); } // liserés de la bande
     // le grand col-mantelet : une large cape ronde posée sur les épaules, bord épais qui retombe
     const col = []; for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI / 2; col.push(new THREE.Vector2(0.95 + 2.45 * Math.sin(a), 0.7 - 2.7 * (1 - Math.cos(a)))); }
     col.push(new THREE.Vector2(3.48, -2.3), new THREE.Vector2(3.3, -2.45), new THREE.Vector2(2.3, -2.0));
     const collar = new THREE.LatheGeometry(col, 56), cp = collar.attributes.position;
     for (let i = 0; i < cp.count; i++) { const x = cp.getX(i), z = cp.getZ(i); cp.setXYZ(i, x * 0.8, cp.getY(i), z); }
-    collar.computeVertexNormals(); B.add(collar, mt.idol, mtx(X, 14.5, 0));
-    B.add(new THREE.TorusGeometry(3.42, 0.13, 6, 56), mt.idol, mtx(X, 12.15, 0, Math.PI / 2, 0, 0, 0.8, 1, 1)); // ourlet du col
+    collar.computeVertexNormals(); BI.add(collar, mt.idol, mtx(X, 14.5, 0));
+    BI.add(new THREE.TorusGeometry(3.42, 0.13, 6, 56), mt.idol, mtx(X, 12.15, 0, Math.PI / 2, 0, 0, 0.8, 1, 1)); // ourlet du col
     // le cou, court, et la grosse tête ronde casquée
-    B.add(new THREE.CylinderGeometry(0.75, 0.95, 1.2, 18), mt.idol, mtx(X, 15.7, 0));
-    B.add(new THREE.SphereGeometry(1, 32, 24), mt.idol, mtx(X - 0.2, 18.1, 0, 0, 0, -0.05, 2.05, 2.3, 1.95));
+    BI.add(new THREE.CylinderGeometry(0.75, 0.95, 1.2, 18), mt.idol, mtx(X, 15.7, 0));
+    BI.add(new THREE.SphereGeometry(1, 32, 24), mt.idol, mtx(X - 0.2, 18.1, 0, 0, 0, -0.05, 2.05, 2.3, 1.95));
     // le masque d'or (l'avant de la tête), ciselé, front haut
     const mask = new THREE.SphereGeometry(1, 40, 28, Math.PI / 2 + 0.1, Math.PI - 0.2, 0.05, Math.PI - 0.45); // x > 0 : l'avant
-    B.add(mask, mt.gold, mtx(X - 0.1, 18.1, 0, 0, 0, -0.05, 2.15, 2.38, 2.05));
-    for (const s of [-1, 0, 1]) B.add(new THREE.TorusGeometry(2.2, 0.07, 5, 30, Math.PI * 0.75), mt.goldPlain, mtx(X - 0.1, 18.4, s * 0.55, 0, 0, Math.PI * 0.1, 1, 1.08, 1)); // nervures du crâne
-    B.add(new THREE.TorusGeometry(1.45, 0.09, 6, 30, Math.PI), mt.goldPlain, mtx(X + 0.55, 18.9, 0, 0, Math.PI / 2, 0, 1.3, 0.5, 1)); // arcade des sourcils
+    BI.add(mask, mt.gold, mtx(X - 0.1, 18.1, 0, 0, 0, -0.05, 2.15, 2.38, 2.05));
+    for (const s of [-1, 0, 1]) BI.add(new THREE.TorusGeometry(2.2, 0.07, 5, 30, Math.PI * 0.75), mt.goldPlain, mtx(X - 0.1, 18.4, s * 0.55, 0, 0, Math.PI * 0.1, 1, 1.08, 1)); // nervures du crâne
+    BI.add(new THREE.TorusGeometry(1.45, 0.09, 6, 30, Math.PI), mt.goldPlain, mtx(X + 0.55, 18.9, 0, 0, Math.PI / 2, 0, 1.3, 0.5, 1)); // arcade des sourcils
     for (const s of [-1, 1]) {
-      B.add(new THREE.SphereGeometry(0.36, 14, 10), mt.black, mtx(X + 1.75, 18.6, s * 0.7, 0, 0, 0, 0.6, 0.7, 1)); // orbites
-      B.add(new THREE.CylinderGeometry(0.5, 0.5, 0.16, 20), mt.goldPlain, mtx(X - 0.3, 18.1, s * 2.02, Math.PI / 2, 0, 0)); // disques des oreilles
+      BI.add(new THREE.SphereGeometry(0.36, 14, 10), mt.black, mtx(X + 1.75, 18.6, s * 0.7, 0, 0, 0, 0.6, 0.7, 1)); // orbites
+      BI.add(new THREE.CylinderGeometry(0.5, 0.5, 0.16, 20), mt.goldPlain, mtx(X - 0.3, 18.1, s * 2.02, Math.PI / 2, 0, 0)); // disques des oreilles
     }
     // la longue « barbe » tubulaire qui descend de la bouche sur le col, cerclée d'anneaux, évasée au bout
-    B.add(new THREE.CylinderGeometry(0.42, 0.3, 3.4, 10), mt.goldPlain, mtx(X + 2.0, 15.2, 0, 0, 0, -0.06));
-    B.add(new THREE.CylinderGeometry(0.75, 0.42, 0.8, 10), mt.goldPlain, mtx(X + 2.1, 13.2, 0, 0, 0, -0.06));
-    for (const y of [16.4, 15.7, 15.0, 14.3]) B.add(new THREE.TorusGeometry(0.43, 0.07, 6, 14), mt.goldPlain, mtx(X + 2.0 + (15.2 - y) * 0.06, y, 0, Math.PI / 2, 0, 0));
+    BI.add(new THREE.CylinderGeometry(0.42, 0.3, 3.4, 10), mt.goldPlain, mtx(X + 2.0, 15.2, 0, 0, 0, -0.06));
+    BI.add(new THREE.CylinderGeometry(0.75, 0.42, 0.8, 10), mt.goldPlain, mtx(X + 2.1, 13.2, 0, 0, 0, -0.06));
+    for (const y of [16.4, 15.7, 15.0, 14.3]) BI.add(new THREE.TorusGeometry(0.43, 0.07, 6, 14), mt.goldPlain, mtx(X + 2.0 + (15.2 - y) * 0.06, y, 0, Math.PI / 2, 0, 0));
     // les yeux pâles et lumineux
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe0fbff, toneMapped: false });
-    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), eyeMat); e.position.set(X + 1.85, 18.6, s * 0.7); add(e); glows.push({ x: X + 2.0, y: 18.6, z: s * 0.7, s: 1.8, c: 0xbff6ff, ph: 3 }); }
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), eyeMat); e.position.set(X + 1.85, 18.6, s * 0.7); idolG.add(e); }
+    BI.build(idolG);
     anim.eyes = eyeMat;
     solid(X, 5, 0, 2.6, 5, 3.2);
     // la niche derrière l'idole et la rosace rétro-éclairée qui fait une auréole
@@ -978,5 +981,5 @@ export function buildCathedral(scene) {
     // de temps en temps, une goutte qui tombe quelque part dans la nef (écho de cathédrale)
     if (sound) { dripT -= dt; if (dripT <= 0) { dripT = 2.5 + Math.random() * 6; sound(); } }
   };
-  return { group: root, colliders, update, grate: GZ };
+  return { group: root, colliders, update, grate: GZ, idol: idolG };
 }
