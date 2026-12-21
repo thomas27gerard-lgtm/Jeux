@@ -3,6 +3,7 @@
 // Déroulement d'un niveau : 'prep' (on installe le décor) -> 'count' (Moteur… Action !) -> 'take' (la prise)
 // -> 'result' (la photo et les points) -> niveau suivant (réussi) ou on recommence (raté).
 import * as THREE from 'three';
+import { reflets } from './matieres.js';
 import { IS_MOBILE } from './touch.js';
 import { GM_NAMES, TEAMS, CHARS_LAPS, CHARS_WIN, CHAR_PROPS, trouLevel, charsLevel, charsAI, charsGift, ringAngle, lapsOf, charsType, coopLevel, COOP_LEVELS } from './modes.js';
 import { Arena } from './arena.js';
@@ -44,6 +45,7 @@ export class Game {
     // l'appareil photo du caméraman, tenu en main (vue subjective)
     this.handCam = makeHandCam(); this.handCam.position.set(0.3, -0.27, -0.55); this.handCam.rotation.set(0.05, -0.12, 0); this.handCam.visible = false;
     this.camera.add(this.handCam);
+    if (gm === 'fossile' || !solo) reflets(renderer); // avant le décor : les métaux de la cathédrale en ont besoin
     this.arena = new Arena(this.scene);
     this.fx = new Fx(this.scene);
     this.voice = new Voice(hud);

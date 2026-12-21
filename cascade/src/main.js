@@ -6,6 +6,7 @@ import { Net } from './net.js';
 import { DUMMY_CSS } from './dummy.js';
 import * as A from './audio.js';
 import { loadModels } from './assets.js';
+import { loadMatieres } from './matieres.js';
 import { LEVELS } from './levels.js';
 import { IS_MOBILE, setupTouch, goFullscreen } from './touch.js';
 
@@ -70,7 +71,7 @@ $('enter').onclick = () => start(false);
 $('start').onclick = () => { startFlag = true; };
 net.on('status', (s) => { if (s === 'perdu') hud.big('Connexion perdue', '#f88', 4); });
 
-let modelsReady = loadModels().catch(() => {});
+let modelsReady = Promise.all([loadModels(), loadMatieres()]).catch(() => {});
 async function start(solo, startLv = 0, gm = gmSel) {
   await modelsReady;
   $('title').classList.add('hidden');

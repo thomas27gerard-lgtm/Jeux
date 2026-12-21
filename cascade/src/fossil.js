@@ -13,6 +13,7 @@
 //  - le rocher se balance et tourne sur sa pince, se tasse un instant (écrasement), la chaîne tinte ;
 //  - les pépites sautent de la pierre avec un « ding » et de l'argent ; combo si on enchaîne vite.
 import * as THREE from 'three';
+import { DETAIL_GLSL, bruit, packPret, refletsPrets } from './matieres.js';
 import * as A from './audio.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -333,20 +334,28 @@ function gemMesh(t, s) {
 const IDOL_NECK = 0.742;
 const IDOL_U = { uFlare: { value: 0 } };
 function idolMat(src) {
-  const m = new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, roughness: 1, metalness: 1, envMapIntensity: 1.2 });
+  const roche = packPret('dark_rock_02');
+  const m = new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, roughness: 1, metalness: 1, envMap: refletsPrets(), envMapIntensity: 0.9 });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, IDOL_U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vIY;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvIY = position.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vIY;\nuniform float uFlare;\nfloat iGold; float iEye;')
+    Object.assign(sh.uniforms, IDOL_U, { uBruit: { value: bruit() }, uRoche: { value: roche?.map ?? null } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vIY; varying vec3 vIP, vIN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvIY = position.y; vIP = position; vIN = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vIY; varying vec3 vIP, vIN;\nuniform float uFlare; uniform sampler2D uBruit, uRoche;\nfloat iGold, iEye, crasse, grainO, hautI;' + DETAIL_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 tx = diffuseColor.rgb; float lum = dot(tx, vec3(0.299, 0.587, 0.114));
         iGold = smoothstep(${IDOL_NECK.toFixed(3)}, ${(IDOL_NECK + 0.012).toFixed(3)}, vIY);
         iEye = (tx.b > tx.r * 1.6 + 0.04 && tx.b > 0.28 && tx.g > 0.12 && vIY > 0.8) ? 1.0 : 0.0;
         vec3 stone = vec3(0.2, 0.19, 0.175) * (0.35 + 1.3 * sqrt(lum));
-        vec3 gold = vec3(1.0, 0.68, 0.24) * (0.35 + 1.5 * sqrt(lum));
+        // or ancien : poli sur les reliefs, crasse brune dans les creux
+        vec2 ui = uvDirect(vIP, vIN);
+        grainO = texture2D(uBruit, ui * 3.0).g;
+        crasse = clamp((1.0 - smoothstep(0.02, 0.3, lum)) * 0.8 + smoothstep(0.52, 0.72, texture2D(uBruit, ui * 1.7 + 0.3).g) * 0.5, 0.0, 1.0);
+        vec3 gold = mix(vec3(0.72, 0.42, 0.09) * 1.15, vec3(0.13, 0.07, 0.03), crasse * 0.7);
+        hautI = 0.0;
+        ${roche ? 'vec3 tr = texture2D(uRoche, ui * 7.0).rgb; float gr = clamp(dot(tr, vec3(0.33)) / 0.05, 0.0, 2.4); stone *= 0.4 + 0.6 * gr; hautI = gr * 0.02 * (1.0 - iGold);' : ''}
         diffuseColor.rgb = mix(mix(stone, gold, iGold), vec3(0.05, 0.3, 1.0), iEye);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.88, 0.32, iGold);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.0, 0.8, iGold) * (1.0 - iEye);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.78, clamp(0.31 + (grainO - 0.5) * 0.14 + crasse * 0.25, 0.22, 0.7), iGold);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = bosseler(normal, -vViewPosition, hautI);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.0, 0.9 - crasse * 0.3, iGold) * (1.0 - iEye);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += iEye * vec3(0.02, 0.25, 1.4) * (1.6 + uFlare * 14.0) + iGold * uFlare * vec3(0.12, 0.07, 0.01);');
   };
   return m;

@@ -10,6 +10,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTex } from './textures.js';
 import { musicLevel } from './audio.js';
+import { IS_MOBILE } from './touch.js';
+import { refletsPrets, pbr, uvMetres, slimeMat, coulureGeo, bougieGeo, cireMat, poolLumieres, SLIME_T, VACILLE_GLSL } from './matieres.js';
 
 export const CATH = {
   hx: 40, hz: 20, // murs
@@ -59,7 +61,7 @@ class Batch {
   }
   build(parent, { shadow = true } = {}) {
     for (const [mat, list] of this.m) {
-      const geo = mergeGeometries(list, false);
+      let geo = mergeGeometries(list, false); if (mat.userData.metres) geo = uvMetres(geo);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = shadow && !mat.userData.noShadow; mesh.receiveShadow = true;
       parent.add(mesh);
@@ -202,14 +204,6 @@ function grateTex() {
     for (let i = 0; i <= 8; i++) { g.fillRect(i * 32 - 4, 0, 8, w); g.fillRect(0, i * 32 - 3, w, 6); }
     g.fillStyle = 'rgba(255,255,255,0.12)'; for (let i = 0; i <= 8; i++) g.fillRect(i * 32 - 4, 0, 2, w);
   }, { repeat: [6, 9.5] });
-}
-// la gelée bleue qui coule dans les rigoles (on fait défiler la texture)
-function gooTex(c1 = '#1fb7d6', c2 = '#8ff4ff') {
-  return canvasTex(128, 256, (g, w, h) => {
-    const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, c1); gr.addColorStop(0.5, c2); gr.addColorStop(1, c1); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    const r = rnd(9);
-    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(255,255,255,${0.1 + r() * 0.35})`; g.beginPath(); g.ellipse(r() * w, r() * h, 2 + r() * 6, 4 + r() * 14, 0, 0, 7); g.fill(); }
-  });
 }
 // une flaque de gelée (contour irrégulier, transparent)
 function puddleTex(seed) {
@@ -371,12 +365,12 @@ function materials() {
     iron: S({ map: ironTex([1, 1]), metalness: 0.55, roughness: 0.55 }),
     ironPlain: S({ color: 0x2c2826, metalness: 0.6, roughness: 0.5 }),
     rust: S({ color: 0x6b3d22, metalness: 0.3, roughness: 0.75 }),
-    brass: S({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 }),
+    brass: S({ color: 0x8a6a34, metalness: 0.85, roughness: 0.45 }),
     gold: S({ map: maskTex(), metalness: 0.9, roughness: 0.28 }),
-    goldPlain: S({ color: 0xd8a72a, metalness: 0.9, roughness: 0.3 }),
+    goldPlain: S({ color: 0xd4a843, metalness: 0.9, roughness: 0.3 }),
     idol: S({ color: 0x45424f, roughness: 0.85 }),
     braid: S({ map: braidTex(), roughness: 0.85 }),
-    wax: S({ color: 0xeadfc4, roughness: 0.6 }),
+    wax: S({ color: 0xb8925c, roughness: 0.45 }),
     waxRed: S({ color: 0x8a1e1a, roughness: 0.6 }),
     chrome: S({ color: 0xc8ccd2, metalness: 1, roughness: 0.18 }),
     rubber: S({ color: 0x151414, roughness: 0.9 }),
@@ -385,6 +379,24 @@ function materials() {
     black: new THREE.MeshBasicMaterial({ color: 0x000000 }),
   };
   m.grate.userData.noShadow = true;
+  // les vraies matières (textures photo), si leurs images sont là : voir matieres.js
+  const P = (cle, nom, o) => { m[cle] = pbr(nom, m[cle], o); };
+  P('stone', 'dark_rock_02', { taille: 3.2, relief: 1.3, color: 0xe4e0ec, roughness: 0.8, humide: 0.8, suie: 0.7 });
+  P('stoneSmooth', 'dark_rock_02', { taille: 2.2, relief: 1.1, color: 0xfffaff, roughness: 0.8, humide: 0.7, suie: 0.6 });
+  P('stoneDark', 'red_sandstone_tiles', { taille: 4.5, relief: 1.3, color: 0xcac6d0, roughness: 0.75, humide: 0.8, suie: 0.7 });
+  P('floor', 'red_sandstone_tiles', { taille: 5, relief: 2, color: 0xffffff, roughness: 0.72, humide: 1, suie: 0.7 });
+  P('rock', 'dark_rock', { taille: 5, relief: 1.6, color: 0xfff6ff, roughness: 0.9, humide: 0.5, suie: 0.3, flatShading: true });
+  P('rockLight', 'dark_rock', { taille: 2.4, relief: 1.6, color: 0xffffff, roughness: 0.85, humide: 0.6, suie: 0.1, flatShading: true });
+  const fer = { relief: 1.6, roughness: 0.8, metalness: 0.8, ecaille: 1, humide: 0.35, envMapIntensity: 0.8 };
+  P('iron', 'rust_coarse_01', { ...fer, taille: 1.8, color: 0xf0ece8, suie: 0.6 });
+  P('ironPlain', 'rust_coarse_01', { ...fer, taille: 1.3, color: 0x8a8886, suie: 0.6 });
+  P('rust', 'rust_coarse_01', { ...fer, taille: 1.1, color: 0xffffff, ecaille: 0.6, suie: 0.4 });
+  // l'antidérapant : la limite entre le sol et les grilles (sinon, le fer)
+  m.tread = pbr('metal_plate', m.iron, { taille: 1.1, relief: 1.4, metalMap: true, color: 0xe0d0c0, roughness: 0.85, metalness: 1, humide: 0.6, suie: 0.5, envMapIntensity: 0.5 });
+  // ces photos sont très sombres : sans ce gain, la pierre et les dalles disparaissent dans le noir
+  if (m.floor.userData.metres) for (const [k, g] of [['stone', 4], ['stoneSmooth', 3], ['stoneDark', 3.5], ['floor', 3.5], ['rock', 2.5], ['rockLight', 2.5]]) m[k].color.multiplyScalar(g);
+  for (const k of ['brass', 'gold', 'goldPlain', 'chrome']) { m[k].envMap = refletsPrets(); m[k].envMapIntensity = 0.45; }
+  m.cuir = pbr('brown_leather', m.waxRed, { taille: 0.5, color: 0xb08a70, roughness: 0.8, humide: 0, suie: 0.4 });
   return m;
 }
 
@@ -400,15 +412,19 @@ function glowPoints(list, { flame = false, fog }) {
   const mat = new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uScale: { value: 600 }, uNear: { value: fog.near }, uFar: { value: fog.far }, uGain: { value: 1 } },
     vertexShader: `attribute float aSize; attribute vec3 aCol; attribute float aPh; uniform float uTime, uScale, uNear, uFar, uGain;
-      varying vec3 vCol; varying float vF, vK;
+      varying vec3 vCol; varying float vF, vK, vVent;
       void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0);
-        float k = (0.68 + 0.17*sin(uTime*1.3+aPh) + 0.1*sin(uTime*3.1+aPh*1.7) + 0.05*sin(uTime*5.3+aPh*2.9)) * uGain; // vacillement lent mais bien visible
-        vK = k; vCol = aCol; vF = 1.0 - smoothstep(uNear, uFar, -mv.z);
+        float k = ${VACILLE_GLSL}; // vacillement lent mais bien visible
+        vK = k; vVent = 0.3*sin(uTime*1.1 + position.x*0.6) + 0.18*sin(uTime*2.7 + position.z) + 0.1*sin(uTime*7.0 + aPh); vCol = aCol; vF = 1.0 - smoothstep(uNear, uFar, -mv.z);
         gl_PointSize = aSize * k * uScale / max(0.5, -mv.z); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: flame
-      ? `varying vec3 vCol; varying float vF, vK; void main(){ vec2 p = gl_PointCoord*2.0-1.0; p.y = -p.y;
-          float d = length(vec2(p.x*(1.6+p.y*0.9), (p.y+0.25)*0.95)); float a = smoothstep(1.0, 0.25, d);
-          vec3 c = mix(vCol, vec3(1.0,0.97,0.85), smoothstep(0.75,0.0,d)); if (a<0.02) discard; gl_FragColor = vec4(c*a*vF*vK, a*vF); }`
+      ? `varying vec3 vCol; varying float vF, vK, vVent; void main(){ vec2 p = gl_PointCoord*2.0-1.0; float y = (1.0 - p.y) * 0.5;
+          float x = abs(p.x - vVent*y*y*1.1); // le courant d'air couche la flamme
+          float d = x / max(0.001, 0.62*pow(y, 0.45)*pow(1.0-y, 0.75)); // forme de goutte
+          float a = smoothstep(1.0, 0.35, d); if (a<0.02) discard;
+          float coeur = smoothstep(0.75, 0.0, d)*smoothstep(0.95, 0.3, y);
+          vec3 c = mix(vec3(0.08,0.14,0.6), mix(vCol, vec3(1.0,0.86,0.5), coeur)*(1.0+0.7*coeur), smoothstep(0.03, 0.25, y)); // pied bleu, coeur clair
+          gl_FragColor = vec4(c*a*vF*(0.45+0.8*vK), a*vF); }`
       : `varying vec3 vCol; varying float vF, vK; void main(){ float d = length(gl_PointCoord*2.0-1.0); float a = pow(max(0.0,1.0-d), 2.2);
           if (a<0.005) discard; gl_FragColor = vec4(vCol*a*vF*vK, 1.0); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -434,11 +450,14 @@ export function buildCathedral(scene) {
   const C = CATH, root = new THREE.Group(), B = new Batch(), mt = materials();
   const fog = scene.fog;
   let idolG = null, pitDoors = null;
-  const colliders = [], flames = [], glows = [], anim = { lights: [], chains: [], goo: [], beams: [], pulses: [] };
+  const colliders = [], flames = [], glows = [], anim = { lights: [], chains: [], beams: [], pulses: [] };
+  const rivets = []; // têtes de rivets sur les cerclages
+  const CIRE = { uTime: { value: 0 }, uGain: { value: 1 } };
   const candleI = []; // [x, y, z, rayon, hauteur, rouge?]
   const r = rnd(2024);
   const add = (o) => { root.add(o); return o; };
   const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  const M = (g, mat) => { if (!mat.userData.metres) return g; const o = uvMetres(g); if (mat.flatShading) o.computeVertexNormals(); return o; }; // UV en mètres pour les vraies matières
   const solid = (x, y, z, hx, hy, hz, rotY) => colliders.push({ x, y, z, hx, hy, hz, rotY });
 
   // ---------------- le sol : dalles, allée centrale, grille au-dessus de la fosse ----------------
@@ -449,7 +468,7 @@ export function buildCathedral(scene) {
     for (const Z of [GZ, C.PIT]) { const hole = new THREE.Path(); hole.moveTo(Z.x0, -Z.z0); hole.lineTo(Z.x0, -Z.z1); hole.lineTo(Z.x1, -Z.z1); hole.lineTo(Z.x1, -Z.z0); hole.closePath(); sh.holes.push(hole); }
     const g = new THREE.ShapeGeometry(sh), p = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + C.hx) / (2 * C.hx), (p.getY(i) + C.hz) / (2 * C.hz));
-    const floor = new THREE.Mesh(g, mt.floor); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; add(floor);
+    const floor = new THREE.Mesh(M(g, mt.floor), mt.floor); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; add(floor);
     // allée centrale : grandes dalles plus sombres bordées de laiton (du tunnel jusqu'à l'idole)
     const path = mt.stoneDark;
     for (const [x0, x1] of [[-27, C.PIT.x0 - 0.6], [C.PIT.x1 + 0.6, GZ.x0 - 0.6], [GZ.x1 + 0.6, 39.5]]) {
@@ -458,12 +477,12 @@ export function buildCathedral(scene) {
     }
     // la fosse sous la grille : de la gelée bleue qui luit
     const pitD = 0.7;
-    const gooFloor = new THREE.Mesh(new THREE.PlaneGeometry(GZ.x1 - GZ.x0, GZ.z1 - GZ.z0), new THREE.MeshBasicMaterial({ map: Object.assign(gooTex('#0d5f78', '#3fd6f0'), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }) }));
-    gooFloor.material.map.repeat.set(3, 2); gooFloor.rotation.x = -Math.PI / 2; gooFloor.position.y = -pitD; add(gooFloor); anim.goo.push(gooFloor.material.map);
+    const gooFloor = new THREE.Mesh(new THREE.PlaneGeometry(GZ.x1 - GZ.x0, GZ.z1 - GZ.z0), slimeMat(0x35c8ea, { echelle: 0.16, flux: [0.12, 0.09], gonfle: 0 }));
+    gooFloor.rotation.x = -Math.PI / 2; gooFloor.position.y = -pitD; add(gooFloor);
     for (const [x, z, w, d] of [[0, GZ.z0, GZ.x1 - GZ.x0, 0], [0, GZ.z1, GZ.x1 - GZ.x0, 0], [GZ.x0, 0, 0, GZ.z1 - GZ.z0], [GZ.x1, 0, 0, GZ.z1 - GZ.z0]]) B.add(box(w || 0.1, pitD, d || 0.1), mt.stoneDark, mtx(x, -pitD / 2, z));
     const grate = new THREE.Mesh(new THREE.PlaneGeometry(GZ.x1 - GZ.x0, GZ.z1 - GZ.z0), mt.grate); grate.rotation.x = -Math.PI / 2; grate.position.y = -0.02; grate.receiveShadow = true; add(grate);
     // cadre en fer autour de la grille + poutres sous la grille
-    for (const [x, z, w, d] of [[0, GZ.z0 - 0.2, GZ.x1 - GZ.x0 + 0.8, 0.4], [0, GZ.z1 + 0.2, GZ.x1 - GZ.x0 + 0.8, 0.4], [GZ.x0 - 0.2, 0, 0.4, GZ.z1 - GZ.z0], [GZ.x1 + 0.2, 0, 0.4, GZ.z1 - GZ.z0]]) B.add(box(w, 0.08, d), mt.iron, mtx(x, 0.03, z));
+    for (const [x, z, w, d] of [[0, GZ.z0 - 0.45, GZ.x1 - GZ.x0 + 1.8, 0.9], [0, GZ.z1 + 0.45, GZ.x1 - GZ.x0 + 1.8, 0.9], [GZ.x0 - 0.45, 0, 0.9, GZ.z1 - GZ.z0], [GZ.x1 + 0.45, 0, 0.9, GZ.z1 - GZ.z0]]) B.add(box(w, 0.08, d), mt.tread, mtx(x, 0.03, z));
     for (let x = GZ.x0 + 2.2; x < GZ.x1 - 1; x += 2.2) B.add(box(0.25, 0.5, GZ.z1 - GZ.z0), mt.ironPlain, mtx(x, -0.3, 0));
     // la fosse sans fond : un puits noir sous une grille à deux battants qui s'ouvrent vers le bas
     {
@@ -473,7 +492,7 @@ export function buildCathedral(scene) {
       for (let k = 0; k < 7; k++) { const y = -2 - k * 3.5; for (const [x, z, ww, dd] of [[cx, P.z0 + 0.1, w, 0.2], [cx, P.z1 - 0.1, w, 0.2], [P.x0 + 0.1, 0, 0.2, d], [P.x1 - 0.1, 0, 0.2, d]]) B.add(box(ww, 0.25, dd), mt.ironPlain, mtx(x, y, z)); }
       const deep = new THREE.PointLight(0xd0361a, 40, 22, 1.3); deep.position.set(cx, -9, 0); add(deep); anim.pulses.push({ l: deep, base: 40, f: 0.25 });
       const abyss = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: 0x4a0d05 })); abyss.rotation.x = -Math.PI / 2; abyss.position.set(cx, -D + 0.5, 0); add(abyss);
-      for (const [x, z, ww, dd] of [[cx, P.z0 - 0.2, w + 0.8, 0.4], [cx, P.z1 + 0.2, w + 0.8, 0.4], [P.x0 - 0.2, 0, 0.4, d], [P.x1 + 0.2, 0, 0.4, d]]) B.add(box(ww, 0.1, dd), mt.iron, mtx(x, 0.04, z));
+      for (const [x, z, ww, dd] of [[cx, P.z0 - 0.2, w + 0.8, 0.4], [cx, P.z1 + 0.2, w + 0.8, 0.4], [P.x0 - 0.2, 0, 0.4, d], [P.x1 + 0.2, 0, 0.4, d]]) B.add(box(ww, 0.1, dd), mt.tread, mtx(x, 0.04, z));
       // chevrons jaunes et noirs sur le cadre : danger
       for (let x = P.x0 + 0.4; x < P.x1 - 0.2; x += 0.8) for (const z of [P.z0 - 0.2, P.z1 + 0.2]) B.add(box(0.4, 0.02, 0.36), mt.brass, mtx(x, 0.1, z));
       pitDoors = [];
@@ -486,8 +505,7 @@ export function buildCathedral(scene) {
     }
     const gl = new THREE.PointLight(0x3fd6f0, 14, 9, 1.6); gl.position.set(0, -0.3, 0); add(gl); anim.pulses.push({ l: gl, base: 14, f: 0.7 });
     // rigoles de gelée vers les bas-côtés
-    const rig = gooTex('#147fa0', '#6cf0ff'); rig.wrapS = rig.wrapT = THREE.RepeatWrapping; rig.repeat.set(1, 3); anim.goo.push(rig);
-    const rigMat = new THREE.MeshBasicMaterial({ map: rig });
+    const rigMat = slimeMat(0x35c8ea, { echelle: 0.4, flux: [0, 0.25], gonfle: 0 });
     for (const s of [-1, 1]) {
       const z0 = s > 0 ? GZ.z1 + 0.4 : GZ.z0 - 0.4, z1 = s * (C.PZ - 1.5), len = Math.abs(z1 - z0);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(0.7, len), rigMat); m.rotation.x = -Math.PI / 2; m.position.set(-3, 0.012, (z0 + z1) / 2); add(m);
@@ -506,6 +524,7 @@ export function buildCathedral(scene) {
     for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4; B.add(new THREE.CylinderGeometry(0.34, 0.34, C.SPRING - 1.4, 8), mt.stoneSmooth, mtx(x + Math.cos(a) * 0.95, 1.4 + (C.SPRING - 1.4) / 2, z + Math.sin(a) * 0.95)); }
     for (const y of [C.ARC_SPRING, C.SPRING]) B.add(new THREE.CylinderGeometry(1.55, 1.2, 0.7, 8), mt.stoneSmooth, mtx(x, y - 0.1, z, 0, Math.PI / 8));
     // cerclages de fer riveté
+    for (const y of [3.2, 10.5]) for (let k = 0; k < 12; k++) { const a = (k + 0.5) / 12 * Math.PI * 2; rivets.push([x + Math.sin(a) * 1.33, y, z + Math.cos(a) * 1.33]); }
     for (const y of [3.2, 10.5, 15.5]) B.add(new THREE.CylinderGeometry(1.36, 1.36, 0.42, 12, 1, true), mt.iron, mtx(x, y, z));
     // bougies sur le socle
     for (let k = 0; k < 9; k++) { const a = r() * Math.PI * 2, rr = 1.15 + r() * 0.35; candleI.push([x + Math.cos(a) * rr, 1.45, z + Math.sin(a) * rr, 0.045 + r() * 0.03, 0.12 + r() * 0.3]); }
@@ -528,7 +547,7 @@ export function buildCathedral(scene) {
     sh.lineTo(C.hx, 0); sh.lineTo(C.hx, top); sh.lineTo(-C.hx, top); sh.closePath();
     const g = new THREE.ShapeGeometry(sh), p = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 4, p.getY(i) / 4);
-    const wall = new THREE.Mesh(g, mt.stone); wall.material.side = THREE.DoubleSide;
+    const wall = new THREE.Mesh(M(g, mt.stone), mt.stone); wall.material.side = THREE.DoubleSide;
     for (const dz of [-0.55, 0.55]) { const w2 = wall.clone(); w2.position.z = z + dz; w2.receiveShadow = true; add(w2); }
     // corniche (avec des bougies) au pied des vitraux
     B.add(box(2 * C.hx, 0.35, 1.9), mt.stoneSmooth, mtx(0, C.AISLE_H - 0.15, z));
@@ -551,7 +570,7 @@ export function buildCathedral(scene) {
       });
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const vault = new THREE.Mesh(g, mt.rock); vault.material.side = THREE.DoubleSide; vault.receiveShadow = true; add(vault);
+    const vault = new THREE.Mesh(M(g, mt.rock), mt.rock); vault.material.side = THREE.DoubleSide; vault.receiveShadow = true; add(vault);
     // arcs doubleaux en fer riveté (à chaque paire de piliers) + nervure faîtière
     for (const x of C.PX) {
       const pts = archPts(C.PZ - 0.2, C.RISE - 0.2, C.SPRING, 24).map(([u, y]) => V(x, y, u));
@@ -574,14 +593,14 @@ export function buildCathedral(scene) {
     const g = new THREE.PlaneGeometry(2 * C.hx + 2, C.hz - C.PZ + 1.2, 60, 8), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, fbm(x * 0.25, y * 0.25, s * 3, 9) * 2.2); }
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, mt.rock); m.rotation.x = Math.PI / 2; m.position.set(0, C.AISLE_H + 0.1, s * (C.PZ + (C.hz - C.PZ) / 2)); m.receiveShadow = true; add(m);
+    const m = new THREE.Mesh(M(g, mt.rock), mt.rock); m.rotation.x = Math.PI / 2; m.position.set(0, C.AISLE_H + 0.1, s * (C.PZ + (C.hz - C.PZ) / 2)); m.receiveShadow = true; add(m);
   }
 
   // ---------------- murs extérieurs (bas-côtés), avec des pans de roche qui percent la maçonnerie ----------------
   for (const s of [-1, 1]) {
     const g = new THREE.PlaneGeometry(2 * C.hx, C.AISLE_H + 0.5), uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2 * C.hx / 4, uv.getY(i) * (C.AISLE_H + 0.5) / 4);
-    const m = new THREE.Mesh(g, mt.stone); m.position.set(0, (C.AISLE_H + 0.5) / 2, s * C.hz); m.rotation.y = s > 0 ? Math.PI : 0; m.receiveShadow = true; add(m);
+    const m = new THREE.Mesh(M(g, mt.stone), mt.stone); m.position.set(0, (C.AISLE_H + 0.5) / 2, s * C.hz); m.rotation.y = s > 0 ? Math.PI : 0; m.receiveShadow = true; add(m);
     // soubassement de plaques de fer
     B.add(box(2 * C.hx, 1.1, 0.12), mt.iron, mtx(0, 0.55, s * (C.hz - 0.07)));
   }
@@ -595,7 +614,7 @@ export function buildCathedral(scene) {
     sh.lineTo(-C.PZ, C.AISLE_H + 0.5); sh.lineTo(-C.hz, C.AISLE_H + 0.5); sh.closePath();
     const g = new THREE.ShapeGeometry(sh), p = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 4, p.getY(i) / 4);
-    const m = new THREE.Mesh(g, mt.stoneDark); m.material.side = THREE.DoubleSide; m.rotation.y = xw < 0 ? Math.PI / 2 : -Math.PI / 2; m.position.x = xw; m.receiveShadow = true; add(m);
+    const m = new THREE.Mesh(M(g, mt.stoneDark), mt.stoneDark); m.material.side = THREE.DoubleSide; m.rotation.y = xw < 0 ? Math.PI / 2 : -Math.PI / 2; m.position.x = xw; m.receiveShadow = true; add(m);
   };
   endWall(-C.hx, false); endWall(C.hx, true);
 
@@ -763,8 +782,8 @@ export function buildCathedral(scene) {
       base.forEach((p, j) => { const d = fbm(x * 0.2, p.y * 0.25, p.z * 0.25, 21) * 1.8; const n = V(0, p.y - C.TUN.spring * 0.5, p.z).normalize(); pos.push(x, p.y + n.y * d * 0.6, p.z + n.z * d); if (i < nx && j < base.length - 1) { const a = i * base.length + j, b = a + base.length; idx.push(a, b, a + 1, a + 1, b, b + 1); } });
     }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); tg.setIndex(idx); tg.computeVertexNormals();
-    const tun = new THREE.Mesh(tg, mt.rock); tun.material.side = THREE.DoubleSide; add(tun);
-    const tf = new THREE.Mesh(new THREE.PlaneGeometry(L, 2 * C.TUN.hw + 2), mt.rock); tf.rotation.x = -Math.PI / 2; tf.position.set(C.hx + L / 2, 0.01, 0); add(tf);
+    const tun = new THREE.Mesh(M(tg, mt.rock), mt.rock); tun.material.side = THREE.DoubleSide; add(tun);
+    const tf = new THREE.Mesh(M(new THREE.PlaneGeometry(L, 2 * C.TUN.hw + 2), mt.rock), mt.rock); tf.rotation.x = -Math.PI / 2; tf.position.set(C.hx + L / 2, 0.01, 0); add(tf);
     // une faible lueur, très loin (on ne sait pas d'où vient la pierre)
     const far = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3a20, fog: false, transparent: true, opacity: 0.5 })); far.position.set(TUN_END - 4, 6, -1.5); add(far); anim.far = far;
     // lampes-cages orange le long du rail : de moins en moins nombreuses, puis le noir
@@ -830,10 +849,10 @@ export function buildCathedral(scene) {
 
   // ---------------- cuves radioactives, tonneaux, tuyaux, coulures ----------------
   const RAD = [0x7dff6a, 0xb46cff, 0x4fe3ff, 0xffb43a];
-  const radMat = RAD.map((c) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false }));
+  const radMat = RAD.map((c) => slimeMat(c)); // vert, violet, cyan, ambre
   const puddleAlpha = [1, 2, 3].map((k) => puddleTex(k * 13));
   const puddle = (x, z, s, k) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ color: RAD[k], alphaMap: puddleAlpha[k % 3], transparent: true, depthWrite: false, toneMapped: false, opacity: 0.85 }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), slimeMat(RAD[k], { alphaMap: puddleAlpha[k % 3], transparent: true, depthWrite: false, opacity: 0.92, gonfle: 0 }));
     m.rotation.set(-Math.PI / 2, 0, r() * 6); m.position.set(x, 0.015 + r() * 0.004, z); add(m);
     glows.push({ x, y: 0.25, z, s: s * 1.4, c: RAD[k], ph: r() * 9 });
   };
@@ -843,10 +862,10 @@ export function buildCathedral(scene) {
     B.add(new THREE.CylinderGeometry(R0, R0, H - 1.4, 20, 1, true), mt.iron, mtx(x, 0.5 + (H - 1.4) / 2 + 0.9, z));
     B.add(new THREE.SphereGeometry(R0, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mt.iron, mtx(x, H - 0.1, z));
     for (const y of [0.55, 1.45, H - 0.25]) B.add(new THREE.TorusGeometry(R0 + 0.03, 0.07, 6, 24), mt.ironPlain, mtx(x, y, z, Math.PI / 2));
-    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(R0 - 0.05, R0 - 0.05, 0.85, 20), radMat[k]); liquid.position.set(x, 1.0, z); add(liquid);
+    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(R0 - 0.05, R0 - 0.05, 0.85, 32, 6), radMat[k]); liquid.position.set(x, 1.0, z); add(liquid);
     for (let a = 0; a < 6; a++) { const t = a / 6 * Math.PI * 2; B.add(box(0.1, 0.9, 0.1), mt.ironPlain, mtx(x + Math.cos(t) * (R0 + 0.02), 1.0, z + Math.sin(t) * (R0 + 0.02), 0, -t)); }
     // coulures lumineuses sur le flanc, et la flaque au pied
-    for (let d = 0; d < 3; d++) { const t = (r() - 0.5) * 1.4 + (s > 0 ? -Math.PI / 2 : Math.PI / 2), len = 0.8 + r() * 1.6; const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, len, 3, 6), radMat[k]); m.position.set(x + Math.cos(t) * (R0 + 0.03), H - 0.6 - len / 2, z + Math.sin(t) * (R0 + 0.03)); add(m); }
+    for (let d = 0; d < 5; d++) { const t = (r() - 0.5) * 1.4 + (s > 0 ? -Math.PI / 2 : Math.PI / 2), len = 0.8 + r() * 1.6; const m = new THREE.Mesh(coulureGeo(len, 0.07 + r() * 0.05), radMat[k]); m.position.set(x + Math.cos(t) * (R0 + 0.03), H - 0.6, z + Math.sin(t) * (R0 + 0.03)); add(m); }
     puddle(x + (r() - 0.5), z - s * (R0 + 0.6), 2.6, k);
     // tuyau qui monte au plafond
     const px = x + 0.7, pz = z + s * 0.6;
@@ -874,7 +893,7 @@ export function buildCathedral(scene) {
   const barrel = (x, z, k, spill) => {
     B.add(new THREE.CylinderGeometry(0.42, 0.42, 1.1, 16), mt.rust, mtx(x, 0.55, z));
     for (const y of [0.2, 0.9]) B.add(new THREE.TorusGeometry(0.43, 0.035, 5, 16), mt.ironPlain, mtx(x, y, z, Math.PI / 2));
-    if (spill) { const top = new THREE.Mesh(new THREE.CircleGeometry(0.4, 16), radMat[k]); top.rotation.x = -Math.PI / 2; top.position.set(x, 1.105, z); add(top); const d = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.6, 3, 6), radMat[k]); d.position.set(x + 0.42, 0.75, z); add(d); glows.push({ x, y: 1.3, z, s: 1.6, c: RAD[k], ph: r() * 9 }); }
+    if (spill) { const top = new THREE.Mesh(new THREE.CircleGeometry(0.4, 16), radMat[k]); top.rotation.x = -Math.PI / 2; top.position.set(x, 1.105, z); add(top); const d = new THREE.Mesh(coulureGeo(0.7, 0.07), radMat[k]); d.position.set(x + 0.42, 1.1, z); add(d); glows.push({ x, y: 1.3, z, s: 1.6, c: RAD[k], ph: r() * 9 }); }
     solid(x, 0.55, z, 0.42, 0.55, 0.42);
   };
   for (const [x, z, k, sp] of [[-25, -18.6, 0, 1], [-24, -17.4, 0, 0], [-17.5, -18.4, 0, 1], [17.2, -18.6, 0, 1], [22.8, -18.5, 2, 0], [31, -18.6, 0, 1], [-31, 18.5, 1, 1], [-25, 18.4, 0, 1], [-24.2, 17.6, 3, 0], [33.5, 17.8, 0, 1]]) barrel(x, z, k, sp);
@@ -933,7 +952,7 @@ export function buildCathedral(scene) {
     // le livre de prière ouvert (le mode d'emploi)
     const bt = bookTex(), page = new THREE.MeshStandardMaterial({ map: bt, roughness: 0.9 });
     for (const s of [-1, 1]) { const pgm = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.55), page); pgm.position.set(-0.25 + s * 0.215, 1.43, -0.12); pgm.rotation.set(-Math.PI / 2 + 0.55, 0, s * -0.12); pg.add(pgm); }
-    B.add(box(0.9, 0.05, 0.6), mt.waxRed, at(-0.25, 1.38, -0.1, 0.55));
+    B.add(box(0.9, 0.05, 0.6), mt.cuir, at(-0.25, 1.38, -0.1, 0.55));
     // bougies fondues sur le pupitre
     for (let k = 0; k < 10; k++) { const p = V(-1.2 + r() * 2.4, 1.13, -0.55 + r() * 0.3).applyMatrix4(pg.matrixWorld); candleI.push([p.x, p.y, p.z, 0.04 + r() * 0.03, 0.08 + r() * 0.25]); }
     solid(P.x, py + 0.6, P.z + 0.4, 1.4, 0.6, 0.7);
@@ -978,14 +997,15 @@ export function buildCathedral(scene) {
   for (const [x, z, n, rad] of [[-29, -12, 22, 1.2], [-29, 12, 22, 1.2], [-22, -18.6, 14, 0.9], [-14, 18.6, 16, 1.0], [-6, -18.5, 18, 1.0], [6, -18.7, 12, 0.8], [14, -18.5, 15, 1.0], [26, 18.6, 10, 0.8], [36.5, -16, 12, 0.9], [36.5, 9, 14, 1.0], [-36, -12, 18, 1.1], [-36, 12, 18, 1.1], [27, -12.6, 10, 0.8], [-17, 12.6, 10, 0.8]]) cluster(x, z, n, rad);
   // les flammes des bougies : posées sur le haut de chaque bougie
   {
-    const n = candleI.length, im = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.05, 1, 8).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }), n);
+    const n = candleI.length, im = new THREE.InstancedMesh(bougieGeo(), cireMat(CIRE), n), aPh = new Float32Array(n);
     const red = new THREE.Color(0x8a1e1a), cream = new THREE.Color();
     candleI.forEach(([x, y, z, rad, h, isRed], i) => {
-      im.setMatrixAt(i, mtx(x, y, z, 0, 0, 0, rad, h, rad));
-      im.setColorAt(i, isRed ? red : cream.setHSL(0.11, 0.35, 0.78 + r() * 0.14));
-      flames.push({ x, y: y + h + rad * 1.4, z, s: 0.1 + rad * 1.3, c: 0xff9a30 });
-      glows.push({ x, y: y + h + rad * 1.4, z, s: 0.5 + rad * 4, c: 0xff8a20 });
+      im.setMatrixAt(i, mtx(x, y, z, 0, r() * 6.28, 0, rad, h, rad)); aPh[i] = r() * 100;
+      im.setColorAt(i, isRed ? red : cream.setHSL(0.095, 0.42, 0.5 + r() * 0.12));
+      flames.push({ x, y: y + h + rad * 1.4, z, s: 0.17 + rad * 1.9, c: 0xff7a1c, ph: aPh[i] });
+      glows.push({ x, y: y + h + rad * 1.4, z, s: 0.55 + rad * 4.5, c: 0xc85e18, ph: aPh[i] });
     });
+    im.geometry.setAttribute('aPh', new THREE.InstancedBufferAttribute(aPh, 1));
     im.castShadow = false; im.receiveShadow = true; add(im);
   }
   // quelques vraies lumières qui vacillent au milieu des bougies
@@ -993,6 +1013,10 @@ export function buildCathedral(scene) {
     const l = new THREE.PointLight(0xff9a3a, I, 9, 1.6); l.position.set(x, y, z); add(l); anim.lights.push({ l, base: I, ph: r() * 9 });
   }
 
+  {
+    const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 6, 4), mt.brass, rivets.length);
+    rivets.forEach(([x, y, z], i) => im.setMatrixAt(i, mtx(x, y, z))); im.receiveShadow = true; add(im);
+  }
   // ---------------- on assemble ----------------
   B.build(root);
   const flamePts = glowPoints(flames, { flame: true, fog }), glowPts = glowPoints(glows, { fog });
@@ -1005,6 +1029,8 @@ export function buildCathedral(scene) {
   // toutes les lumières de la nef : elles vacillent lentement, respirent avec la musique, et s'éteignent pendant un grondement
   const allL = []; root.traverse((o) => { if (o.isLight) allL.push([o, o.intensity]); });
   const emis = []; root.traverse((o) => { const m = o.material; if (o.isMesh && m?.isMeshBasicMaterial && m.toneMapped === false && !emis.some((e) => e[0] === m)) emis.push([m, m.color.clone()]); });
+  for (const [l, b] of allL) l.userData.base = b;
+  const placer = poolLumieres(root, allL.filter(([l]) => l.isPointLight).map(([l]) => l), IS_MOBILE ? 6 : 8);
   const animated = new Set([...anim.lights.map((L) => L.l), ...anim.pulses.map((P) => P.l)]);
   const LG = { music: 0, ev: 0, evDur: 1, gain: 1 };
   const blackout = (dur = 2.5) => { LG.ev = dur; LG.evDur = dur; };
@@ -1022,16 +1048,18 @@ export function buildCathedral(scene) {
     }
     LG.gain = G;
     for (const m of anim.pts) { m.uniforms.uTime.value = t; m.uniforms.uScale.value = bufH / (2 * Math.tan(((camera?.fov ?? 75) * Math.PI) / 360)); m.uniforms.uGain.value = 0.35 + 0.65 * G; }
+    CIRE.uTime.value = t; CIRE.uGain.value = 0.35 + 0.65 * G;
     for (const [l, b, ph] of allL) if (!animated.has(l)) l.intensity = b * G * (0.75 + 0.25 * wob(t, ph));
     for (const [m, col, ph] of emis) m.color.copy(col).multiplyScalar((0.2 + 0.8 * Math.min(1.15, G)) * (0.78 + 0.22 * wob(t * 0.8, ph)));
     for (const L of anim.lights) L.l.intensity = G * L.base * (0.68 + 0.32 * wob(t, L.ph));
     for (const P of anim.pulses) P.l.intensity = G * P.base * (0.7 + 0.3 * wob(t * P.f * 0.5, P.f * 7));
-    for (const tx of anim.goo) tx.offset.y = (t * 0.06) % 1;
+    SLIME_T.value = t;
     for (const c of anim.chains) { c.g.rotation.z = Math.sin(t * 0.6 + c.ph) * c.a; c.g.rotation.x = Math.sin(t * 0.47 + c.ph * 2) * c.a * 0.6; }
     if (anim.beacon) { const k = 0.55 + 0.45 * Math.sin(t * 1.6); anim.beacon.m.visible = k > 0.2; anim.beacon.l.intensity = 6 * k * G; }
     if (anim.redLamp) { const k = 0.6 + 0.4 * Math.max(0, Math.sin(t * 2.2)); anim.redLamp.l.intensity = 5 * k; anim.redLamp.m.material.color.setRGB(k, 0.1 * k, 0.05 * k); }
     if (anim.far) anim.far.material.opacity = 0.25 + 0.25 * Math.sin(t * 0.4);
     if (anim.eyes) { const k = 0.8 + 0.2 * Math.sin(t * 0.8); anim.eyes.color.setRGB(0.88 * k, 0.98 * k, 1 * k); }
+    placer(camera); // en dernier : une fois toutes les intensités calculées
     // de temps en temps, une goutte qui tombe quelque part dans la nef (écho de cathédrale)
     if (sound) { dripT -= dt; if (dripT <= 0) { dripT = 2.5 + Math.random() * 6; sound(); } }
   };

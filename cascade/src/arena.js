@@ -480,8 +480,9 @@ export class Arena {
   setDark(dark) {
     if (this.dark === dark) return;
     this.dark = dark;
+    this.sun.visible = ARENA.mode !== 'cathedrale'; for (const sp of this.spots) sp.visible = this.sun.visible; // même éteinte, une lampe coûte à chaque pixel
     if (ARENA.mode === 'cathedrale') { // nuit éternelle sous la roche : presque rien en dehors des lampes
-      this.hemi.intensity = 1.15; this.hemi.color.setHex(0x6a6098); this.hemi.groundColor.setHex(0x4a3226); // le « sol » de l'hémisphère éclaire la voûte (reflet des bougies)
+      this.hemi.intensity = 3; this.hemi.color.setHex(0x57526a); this.hemi.groundColor.setHex(0x3a2c22); // le « sol » de l'hémisphère éclaire la voûte (reflet des bougies)
       this.sun.intensity = 0; for (const sp of this.spots) sp.intensity = 0;
       this.scene.background.setHex(this.skyHex); this.scene.fog.color.setHex(this.skyHex);
       return;
