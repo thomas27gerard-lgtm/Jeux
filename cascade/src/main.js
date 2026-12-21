@@ -29,7 +29,7 @@ if (urlCode) $('jcode').value = urlCode.toUpperCase();
 const myName = () => { const n = pname.value.trim() || 'Cascadeur'; localStorage.setItem('tass-name', n); return n; };
 const err = (m) => { $('lobby-err').textContent = m; };
 // mode de jeu choisi sur l'écran titre (solo et « Créer une partie ») ; ceux qui rejoignent suivent l'hôte
-let gmSel = new URLSearchParams(location.search).get('mode') || localStorage.getItem('tass-gm') || 'cascade';
+let gmSel = new URLSearchParams(location.search).get('mode') || localStorage.getItem('tass-gm') || 'fossile';
 if (!document.querySelector(`.gmode button[data-gm="${gmSel}"]`)) gmSel = 'cascade';
 const drawModes = () => { for (const b of document.querySelectorAll('.gmode button')) b.classList.toggle('on', b.dataset.gm === gmSel); };
 for (const box of document.querySelectorAll('.gmode')) box.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; gmSel = b.dataset.gm; localStorage.setItem('tass-gm', gmSel); drawModes(); };
