@@ -22,7 +22,7 @@ export const CATH = {
   TUN: { hw: 7, spring: 9, rise: 8 }, // ouverture du tunnel (mur est)
   BALC: { x0: 8.6, x1: 23.4, z0: 15.4, z1: 20, h: 3.5 }, // balcon du pupitre-autel (bas-côté nord)
 };
-export const PUPITRE = { x: 12, z: 16.2 };
+export const PUPITRE = { x: 15, z: 16.2 };
 
 // ---------- petits outils ----------
 function h3(x, y, z, s) {
@@ -638,52 +638,49 @@ export function buildCathedral(scene) {
       for (let k = 0; k < 22; k++) { const z = (r() * 2 - 1) * (hz - 0.4), len = 0.12 + r() * 0.35; B.add(box(0.06 + r() * 0.08, len, 0.05), mt.wax, mtx(x1 + 0.01, top - len / 2, z)); }
       for (let k = 0; k < 10; k++) { const z = (r() * 2 - 1) * (hz - 0.6); B.add(new THREE.CylinderGeometry(0.25 + r() * 0.3, 0.3 + r() * 0.35, 0.03, 14), mt.wax, mtx(x1 - 0.6 - r() * 0.4, top + 0.015, z)); }
     }
-    // la robe : longue, tombante, avec des plis
-    const R = (y) => { const t = y / 14; return t < 0.08 ? 3.1 - t * 4 : t < 0.85 ? 2.78 - (t - 0.08) * 1.05 : 1.97 + (t - 0.85) * 3.6; };
-    const prof = []; for (let i = 0; i <= 28; i++) { const y = i / 28 * 14; prof.push(new THREE.Vector2(R(y), y)); }
-    prof.push(new THREE.Vector2(0.6, 14.2));
+    // la robe : une longue colonne droite, à peine évasée en bas, sans bras (silhouette de moine-prophète)
+    const R = (y) => { const t = y / 13; return t < 0.06 ? 2.55 - t * 3 : 2.37 - (t - 0.06) * 0.35; };
+    const prof = []; for (let i = 0; i <= 26; i++) { const y = i / 26 * 13; prof.push(new THREE.Vector2(R(y), y)); }
+    prof.push(new THREE.Vector2(0.6, 13.2));
     const robe = new THREE.LatheGeometry(prof, 64), rp = robe.attributes.position;
     for (let i = 0; i < rp.count; i++) {
       const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i), a = Math.atan2(z, x), rr = Math.hypot(x, z);
       if (rr < 0.01) continue;
-      const fold = 1 + 0.045 * Math.sin(a * 14 + Math.sin(y * 0.4) * 0.6) * Math.min(1, (14 - y) / 3);
-      rp.setXYZ(i, x * fold * 0.72, y, z * fold);
+      const fold = 1 + 0.025 * Math.sin(a * 10 + y * 0.15) * Math.min(1, (13 - y) / 4); // plis très doux
+      rp.setXYZ(i, x * fold * 0.8, y, z * fold);
     }
     robe.computeVertexNormals();
     B.add(robe, mt.idol, mtx(X, 1.5, 0));
-    // la bande tressée au milieu de la robe
-    const bandPts = []; for (let i = 0; i <= 20; i++) { const y = 0.1 + i / 20 * 13.2; bandPts.push(V(X + R(y) * 0.72 + 0.06, 1.5 + y, 0)); }
-    B.add(sweepBox(bandPts, 0.95, 0.16, V(0, 0, 1)), mt.braid);
-    // les manches jointes devant (les mains sont cachées dedans)
+    // la bande tressée au milieu de la robe, du sol jusqu'au col
+    const bandPts = []; for (let i = 0; i <= 20; i++) { const y = 0.1 + i / 20 * 12.4; bandPts.push(V(X + R(y) * 0.8 + 0.05, 1.5 + y, 0)); }
+    B.add(sweepBox(bandPts, 1.0, 0.18, V(0, 0, 1)), mt.braid);
+    for (const s of [-1, 1]) { const ep = bandPts.map((p) => p.clone().add(V(-0.02, 0, s * 0.56))); B.add(sweepBox(ep, 0.12, 0.2, V(0, 0, 1)), mt.idol); } // liserés de la bande
+    // le grand col-mantelet : une large cape ronde posée sur les épaules, bord épais qui retombe
+    const col = []; for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI / 2; col.push(new THREE.Vector2(0.95 + 2.45 * Math.sin(a), 0.7 - 2.7 * (1 - Math.cos(a)))); }
+    col.push(new THREE.Vector2(3.48, -2.3), new THREE.Vector2(3.3, -2.45), new THREE.Vector2(2.3, -2.0));
+    const collar = new THREE.LatheGeometry(col, 56), cp = collar.attributes.position;
+    for (let i = 0; i < cp.count; i++) { const x = cp.getX(i), z = cp.getZ(i); cp.setXYZ(i, x * 0.8, cp.getY(i), z); }
+    collar.computeVertexNormals(); B.add(collar, mt.idol, mtx(X, 14.5, 0));
+    B.add(new THREE.TorusGeometry(3.42, 0.13, 6, 56), mt.idol, mtx(X, 12.15, 0, Math.PI / 2, 0, 0, 0.8, 1, 1)); // ourlet du col
+    // le cou, court, et la grosse tête ronde casquée
+    B.add(new THREE.CylinderGeometry(0.75, 0.95, 1.2, 18), mt.idol, mtx(X, 15.7, 0));
+    B.add(new THREE.SphereGeometry(1, 32, 24), mt.idol, mtx(X - 0.2, 18.1, 0, 0, 0, -0.05, 2.05, 2.3, 1.95));
+    // le masque d'or (l'avant de la tête), ciselé, front haut
+    const mask = new THREE.SphereGeometry(1, 40, 28, Math.PI / 2 + 0.1, Math.PI - 0.2, 0.05, Math.PI - 0.45); // x > 0 : l'avant
+    B.add(mask, mt.gold, mtx(X - 0.1, 18.1, 0, 0, 0, -0.05, 2.15, 2.38, 2.05));
+    for (const s of [-1, 0, 1]) B.add(new THREE.TorusGeometry(2.2, 0.07, 5, 30, Math.PI * 0.75), mt.goldPlain, mtx(X - 0.1, 18.4, s * 0.55, 0, 0, Math.PI * 0.1, 1, 1.08, 1)); // nervures du crâne
+    B.add(new THREE.TorusGeometry(1.45, 0.09, 6, 30, Math.PI), mt.goldPlain, mtx(X + 0.55, 18.9, 0, 0, Math.PI / 2, 0, 1.3, 0.5, 1)); // arcade des sourcils
     for (const s of [-1, 1]) {
-      B.add(cylBetween(V(X + 0.2, 14.6, s * 2.05), V(X + 1.0, 11.4, s * 1.25), 0.7, 0.62, 14), mt.idol);
-      B.add(cylBetween(V(X + 1.0, 11.4, s * 1.25), V(X + 2.15, 10.6, s * 0.35), 0.62, 0.72, 14), mt.idol);
+      B.add(new THREE.SphereGeometry(0.36, 14, 10), mt.black, mtx(X + 1.75, 18.6, s * 0.7, 0, 0, 0, 0.6, 0.7, 1)); // orbites
+      B.add(new THREE.CylinderGeometry(0.5, 0.5, 0.16, 20), mt.goldPlain, mtx(X - 0.3, 18.1, s * 2.02, Math.PI / 2, 0, 0)); // disques des oreilles
     }
-    B.add(new THREE.SphereGeometry(0.75, 16, 12), mt.idol, mtx(X + 2.25, 10.6, 0, 0, 0, 0, 0.9, 0.9, 1.1));
-    // le grand col
-    const col = []; for (let i = 0; i <= 10; i++) { const t = i / 10; col.push(new THREE.Vector2(0.45 + t * 2.5, 0.55 - Math.pow(t, 1.6) * 1.9)); }
-    const collar = new THREE.LatheGeometry(col, 48), cp = collar.attributes.position;
-    for (let i = 0; i < cp.count; i++) { const x = cp.getX(i), z = cp.getZ(i), a = Math.atan2(z, x), rr = Math.hypot(x, z); const k = rr > 2.4 ? 1 + 0.06 * Math.cos(a * 16) : 1; cp.setXYZ(i, x * k * 0.78, cp.getY(i), z * k); }
-    collar.computeVertexNormals(); B.add(collar, mt.idol, mtx(X, 15.45, 0));
-    // le cou, très mince, et la tête allongée
-    B.add(new THREE.CylinderGeometry(0.4, 0.55, 2.6, 16), mt.idol, mtx(X, 16.9, 0));
-    B.add(new THREE.SphereGeometry(1, 32, 24), mt.idol, mtx(X - 0.15, 19.9, 0, 0, 0, -0.08, 1.45, 2.5, 1.35));
-    // le masque d'or (la moitié avant de la tête), ciselé
-    const mask = new THREE.SphereGeometry(1, 40, 28, Math.PI / 2 + 0.12, Math.PI - 0.24, 0.1, Math.PI - 0.38); // x > 0 : l'avant
-    B.add(mask, mt.gold, mtx(X - 0.05, 19.85, 0, 0, 0, -0.08, 1.56, 2.58, 1.46));
-    B.add(new THREE.TorusGeometry(1.25, 0.08, 6, 30, Math.PI), mt.goldPlain, mtx(X + 0.25, 20.85, 0, 0, Math.PI / 2, 0, 1.12, 0.55, 1)); // arcade des sourcils
-    for (const s of [-1, 1]) {
-      B.add(new THREE.CylinderGeometry(0.62, 0.62, 0.18, 20), mt.goldPlain, mtx(X - 0.3, 19.8, s * 1.42, Math.PI / 2, 0, 0)); // disques des oreilles
-      B.add(new THREE.SphereGeometry(0.3, 14, 10), mt.black, mtx(X + 1.3, 20.5, s * 0.55, 0, 0, 0, 0.6, 0.75, 1)); // orbites
-    }
-    B.add(new THREE.CylinderGeometry(0.08, 0.55, 2.4, 4), mt.goldPlain, mtx(X - 0.2, 22.9, 0, 0, Math.PI / 4, 0.1)); // crête
-    // le long pendentif qui descend du menton sur la poitrine
-    B.add(new THREE.CylinderGeometry(0.36, 0.2, 3.6, 6), mt.goldPlain, mtx(X + 1.2, 16.0, 0, 0, 0, -0.1));
-    B.add(new THREE.CylinderGeometry(0.42, 0.42, 0.18, 6), mt.goldPlain, mtx(X + 1.38, 14.2, 0, 0, 0, -0.1));
-    for (const y of [16.9, 16.0, 15.1]) B.add(new THREE.TorusGeometry(0.34, 0.06, 6, 12), mt.goldPlain, mtx(X + 1.2 + (17 - y) * 0.1, y, 0, Math.PI / 2, 0, 0));
+    // la longue « barbe » tubulaire qui descend de la bouche sur le col, cerclée d'anneaux, évasée au bout
+    B.add(new THREE.CylinderGeometry(0.42, 0.3, 3.4, 10), mt.goldPlain, mtx(X + 2.0, 15.2, 0, 0, 0, -0.06));
+    B.add(new THREE.CylinderGeometry(0.75, 0.42, 0.8, 10), mt.goldPlain, mtx(X + 2.1, 13.2, 0, 0, 0, -0.06));
+    for (const y of [16.4, 15.7, 15.0, 14.3]) B.add(new THREE.TorusGeometry(0.43, 0.07, 6, 14), mt.goldPlain, mtx(X + 2.0 + (15.2 - y) * 0.06, y, 0, Math.PI / 2, 0, 0));
     // les yeux pâles et lumineux
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe0fbff, toneMapped: false });
-    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), eyeMat); e.position.set(X + 1.37, 20.5, s * 0.55); add(e); glows.push({ x: X + 1.55, y: 20.5, z: s * 0.55, s: 1.8, c: 0xbff6ff, ph: 3 }); }
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), eyeMat); e.position.set(X + 1.85, 18.6, s * 0.7); add(e); glows.push({ x: X + 2.0, y: 18.6, z: s * 0.7, s: 1.8, c: 0xbff6ff, ph: 3 }); }
     anim.eyes = eyeMat;
     solid(X, 5, 0, 2.6, 5, 3.2);
     // la niche derrière l'idole et la rosace rétro-éclairée qui fait une auréole
@@ -692,9 +689,9 @@ export function buildCathedral(scene) {
     const nPts = [V(0, 1.5, -7), V(0, 18, -7), ...archPts(7, 11, 18, 16).slice(1).map(([u, y]) => V(0, y, u)), V(0, 1.5, 7)].map((p) => p.add(V(-C.hx + 0.3, 0, 0)));
     B.add(sweepBox(nPts, 0.9, 0.7, V(1, 0, 0)), mt.stoneSmooth);
     const rose = new THREE.Mesh(new THREE.CircleGeometry(5.6, 48), new THREE.MeshBasicMaterial({ map: roseTex(), transparent: true, toneMapped: false, color: 0xd0c0a0 }));
-    rose.rotation.y = Math.PI / 2; rose.position.set(-C.hx + 0.12, 20.2, 0); add(rose);
-    B.add(new THREE.TorusGeometry(5.75, 0.35, 8, 48), mt.stoneSmooth, mtx(-C.hx + 0.3, 20.2, 0, 0, Math.PI / 2, 0));
-    glows.push({ x: -C.hx + 1.5, y: 20.2, z: 0, s: 22, c: 0xffa040, ph: 1 });
+    rose.rotation.y = Math.PI / 2; rose.position.set(-C.hx + 0.12, 18.8, 0); add(rose);
+    B.add(new THREE.TorusGeometry(5.75, 0.35, 8, 48), mt.stoneSmooth, mtx(-C.hx + 0.3, 18.8, 0, 0, Math.PI / 2, 0));
+    glows.push({ x: -C.hx + 1.5, y: 18.8, z: 0, s: 22, c: 0xffa040, ph: 1 });
     const halo = new THREE.PointLight(0xffa850, 60, 22, 1.4); halo.position.set(-C.hx + 2.5, 20, 0); add(halo); anim.pulses.push({ l: halo, base: 60, f: 0.35 });
   }
 
@@ -870,15 +867,15 @@ export function buildCathedral(scene) {
     B.add(box(2.6, 1.0, 1.2), mt.stone, at(0, 0.5, 0));
     B.add(box(2.8, 0.15, 1.35), mt.stoneSmooth, at(0, 1.05, 0));
     B.add(box(2.5, 0.12, 0.9), mt.iron, at(0, 1.3, 0.05, -0.45));
-    B.add(box(2.5, 0.5, 0.18), mt.iron, at(0, 1.45, 0.45));
+    B.add(box(2.5, 0.3, 0.18), mt.iron, at(0, 1.2, 0.45));
     for (let k = 0; k < 3; k++) { const x = -0.7 + k * 0.7; B.add(box(0.12, 0.08, 0.22), mt.ironPlain, at(x, 1.36, -0.05, -0.45)); B.add(cylBetween(V(x, 1.38, -0.05).applyMatrix4(pg.matrixWorld), V(x, 2.0, -0.35).applyMatrix4(pg.matrixWorld), 0.035, 0.035, 6), mt.chrome); B.add(new THREE.SphereGeometry(0.085, 10, 8), mt.waxRed, at(x, 2.02, -0.36)); }
     const gauges = [0, 1, 2].map((k) => new THREE.Mesh(new THREE.CircleGeometry(0.16, 20), new THREE.MeshBasicMaterial({ map: gaugeTex(k + 4) })));
-    gauges.forEach((m, k) => { m.position.set(-0.9 + k * 0.9 + (k === 1 ? 0.35 : 0), 1.52, 0.35); m.rotation.y = Math.PI; pg.add(m); B.add(new THREE.TorusGeometry(0.17, 0.03, 6, 20), mt.brass, at(m.position.x, 1.52, 0.34)); });
+    gauges.forEach((m, k) => { m.position.set(-0.9 + k * 0.9 + (k === 1 ? 0.35 : 0), 1.2, 0.35); m.rotation.y = Math.PI; pg.add(m); B.add(new THREE.TorusGeometry(0.17, 0.03, 6, 20), mt.brass, at(m.position.x, 1.2, 0.34)); });
     // la grosse lampe rouge
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), new THREE.MeshBasicMaterial({ color: 0xff2010, toneMapped: false })); lamp.position.set(1.05, 1.82, 0.45); pg.add(lamp);
-    B.add(new THREE.CylinderGeometry(0.12, 0.14, 0.12, 12), mt.ironPlain, at(1.05, 1.73, 0.45));
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), new THREE.MeshBasicMaterial({ color: 0xff2010, toneMapped: false })); lamp.position.set(1.05, 1.5, 0.45); pg.add(lamp);
+    B.add(new THREE.CylinderGeometry(0.12, 0.14, 0.12, 12), mt.ironPlain, at(1.05, 1.41, 0.45));
     const ll = new THREE.PointLight(0xff2a18, 5, 6, 1.6); ll.position.set(1.05, 2.1, 0); pg.add(ll); anim.redLamp = { m: lamp, l: ll };
-    glows.push({ ...V(1.05, 1.82, 0.45).applyMatrix4(pg.matrixWorld), s: 1.2, c: 0xff3a20, ph: 0 });
+    glows.push({ ...V(1.05, 1.5, 0.45).applyMatrix4(pg.matrixWorld), s: 1.2, c: 0xff3a20, ph: 0 });
     // le livre de prière ouvert (le mode d'emploi)
     const bt = bookTex(), page = new THREE.MeshStandardMaterial({ map: bt, roughness: 0.9 });
     for (const s of [-1, 1]) { const pgm = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.55), page); pgm.position.set(-0.25 + s * 0.215, 1.43, -0.12); pgm.rotation.set(-Math.PI / 2 + 0.55, 0, s * -0.12); pg.add(pgm); }
@@ -886,6 +883,10 @@ export function buildCathedral(scene) {
     // bougies fondues sur le pupitre
     for (let k = 0; k < 10; k++) { const p = V(-1.2 + r() * 2.4, 1.13, -0.55 + r() * 0.3).applyMatrix4(pg.matrixWorld); candleI.push([p.x, p.y, p.z, 0.04 + r() * 0.03, 0.08 + r() * 0.25]); }
     solid(P.x, py + 0.6, P.z + 0.4, 1.4, 0.6, 0.7);
+    // la marche du grutier derrière le pupitre (pour voir par-dessus la console)
+    B.add(box(2.6, 0.42, 1.5), mt.stoneDark, mtx(P.x, py + 0.21, P.z + 2.2));
+    B.add(box(2.7, 0.06, 0.1), mt.brass, mtx(P.x, py + 0.43, P.z + 1.48));
+    solid(P.x, py + 0.21, P.z + 2.2, 1.3, 0.21, 0.75);
     // la plaque « TU NE PASSERAS POINT SOUS LA PINCE » sur un pilier près de la zone de travail
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), new THREE.MeshStandardMaterial({ map: plaqueTex(['TU NE PASSERAS POINT', 'SOUS LA PINCE']), roughness: 0.6 })); pl.position.set(0, 3.6, -C.PZ + 1.37); add(pl);
     const pl2 = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.7), new THREE.MeshStandardMaterial({ map: plaqueTex(['PRIEZ', 'AVANT DE TAPER']), roughness: 0.6 })); pl2.position.set(0, 3.6, C.PZ - 1.37); pl2.rotation.y = Math.PI; add(pl2);

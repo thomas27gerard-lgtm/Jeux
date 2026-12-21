@@ -288,10 +288,21 @@ if (vDmg > 0.001) {
     }
   };
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0 });
-  mat.onBeforeCompile = (sh) => inject(sh, true);
+  mat.onBeforeCompile = (sh) => { inject(sh, true); glowInject(sh); };
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => inject(sh, false);
   return { mat, depth };
+}
+
+// les couleurs de sommet au-dessus de 1 (r, g et b) veulent dire « ça brille » : 1 + la couleur de la lueur
+export function glowInject(sh) {
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <color_fragment>', `#include <color_fragment>
+float gk = smoothstep(0.9, 1.0, min(vColor.r, min(vColor.g, vColor.b)));
+vec3 gc = max(vColor.rgb - 1.0, 0.0);
+diffuseColor.rgb = mix(min(diffuseColor.rgb, vec3(1.0)), gc * 0.35, gk);`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += gc * gk * 2.6;`);
 }
 
 // ---------- redécoupage : un gros bloc touché se fend en petits morceaux ----------

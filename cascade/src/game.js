@@ -818,8 +818,8 @@ export class Game {
     if (gm === 'fossile') {
       const fo = st.fo || {}, F = this.fossil, fos = F?.fos || [];
       const done = fos.filter((f) => f.s >= 1).length;
-      hud.top(`${GM_NAMES.fossile} <span class="phase">ROCHER N°${fo.n || 1}</span>`, '', `Fossiles sortis : <b>${done} / ${fos.length}</b> · caisse commune : <b>${Math.round(fo.money || 0)} 💰</b>`, false);
-      this.arena.drawScreen({ title: `ROCHER N°${fo.n || 1}`, timer: `${Math.round(fo.money || 0)}`, cars: 'CRÉDITS DU MUSÉE', note: `${done} / ${fos.length} fossiles · tapez, déterrez, vendez !`, color: '#ffd21a' });
+      hud.top(`${GM_NAMES.fossile} <span class="phase">ROCHER N°${fo.n || 1}</span>`, '', `Trésors sortis : <b>${done} / ${fos.length}</b> · caisse commune : <b>${Math.round(fo.money || 0)} 💰</b>`, false);
+      this.arena.drawScreen({ title: `ROCHER N°${fo.n || 1}`, timer: `${Math.round(fo.money || 0)}`, cars: 'CRÉDITS DU MUSÉE', note: `${done} / ${fos.length} trésors · tapez, déterrez, vendez !`, color: '#ffd21a' });
       hud.wait(false);
       return;
     }
@@ -1617,7 +1617,7 @@ export class Game {
       if (gmode === 'fossile' && this.fossil) {
         hud.prompt(this.fossil.prompt());
         ctl.length = 0;
-        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Marteau'], ['Clic D', 'pick', 'Pic précis (n\'abîme pas les fossiles)'], ['E', 'door', 'Ramasser · vendre · acheter · appeler un rocher']);
+        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Marteau'], ['Clic D', 'pick', 'Pic précis (n\'abîme pas les fossiles)'], ['E', 'door', 'Ramasser · vendre · acheter · appeler un rocher · pupitre de la pince']);
       }
       hud.controls(ctl);
       hud.speed(null);

@@ -14,8 +14,10 @@
 //  - les pépites sautent de la pierre avec un « ding » et de l'argent ; combo si on enchaîne vite.
 import * as THREE from 'three';
 import * as A from './audio.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTex } from './textures.js';
-import { buildFracture, fractureMaterial, refineChunk, TEXW } from './fracture.js';
+import { PUPITRE } from './cathedral.js';
+import { buildFracture, fractureMaterial, refineChunk, glowInject, TEXW } from './fracture.js';
 const TEXH = 32, MAXP = TEXW * TEXH / 2; // jusqu'à 16 384 morceaux
 const SUB = 0.34; // taille d'un petit morceau (m)
 
@@ -33,6 +35,10 @@ const STRUCT_OF = [[0, 1], [0, 1, 2], [1, 2, 3, 4], [3, 4]];
 const FS = 2.6; // les fossiles sont plus gros que nature, pour qu'on les voie dans un si gros rocher
 const CEIL = 13.8, CLAW_UP = 1.05; // la pince est 1,05 m au-dessus du centre du rocher
 const REACH = 2.7;
+// la grue : le rocher arrive du fond du tunnel noir (x = TUN_X), attend à l'entrée (x = MOUTH), puis on l'amène au-dessus de la grille (x = 0)
+const TUN_X = 104, MOUTH = 46, LIFT = 1.3;
+const OPS = { x: PUPITRE.x, z: PUPITRE.z + 2.2 }; // là où se tient le grutier, derrière le pupitre
+const angTo = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
 export const UPG = [
   { k: 'force', name: 'Marteau lourd', desc: '+25 % de force', base: 200, max: 5 },
@@ -41,20 +47,22 @@ export const UPG = [
 ];
 export const upPrice = (k, lvl) => Math.round(UPG[k].base * 2 ** lvl);
 
+// les trésors du rocher (DA « Gloire à Lindomitus ») : pas de fossiles terrestres, mais les restes de l'Ordre ancien
+// g = la couleur de lueur (la rareté) ; in = les matières où on les trouve
 export const FOSSILS = [
-  { name: 'Ammonite', v: 220, r: 0.16, min: 1, w: 5 },
-  { name: 'Trilobite', v: 280, r: 0.15, min: 1, w: 5 },
-  { name: 'Dent de mégalodon', v: 350, r: 0.13, min: 1, w: 4 },
-  { name: 'Os de dinosaure', v: 320, r: 0.2, min: 1, w: 4 },
-  { name: 'Poisson fossile', v: 420, r: 0.19, min: 2, w: 3 },
-  { name: 'Œuf de dinosaure', v: 550, r: 0.16, min: 2, w: 3 },
-  { name: 'Moustique dans l\'ambre', v: 750, r: 0.12, min: 3, w: 2 },
-  { name: 'Crâne de T-rex', v: 1400, r: 0.27, min: 4, w: 1.5 },
-  { name: 'Ammonite dorée', v: 2000, r: 0.16, min: 5, w: 0.7 },
+  { name: 'Ferraille de l\'Ordre', v: 220, r: 0.16, min: 1, w: 5, g: 0x52ff6a, in: [2, 3] },
+  { name: 'Plaque rivetée', v: 280, r: 0.15, min: 1, w: 5, g: 0x52ff6a, in: [2, 3] },
+  { name: 'Engrenage ancien', v: 350, r: 0.15, min: 1, w: 4, g: 0xffa82a, in: [3, 2] },
+  { name: 'Piston sacré', v: 320, r: 0.18, min: 1, w: 4, g: 0x52ff6a, in: [2, 3] },
+  { name: 'Créature figée', v: 420, r: 0.19, min: 2, w: 3, g: 0x8ff4ff, in: [4, 6] },
+  { name: 'Cristal violet', v: 550, r: 0.16, min: 2, w: 3, g: 0xc060ff, in: [4, 6] },
+  { name: 'Ampoule d\'âme', v: 750, r: 0.13, min: 3, w: 2, g: 0xffb030, in: [5, 4] },
+  { name: 'Crâne-reliquaire', v: 1400, r: 0.24, min: 4, w: 1.5, g: 0xffd040, in: [2, 3, 4, 5, 6] },
+  { name: 'Reliquaire de Lindomitus', v: 2000, r: 0.18, min: 5, w: 0.7, g: 0xffd040, in: [2, 3, 4, 5, 6] },
 ];
 const GEMS = [
-  { name: 'Quartz', c: 0xf4f4ff, v: 6, w: 6 }, { name: 'Or', c: 0xffc21a, v: 14, w: 4, metal: 1 },
-  { name: 'Rubis', c: 0xe0103a, v: 25, w: 2 }, { name: 'Émeraude', c: 0x10c060, v: 30, w: 1.5 }, { name: 'Saphir', c: 0x2050ff, v: 40, w: 1 },
+  { name: 'Éclat de laiton', c: 0xd8a040, v: 6, w: 6, metal: 1 }, { name: 'Or', c: 0xffc21a, v: 14, w: 4, metal: 1 },
+  { name: 'Isotope vert', c: 0x40ff60, v: 25, w: 2 }, { name: 'Cristal violet', c: 0xb050ff, v: 30, w: 1.5 }, { name: 'Isotope cyan', c: 0x40e0ff, v: 40, w: 1 },
 ];
 
 // ---------- petits outils ----------
@@ -87,14 +95,16 @@ const fmtM = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 // les matières (de l'extérieur vers le cœur) : couleur, h = nombre de coups de marteau pour casser un morceau (Thomas : au moins 3), son, effets
 // sound : 0 « thud » sourd (terre), 1 « clack » sec (grès), 2 « tink » cristallin (ardoise)
 export const MATS = [
-  { name: 'Boue', c: [0.47, 0.35, 0.23], h: 3, snd: 0 },
-  { name: 'Croûte', c: [0.66, 0.53, 0.41], h: 3, snd: 0 },
-  { name: 'Argile ocre', c: [0.76, 0.38, 0.22], h: 3, snd: 0 },
-  { name: 'Grès doré', c: [0.9, 0.73, 0.44], h: 4, snd: 1 },
-  { name: 'Ardoise', c: [0.31, 0.39, 0.5], h: 5, snd: 2 },
+  { name: 'Croûte calcinée', c: [0.07, 0.065, 0.07], h: 3, snd: 0 },
+  { name: 'Scorie', c: [0.12, 0.095, 0.085], h: 3, snd: 0 },
+  { name: 'Rouille', c: [0.66, 0.29, 0.11], h: 3, snd: 0 },
+  { name: 'Laiton ocre', c: [0.74, 0.56, 0.26], h: 4, snd: 1 },
+  { name: 'Ardoise bleue', c: [0.2, 0.28, 0.4], h: 5, snd: 2 },
+  { name: 'Verre vitrifié', c: [0.2, 0.62, 0.32], h: 3, snd: 2 },
+  { name: 'Monolithe xénos', c: [0.06, 0.08, 0.11], h: 6, snd: 2 },
 ];
-// fossiles de l'argile (os, en haut) et de l'ardoise (trilobites & co, en bas)
-const TOP_FOS = new Set([2, 3, 5, 6, 7]);
+// une couleur « qui brille » est rangée au-dessus de 1 (voir glowInject dans fracture.js)
+const GLOW = (r, g, b) => [1 + r, 1 + g, 1 + b];
 
 // la matière du cœur à un endroit, selon la structure du rocher ; u = position dans les couches (pour les veines)
 function strata(R, x, y, z) {
@@ -109,9 +119,13 @@ function strata(R, x, y, z) {
   }
   if (struct === 3) { // poches lenticulaires : de l'ardoise avec des lentilles d'argile et de grès
     const a = vnoise(x * 2.4 + 3, y * 5.5, z * 2.2, ns + 20), b = vnoise(x * 2.2, y * 6.5 + 7, z * 2.4, ns + 21);
-    return { u: y * 2 + a, m: a > 0.6 ? 2 : b > 0.63 ? 3 : 4 };
+    return { u: y * 2 + a, m: a > 0.6 ? 5 : b > 0.66 ? 3 : 4 }; // lentilles de verre vitrifié (et de laiton) dans une roche noire
   }
-  if (struct === 4) { u = y - yb - 0.3 * (1 - (z / R.az) ** 2) + 0.12 + n; return { u, m: u > bt * 1.2 ? 2 : u > -bt * 1.2 ? 3 : 4 }; } // pli en arche
+  if (struct === 4) { // pli en arche, et sous l'arche le monolithe xénos (un pilier de cristal sombre)
+    u = y - yb - 0.3 * (1 - (z / R.az) ** 2) + 0.12 + n;
+    if (Math.abs(x) < 0.2 && Math.abs(z + n * 2) < 0.16 && y < yb + 0.05) return { u, m: 6 };
+    return { u, m: u > bt * 1.2 ? 2 : u > -bt * 1.2 ? 3 : 4 };
+  }
   u = y - (yb + btz * z) + n; return { u, m: u > bt ? 2 : u > -bt ? 3 : 4 }; // à plat
 }
 
@@ -153,11 +167,11 @@ export function genRock(seed, n, size = 1) {
   const fos = [];
   for (let k = 0; k < nf; k++) {
     const pool = FOSSILS.map((f, i) => ({ i, w: f.min <= n ? f.w : 0 }));
-    const t = size === 3 && k === 0 ? (r() < 0.5 ? 7 : 8) : pool[pickW(pool, r)].i, rl = FOSSILS[t].r * FS / S, top = TOP_FOS.has(t);
+    const t = size === 3 && k === 0 ? (r() < 0.5 ? 7 : 8) : pool[pickW(pool, r)].i, rl = FOSSILS[t].r * FS / S;
     let best = null;
     for (let tries = 0; tries < 120 && !best; tries++) {
       const p = [(r() * 2 - 1) * ax * 0.8, (r() * 2 - 1) * ay * 0.8, (r() * 2 - 1) * az * 0.85];
-      if (tries < 90 && strata(R, ...p).m !== (top ? 2 : 4)) continue; // les os dans l'argile, les trilobites dans l'ardoise
+      if (tries < 90 && !FOSSILS[t].in.includes(strata(R, ...p).m)) continue; // chaque trésor dans sa matière
       if (R.D(...p) < t2 + rl * 0.55) continue;
       if (fos.every((o) => Math.hypot(o.p[0] - p[0], o.p[1] - p[1], o.p[2] - p[2]) > o.rl + rl + 0.06)) best = p;
     }
@@ -185,14 +199,38 @@ function rockFns(R) {
   const grain = (x, y, z) => 0.9 + vnoise(x * 13, y * 13, z * 13, ns + 2) * 0.12 + (vnoise(x * 45, y * 45, z * 45, ns + 7) - 0.5) * 0.06;
   const paint = (m, x, y, z, inner) => {
     let c = MATS[m].c.map((v) => v * grain(x, y, z));
-    if (m === 3) { const u = strata(R, x, y, z).u; if (Math.abs(Math.sin(u * 70 + vnoise(x * 3, y * 3, z * 3, ns) * 2)) > 0.86) c = [0.97, 0.9, 0.74]; } // veines crème
-    if (m === 4) { const l = Math.sin(strata(R, x, y, z).u * 95 + x * 3); c = c.map((v) => v * (0.94 + 0.06 * l)); } // feuillets de l'ardoise
-    if (R.struct === 4 && m >= 2 && Math.abs(z + (vnoise(x * 6, y * 6, 0, ns + 30) - 0.5) * 0.05) < 0.012) c = c.map((v) => v * 0.3); // la fissure de la charnière du pli
-    if (m === 2 && vnoise(x * 20, y * 20, z * 20, ns + 11) > 0.75) c = [0.82, 0.5, 0.26]; // taches ocre rouille
-    if (m <= 1) { // dehors : les failles diagonales se voient
-      for (const f of faults) { const dd = Math.abs(f[0] * x + f[1] * y + f[2] * z - f[3] + (vnoise(x * 8, y * 8, z * 8, ns + 12) - 0.5) * 0.03); if (dd < 0.04) c = c.map((v) => v * (0.25 + 0.75 * (dd / 0.04) ** 2)); }
-      if (m === 0) { const w = vnoise(x * 3.5, y * 3.5, z * 3.5, ns + 4), dry = vnoise(x * 7, y * 7, z * 7, ns + 13); c = c.map((v) => v * (0.75 + 0.4 * w)); const k = Math.min(1, Math.max(0, (dry - 0.55) / 0.25)), kk = k * k * (3 - 2 * k); c = c.map((v, i) => v * (1 + 0.25 * kk) + [0.04, 0.03, 0.02][i] * kk); } // boue : flaques sombres, plaques sèches
+    const u = () => strata(R, x, y, z).u;
+    if (m === 0) { // croûte calcinée : noire, des plaques de cendre, des failles qui rougeoient
+      const ash = vnoise(x * 5, y * 5, z * 5, ns + 4), pit = vnoise(x * 22, y * 22, z * 22, ns + 13);
+      if (ash > 0.62) c = c.map((v, i) => v + [0.09, 0.085, 0.08][i] * Math.min(1, (ash - 0.62) * 6));
+      if (pit < 0.22) c = c.map((v) => v * 0.55);
+      for (const f of faults) {
+        const dd = Math.abs(f[0] * x + f[1] * y + f[2] * z - f[3] + (vnoise(x * 8, y * 8, z * 8, ns + 12) - 0.5) * 0.03);
+        if (dd < 0.01 && !inner) return GLOW(0.5, 0.11, 0.02); // la braise au fond de la faille
+        if (dd < 0.045) c = [0.3, 0.12, 0.05].map((v) => v * (0.5 + 0.5 * dd / 0.045));
+      }
     }
+    if (m === 1) { const w = vnoise(x * 6, y * 6, z * 6, ns + 14); c = c.map((v) => v * (0.7 + 0.5 * w)); }
+    if (m === 2) { // rouille : coulures sombres, taches orange vif
+      const st = vnoise(x * 3, y * 26, z * 3, ns + 15); c = c.map((v) => v * (0.75 + 0.4 * st));
+      if (vnoise(x * 20, y * 20, z * 20, ns + 11) > 0.76) c = [0.85, 0.42, 0.14];
+    }
+    if (m === 3 && Math.abs(Math.sin(u() * 70 + vnoise(x * 3, y * 3, z * 3, ns) * 2)) > 0.88) c = [0.98, 0.8, 0.42]; // veines de laiton brillant
+    if (m === 4) { const l = Math.sin(u() * 95 + x * 3); c = c.map((v) => v * (0.92 + 0.08 * l)); if (R.struct === 3) c = c.map((v) => v * 0.42); } // feuillets (roche noire autour des poches de verre)
+    if (m === 4 && R.struct === 4 && !inner) { // les racines cyan du monolithe dans l'ardoise
+      const dm = Math.hypot(Math.max(0, Math.abs(x) - 0.2), Math.max(0, Math.abs(z) - 0.16));
+      if (dm < 0.45 && Math.abs(vnoise(x * 9, y * 9, z * 9, ns + 31) - 0.5) < 0.018 * (1 - dm / 0.45)) return GLOW(0.05, 0.6, 0.8);
+    }
+    if (m === 5) { // verre vitrifié : vert ou ambre, qui luit doucement
+      const amb = vnoise(x * 1.5, y * 1.5, z * 1.5, ns + 22) > 0.5;
+      const k = 0.07 + 0.07 * vnoise(x * 12, y * 12, z * 12, ns + 23);
+      return amb ? GLOW(0.95 * k, 0.5 * k, 0.08 * k) : GLOW(0.25 * k, 0.95 * k, 0.35 * k);
+    }
+    if (m === 6) { // monolithe : cristal noir-bleu, lignes cyan
+      const ln = Math.abs(Math.sin(y * 34 + vnoise(x * 4, y * 4, z * 4, ns + 32) * 5)), ln2 = Math.abs(Math.sin(x * 40 + z * 30));
+      if (ln > 0.965 || (ln2 > 0.985 && !inner)) return GLOW(0.1, 0.75, 1.0);
+    }
+    if (R.struct === 4 && m >= 2 && m <= 4 && Math.abs(z + (vnoise(x * 6, y * 6, 0, ns + 30) - 0.5) * 0.05) < 0.012) c = c.map((v) => v * 0.3); // la fissure de la charnière du pli
     if (inner) c = c.map((v) => v * 0.9);
     return c.map((v) => v ** 2.2);
   };
@@ -208,53 +246,73 @@ function rockFns(R) {
   ];
 }
 
-// ---------- modèles des fossiles ----------
+// ---------- modèles des trésors (petits, stylisés ; chacun luit de la couleur de sa rareté) ----------
 function fossilMesh(t) {
-  const g = new THREE.Group();
-  const M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.75, ...o });
+  const g = new THREE.Group(), F = FOSSILS[t], glowC = new THREE.Color(F.g);
+  const M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.6, ...o });
   const add = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
-  const bone = M({ color: 0xe6d8b8 });
-  if (t === 0 || t === 8) {
-    const m = t === 8 ? M({ color: 0xffc83a, metalness: 0.9, roughness: 0.25, emissive: 0x402800 }) : M({ color: 0xd49a58 });
-    const m2 = t === 8 ? m : M({ color: 0xb57a3e });
-    for (let k = 0; k < 34; k++) {
-      const a = k * 0.36, rr = 0.13 * Math.exp(-0.085 * k * 0.36 * 3);
-      add(new THREE.IcosahedronGeometry(rr * 0.45 + 0.008, 1), k % 2 ? m : m2, Math.cos(a) * rr, Math.sin(a) * rr, 0).scale.z = 0.7;
-    }
-  } else if (t === 1) {
-    const m = M({ color: 0x5a4636, roughness: 0.6 }), m2 = M({ color: 0x46362a });
-    add(new THREE.SphereGeometry(0.1, 14, 10), m).scale.set(0.9, 0.35, 1.4);
-    for (let k = 0; k < 7; k++) add(new THREE.BoxGeometry(0.17 - k * 0.012, 0.03, 0.022), m2, 0, 0.03, -0.05 + k * 0.026);
-    add(new THREE.SphereGeometry(0.08, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), m, 0, 0, -0.1).scale.set(1.2, 0.4, 0.8);
-    for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.016, 8, 6), M({ color: 0x222 }), s * 0.04, 0.03, -0.12);
-  } else if (t === 2) {
-    const m = M({ color: 0xeee6d2, roughness: 0.4 });
-    const c = add(new THREE.ConeGeometry(0.09, 0.22, 3), m); c.scale.z = 0.35;
-    add(new THREE.BoxGeometry(0.17, 0.05, 0.05), M({ color: 0x6b5240 }), 0, -0.12, 0);
-  } else if (t === 3) {
-    add(new THREE.CylinderGeometry(0.035, 0.03, 0.3, 10), bone).rotation.z = Math.PI / 2;
-    for (const s of [-1, 1]) for (const d of [-1, 1]) add(new THREE.SphereGeometry(0.05, 10, 8), bone, s * 0.16, d * 0.03, 0);
-  } else if (t === 4) {
-    const sp = add(new THREE.CylinderGeometry(0.012, 0.01, 0.34, 6), bone); sp.rotation.z = Math.PI / 2;
-    for (let k = 0; k < 9; k++) { const rb = add(new THREE.CylinderGeometry(0.006, 0.006, 0.12 - Math.abs(k - 4) * 0.01, 5), bone, -0.12 + k * 0.026, 0, 0); rb.rotation.x = 0; }
-    const sk = add(new THREE.ConeGeometry(0.05, 0.1, 6), bone, -0.2, 0, 0); sk.rotation.z = Math.PI / 2;
-    const tl = add(new THREE.ConeGeometry(0.06, 0.08, 3), bone, 0.2, 0, 0); tl.rotation.z = -Math.PI / 2; tl.scale.z = 0.2;
-  } else if (t === 5) {
-    add(new THREE.SphereGeometry(0.12, 18, 14), M({ color: 0xcdb98e, roughness: 0.85 })).scale.set(1, 1.3, 1);
-    for (let k = 0; k < 10; k++) { const a = k * 2.4, b = (k % 5) * 0.5 - 1; add(new THREE.SphereGeometry(0.014, 6, 5), M({ color: 0x7a6650 }), Math.cos(a) * 0.11 * Math.cos(b * 0.6), b * 0.1, Math.sin(a) * 0.11 * Math.cos(b * 0.6)); }
-  } else if (t === 6) {
-    add(new THREE.DodecahedronGeometry(0.11, 0), new THREE.MeshStandardMaterial({ color: 0xffa020, transparent: true, opacity: 0.72, emissive: 0x7a3a00, roughness: 0.12, metalness: 0.1 })).scale.set(1, 0.8, 1.2);
-    const b = M({ color: 0x1a1208 });
-    add(new THREE.SphereGeometry(0.014, 6, 5), b); add(new THREE.SphereGeometry(0.01, 6, 5), b, 0.022, 0, 0);
-    for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.035, 0.002, 0.002), b, (k % 3) * 0.01, 0, k < 3 ? 0.012 : -0.012).rotation.y = k < 3 ? 0.5 : -0.5;
-    for (const s of [-1, 1]) add(new THREE.PlaneGeometry(0.03, 0.012), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, side: THREE.DoubleSide }), 0.01, 0.006, s * 0.02).rotation.x = Math.PI / 2;
-  } else if (t === 7) {
-    const sk = add(new THREE.BoxGeometry(0.42, 0.2, 0.2), bone); sk.geometry.translate(0.04, 0, 0);
-    add(new THREE.BoxGeometry(0.36, 0.06, 0.17), bone, 0.06, -0.13, 0);
-    for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.045, 10, 8), M({ color: 0x2a2018 }), -0.08, 0.04, s * 0.09);
-    for (let k = 0; k < 8; k++) for (const s of [-1, 1]) { const th = add(new THREE.ConeGeometry(0.012, 0.05, 5), M({ color: 0xfaf4e4 }), 0.22 - k * 0.04, -0.08, s * 0.075); th.rotation.x = Math.PI; }
+  const lit = (c, k = 0.6) => M({ color: c, emissive: glowC, emissiveIntensity: k, roughness: 0.4 }); // la partie qui luit
+  const rust = M({ color: 0x5a3a26, metalness: 0.5, roughness: 0.7 }), brass = M({ color: 0xb08a3a, metalness: 0.85, roughness: 0.35 });
+  const gold = M({ color: 0xffc83a, metalness: 0.95, roughness: 0.22, emissive: 0x6a4400, emissiveIntensity: 0.5 }), black = M({ color: 0x0c0b0e });
+  const gear = (R, th, teeth, m, x = 0, y = 0, z = 0) => {
+    const o = add(new THREE.CylinderGeometry(R, R, th, Math.max(12, teeth * 2)), m, x, y, z); o.rotation.x = Math.PI / 2;
+    for (let k = 0; k < teeth; k++) { const a = k / teeth * Math.PI * 2, tt = add(new THREE.BoxGeometry(R * 0.28, R * 0.3, th), m, x + Math.cos(a) * R * 1.08, y + Math.sin(a) * R * 1.08, z); tt.rotation.z = a; }
+    return o;
+  };
+  if (t === 0) { // ferraille de l'Ordre : un rouage cassé, une barre tordue, un cœur vert
+    gear(0.1, 0.035, 9, rust);
+    add(new THREE.SphereGeometry(0.035, 10, 8), lit(0x52ff6a, 1.6));
+    const bar = add(new THREE.BoxGeometry(0.22, 0.03, 0.03), rust, 0.08, -0.07, 0.02); bar.rotation.z = -0.5;
+    const bar2 = add(new THREE.BoxGeometry(0.1, 0.03, 0.03), rust, 0.2, -0.16, 0.02); bar2.rotation.z = -1.3;
+  } else if (t === 1) { // plaque rivetée, une fente verte
+    add(new THREE.BoxGeometry(0.3, 0.2, 0.03), M({ color: 0x4d5a3a, metalness: 0.6, roughness: 0.5 }));
+    for (const x of [-0.13, 0.13]) for (const y of [-0.08, 0.08]) add(new THREE.SphereGeometry(0.014, 6, 5), brass, x, y, 0.016);
+    add(new THREE.BoxGeometry(0.18, 0.025, 0.012), lit(0x52ff6a, 1.8), 0, 0.02, 0.016);
+    add(new THREE.BoxGeometry(0.06, 0.06, 0.012), lit(0x52ff6a, 1.2), 0.07, -0.05, 0.016);
+  } else if (t === 2) { // engrenage ancien en laiton, cœur ambre
+    gear(0.13, 0.04, 12, brass);
+    add(new THREE.CylinderGeometry(0.045, 0.045, 0.06, 12), lit(0xffa82a, 1.6)).rotation.x = Math.PI / 2;
+    gear(0.06, 0.03, 7, brass, 0.15, 0.1, 0.03);
+  } else if (t === 3) { // piston sacré : cylindre, tige chromée, bague verte
+    add(new THREE.CylinderGeometry(0.06, 0.06, 0.2, 12), rust).rotation.z = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.025, 0.025, 0.2, 8), M({ color: 0xd8dce2, metalness: 1, roughness: 0.15 }), 0.18, 0, 0).rotation.z = Math.PI / 2;
+    for (const x of [-0.08, 0.08]) add(new THREE.CylinderGeometry(0.068, 0.068, 0.025, 12), brass, x, 0, 0).rotation.z = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.064, 0.064, 0.03, 12), lit(0x52ff6a, 1.6)).rotation.z = Math.PI / 2;
+  } else if (t === 4) { // créature figée : une bête recroquevillée, cyan pâle
+    const m = lit(0xbfeff4, 0.35);
+    for (let k = 0; k < 14; k++) { const a = k * 0.42, rr = 0.11 - k * 0.005; const o = add(new THREE.IcosahedronGeometry(0.045 - k * 0.0018, 0), m, Math.cos(a) * rr, Math.sin(a) * rr, 0); o.scale.z = 0.8; if (k % 2) add(new THREE.ConeGeometry(0.012, 0.05, 4), m, Math.cos(a) * (rr + 0.04), Math.sin(a) * (rr + 0.04), 0).rotation.z = a - Math.PI / 2; }
+    add(new THREE.SphereGeometry(0.055, 10, 8), m, 0.11, 0.0, 0).scale.set(1.3, 0.9, 0.9);
+    for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.012, 6, 5), black, 0.16, 0.015, s * 0.028);
+  } else if (t === 5) { // cristal violet
+    const m = M({ color: 0x9a48e8, emissive: glowC, emissiveIntensity: 0.8, roughness: 0.1, metalness: 0.2 });
+    for (let k = 0; k < 6; k++) { const a = k * 1.1, o = add(new THREE.OctahedronGeometry(0.05, 0), m, Math.cos(a) * 0.035 * (k ? 1 : 0), 0, Math.sin(a) * 0.035 * (k ? 1 : 0)); o.scale.set(0.6, 2.4 - k * 0.25, 0.6); o.rotation.set(Math.cos(a) * 0.5 * (k ? 1 : 0), 0, Math.sin(a) * 0.5 * (k ? 1 : 0)); o.position.y = 0.04; }
+    add(new THREE.CylinderGeometry(0.07, 0.09, 0.04, 7), M({ color: 0x1a1420 }), 0, -0.04, 0);
+  } else if (t === 6) { // ampoule d'âme : du verre ambre, une petite bête dedans, un culot de laiton
+    add(new THREE.SphereGeometry(0.1, 16, 12), M({ color: 0xffa020, transparent: true, opacity: 0.6, emissive: glowC, emissiveIntensity: 0.7, roughness: 0.08 })).scale.set(1, 1.25, 1);
+    add(new THREE.CylinderGeometry(0.045, 0.05, 0.08, 12), brass, 0, -0.15, 0);
+    for (let k = 0; k < 3; k++) add(new THREE.TorusGeometry(0.048, 0.008, 5, 12), brass, 0, -0.13 - k * 0.022, 0).rotation.x = Math.PI / 2;
+    const b = M({ color: 0x2a1a0a }); add(new THREE.SphereGeometry(0.03, 8, 6), b, 0, 0.01, 0); add(new THREE.SphereGeometry(0.018, 6, 5), b, 0.035, 0.025, 0);
+  } else if (t === 7) { // crâne-reliquaire : un crâne d'or avec un rouage au front
+    add(new THREE.SphereGeometry(0.13, 16, 12), gold).scale.set(1.15, 1, 0.95);
+    add(new THREE.BoxGeometry(0.14, 0.07, 0.15), gold, 0.08, -0.1, 0);
+    for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.035, 8, 6), black, 0.11, 0.01, s * 0.05);
+    for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.012, 0.025, 0.012), M({ color: 0xfff0c0 }), 0.15, -0.075, -0.05 + k * 0.02);
+    gear(0.04, 0.02, 7, lit(0xffd040, 1.2), 0.1, 0.09, 0).rotation.y = Math.PI / 2;
+  } else { // reliquaire de Lindomitus : un petit coffre d'or, toit pointu, un masque, des pierres vertes
+    add(new THREE.BoxGeometry(0.24, 0.16, 0.16), gold);
+    const roof = add(new THREE.ConeGeometry(0.17, 0.14, 4), gold, 0, 0.15, 0); roof.rotation.y = Math.PI / 4; roof.scale.z = 0.7;
+    add(new THREE.SphereGeometry(0.045, 10, 8, Math.PI / 2, Math.PI), M({ color: 0xffe080, metalness: 1, roughness: 0.15, emissive: glowC, emissiveIntensity: 0.6 }), 0.12, 0.01, 0).scale.set(0.6, 1.3, 1);
+    for (const z of [-0.06, 0.06]) add(new THREE.OctahedronGeometry(0.018, 0), lit(0x52ff6a, 1.5), 0.12, -0.05, z);
   }
+  g.traverse((o) => { if (o.material?.emissive) o.userData.e0 = [o.material.emissive.getHex(), o.material.emissiveIntensity]; });
   return g;
+}
+// la lueur d'un trésor caché qui traverse la pierre (reliques surtout) : un halo additif
+let haloTex = null;
+function haloSprite(c, s) {
+  haloTex ||= canvasTex(64, 64, (g, w) => { const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, opacity: 0.3 }));
+  sp.scale.setScalar(s); sp.renderOrder = 5; return sp;
 }
 function gemMesh(t, s) {
   const G = GEMS[t];
@@ -365,7 +423,7 @@ export class FossilMode {
   // ---------- pince + rocher ----------
   buildRock() {
     const M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.5, ...o });
-    const steel = M({ color: 0x3a3532, metalness: 0.6, roughness: 0.55 }), yellow = M({ color: 0x6b3d22, metalness: 0.3, roughness: 0.75 }), dark = M({ color: 0x1c1a18, metalness: 0.5 }); // pince brute et rouillée (DA Lindomitus)
+    const steel = M({ color: 0x3a3532, metalness: 0.6, roughness: 0.55 }), yellow = M({ color: 0x47281a, metalness: 0.4, roughness: 0.75 }), dark = M({ color: 0x1c1a18, metalness: 0.5 }); // pince brute et rouillée (DA Lindomitus)
     const chrome = M({ color: 0xc8ccd2, metalness: 1, roughness: 0.18 });
     this.base = new THREE.Group(); this.base.position.set(ROCK.x, ROCK.cy + CLAW_UP, ROCK.z); this.root.add(this.base);
     this.pivot = new THREE.Group(); this.base.add(this.pivot);
@@ -400,9 +458,69 @@ export class FossilMode {
     this.ftex = new THREE.DataTexture(this.fdata, TEXW, TEXH, THREE.RGBAFormat, THREE.FloatType);
     this.ftex.minFilter = this.ftex.magFilter = THREE.NearestFilter;
     const fm = fractureMaterial(this.ftex); this.rockMat = fm.mat; this.rockDepth = fm.depth;
-    this.debrisMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+    this.debrisMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }); this.debrisMat.onBeforeCompile = glowInject;
     this.debris = [];
     this.inner = new THREE.Group(); this.loc.add(this.inner);
+    this.jellyMat = this.buildJellyMat();
+  }
+
+  // ---------- la gelée bleue de conservation autour du rocher ----------
+  buildJellyMat() {
+    const U = this.jellyU = { uT: { value: 0 }, uWob: { value: 0.3 }, uN: { value: 0 }, uH: { value: Array.from({ length: 48 }, () => new THREE.Vector4(9, 9, 9, 0)) } };
+    const m = new THREE.MeshStandardMaterial({ color: 0x0a3aa8, emissive: 0x0826a0, emissiveIntensity: 0.55, roughness: 0.4, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false });
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform float uWob; varying vec3 vJp;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+vJp = position;
+float jw = sin(uT * 2.3 + position.x * 9.0 + position.y * 7.0) * 0.5 + sin(uT * 3.4 + position.z * 8.0 - position.y * 5.0) * 0.5;
+transformed += normal * jw * (0.006 + 0.03 * uWob);`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform int uN; uniform vec4 uH[48]; varying vec3 vJp;')
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+float jr = 9.0;
+for (int i = 0; i < 48; i++) { if (i >= uN) break; float d = distance(vJp, uH[i].xyz) - uH[i].w; jr = min(jr, d); }
+if (jr < 0.0) discard;`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+float jf = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
+totalEmissiveRadiance += vec3(0.1, 0.45, 1.0) * (jf * 0.45 + (1.0 - smoothstep(0.0, 0.03, jr)) * 1.6);
+diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
+    };
+    return m;
+  }
+  // l'enveloppe : on part du centre dans toutes les directions jusqu'à la surface, puis on gonfle un peu (épais, irrégulier)
+  buildJelly(R) {
+    if (this.jelly) { this.loc.remove(this.jelly); this.jelly.geometry.dispose(); }
+    const ico = new THREE.IcosahedronGeometry(1, 5); ico.deleteAttribute('uv'); ico.deleteAttribute('normal');
+    const geo = mergeVertices(ico), p = geo.attributes.position, D = R.D, v = new THREE.Vector3();
+    const e = 0.01, grad = (x, y, z) => new THREE.Vector3(D(x + e, y, z) - D(x - e, y, z), D(x, y + e, z) - D(x, y - e, z), D(x, y, z + e) - D(x, y, z - e)).normalize().negate();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).normalize();
+      let a = 0, b = 1.8;
+      for (let t = 0.05; t < 1.8; t += 0.04) if (D(v.x * t, v.y * t, v.z * t) < 0) { b = t; a = t - 0.04; break; }
+      for (let k = 0; k < 10; k++) { const m = (a + b) / 2; if (D(v.x * m, v.y * m, v.z * m) > 0) a = m; else b = m; }
+      const s = v.clone().multiplyScalar(a), n = grad(s.x, s.y, s.z);
+      const th = ((0.07 + 0.05 * vnoise(s.x * 4, s.y * 4, s.z * 4, R.ns + 40)) * 4.25 * 0.35 + 0.05) / R.S; // ~20 à 35 cm d'épaisseur
+      s.addScaledVector(n, th - Math.max(0, n.y) * th * 0.35); // un peu moins dessus : elle coule vers le bas
+      if (n.y < -0.4) s.y -= (vnoise(s.x * 7, 0, s.z * 7, R.ns + 41) > 0.68 ? 0.05 : 0) * (-n.y); // des gouttes pendent dessous
+      p.setXYZ(i, s.x, s.y, s.z);
+    }
+    geo.computeVertexNormals();
+    this.jelly = new THREE.Mesh(geo, this.jellyMat); this.jelly.renderOrder = 2; this.jelly.frustumCulled = false;
+    this.loc.add(this.jelly);
+    this.jellyU.uN.value = 0; this.jellyU.uWob.value = 0.3;
+  }
+  // un coup ouvre un trou dans la gelée ; renvoie true s'il y avait encore de la gelée là
+  jellyHole(x, y, z, r) {
+    const U = this.jellyU; if (!U || !this.R) return false;
+    if (this.R.D(x, y, z) > this.R.t2 + 0.02) return false; // coup dans le cœur : la gelée est déjà partie
+    const rad = r * 2.8 + 0.03, H = U.uH.value;
+    let covered = true, best = -1, bd = 9;
+    for (let i = 0; i < U.uN.value; i++) { const d = Math.hypot(H[i].x - x, H[i].y - y, H[i].z - z); if (d < H[i].w) covered = false; if (d - H[i].w < bd) { bd = d - H[i].w; best = i; } }
+    if (best >= 0 && bd < rad * 0.4) { const h = H[best]; h.w = Math.max(h.w, Math.min(h.w + rad * 0.5, bd + h.w + rad)); }
+    else if (U.uN.value < 48) { H[U.uN.value].set(x, y, z, rad); U.uN.value++; }
+    else if (best >= 0) H[best].w += rad * 0.4;
+    U.uWob.value = Math.min(1.5, U.uWob.value + 0.5);
+    return covered;
   }
 
   // nouveau rocher (graine + numéro + taille) : tout le monde calcule le même
@@ -433,12 +551,15 @@ export class FossilMode {
     this.rockMesh = new THREE.Mesh(F.geo, this.rockMat); this.rockMesh.customDepthMaterial = this.rockDepth;
     this.rockMesh.castShadow = true; this.rockMesh.receiveShadow = true; this.rockMesh.frustumCulled = false;
     this.loc.add(this.rockMesh);
+    this.buildJelly(R);
     this.wobbling = new Set();
     for (const o of [...this.inner.children]) { this.inner.remove(o); o.traverse((m) => m.geometry?.dispose()); }
     this.fos = R.fos.map((f, i) => {
       const m = fossilMesh(f.t); m.scale.setScalar(FS / R.S); m.position.set(...f.p); m.rotation.set(...f.rot);
       this.inner.add(m);
-      return { ...f, i, mesh: m, exp: 0, seen: false, s: 0, hp: 100, fall: null, glow: 0 };
+      // la lueur qui traverse la pierre : forte pour les reliques, discrète pour le reste
+      const halo = haloSprite(FOSSILS[f.t].g, f.rl * (f.t >= 7 ? 9 : 5)); halo.position.set(...f.p); halo.material.opacity = f.t >= 7 ? 0.42 : 0.12; this.inner.add(halo);
+      return { ...f, i, mesh: m, halo, exp: 0, seen: false, s: 0, hp: 100, fall: null, glow: 0 };
     });
     this.gems = R.gems.map((gm) => { const m = gemMesh(gm.t, gm.s * 2.6 / R.S); m.position.set(...gm.p); m.rotation.set(gm.rot, gm.rot * 2, 0); this.inner.add(m); return { ...gm, mesh: m, out: false }; });
     this.expCache = this.fos.map(() => 0);
@@ -520,6 +641,7 @@ export class FossilMode {
   // un coup : abîme les morceaux proches (soustraction, l'ordre des coups ne change rien), fait trembler les voisins
   carve(cx, cy, cz, r, a) {
     const out = [];
+    this.jellyCovered = this.jellyHole(cx, cy, cz, r);
     for (const fr of this.F.frags) {
       if (!fr.ref && !(this.fhp[fr.id] > 0)) continue;
       if (Math.hypot(fr.c[0] - cx, fr.c[1] - cy, fr.c[2] - cz) - fr.rad > 2 * r) continue;
@@ -619,7 +741,7 @@ export class FossilMode {
     }
     this.cm.instanceMatrix.needsUpdate = true;
   }
-  colorOf(i) { const c = this.fbyId[i]?.color || [0.5, 0.45, 0.35]; return new THREE.Color(c[0], c[1], c[2]); }
+  colorOf(i) { const c = this.fbyId[i]?.color || [0.5, 0.45, 0.35]; return Math.min(...c) >= 1 ? new THREE.Color(c[0] - 1, c[1] - 1, c[2] - 1).multiplyScalar(2.5) : new THREE.Color(c[0], c[1], c[2]); }
   // un morceau qui se détache : SA vraie forme (faces cassées) part en l'air, rebondit, reste par terre
   breakOff(i, vel) {
     const fr = this.fbyId[i]; if (!fr) return;
@@ -708,7 +830,16 @@ export class FossilMode {
     if (this.stop > 0) { this.stop -= real; dt *= 0.04; } // arrêt sur image
     const H = this.ham; H.t += dt; H.cd -= dt;
     this.comboT -= real; if (this.comboT <= 0) this.combo = 0;
-    const foot = me.mode === 'foot' && !this.carryingMine();
+    // au pupitre : ZQSD pilotent la pince, le mannequin ne bouge plus
+    this.atP = fo.op === g.myId() && me.mode === 'foot';
+    if (this.atP) {
+      const mx = input.mx || 0, mz = input.mz || 0; input.mx = 0; input.mz = 0; input.jumpPressed = false;
+      this.ctlT = (this.ctlT || 0) - real;
+      if (this.ctlT <= 0 || mx !== this.lastMx || mz !== this.lastMz) { this.ctlT = 0.15; this.lastMx = mx; this.lastMz = mz; g.net.act('fctl', { mx: +mx.toFixed(2), mz: +mz.toFixed(2) }); }
+      if (input.hornPressed && this.phase === 'livre') { if (Math.abs(fo.cx) < 2.5) g.net.act('fpose'); else { A.nope(); g.hud.big('Pas encore au-dessus de la grille', '#ff9a5a', 1.2, `encore ${Math.round(Math.abs(fo.cx))} m`); } }
+      if (Math.hypot(me.pos.x - OPS.x, me.pos.z - OPS.z) > 3) g.net.act('fop', { on: 0 });
+    }
+    const foot = me.mode === 'foot' && !this.carryingMine() && !this.atP;
     this.hammer.visible = foot;
     // viser
     const cam = g.camera, fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
@@ -772,6 +903,10 @@ export class FossilMode {
     else if (isPick) A.pick(p);
     else A.matHit(p, snd, tension, mine ? this.combo : 0);
     if (crossed.length) A.crack(p, snd, crossed.length); // CRACK + cascade de gravillons
+    if (this.jellyCovered) { // splotch : la gelée bleue gicle
+      A.squelch(p, isPick ? 0.5 : 1);
+      for (let k = 0; k < (isPick ? 4 : 12); k++) g.fx.spawn(p.clone().addScaledVector(nW, 0.15), { color: k % 3 ? 0x2a86ff : 0x7fd0ff, size: 0.08 + Math.random() * 0.12, grow: 0.3, life: 0.5 + Math.random() * 0.5, opacity: 0.85, additive: k % 3 === 0, gravity: 9, vel: nW.clone().multiplyScalar(1.5 + Math.random() * 3).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3)) });
+    }
     if (!isPick && pw > 0.5) A.chain(this.base.position, pw);
     // éclats : de la couleur de ce qui vient de sauter (sinon de la surface touchée)
     const cols = crossed.length ? crossed : [ci];
@@ -844,11 +979,13 @@ export class FossilMode {
   }
   onPhase(s, prev) {
     const g = this.g;
-    if (s === 'desc') { A.winch(this.base.position, 3); this.rock.visible = true; this.fall = null; }
+    if (s === 'desc') { this.rock.visible = true; this.fall = null; }
+    if (s === 'livre') { A.thud(this.base.position); if (prev === 'desc') g.hud.pop('Le rocher attend à l\'entrée du tunnel : un grutier au <b>pupitre</b> (balcon) !', 0); }
+    if (s === 'pose') A.winch(this.base.position, 1, true);
     if (s === 'ouvre') { A.clawOpen(this.base.position); }
     if (s === 'chute') { this.fall = { y: 0, v: 0, hit: false }; }
     if (s === 'monte') { A.winch(this.base.position, 1.6, true); }
-    if (s === 'jeu' && prev === 'desc') { g.shake = Math.max(g.shake, 0.25); A.thud(this.base.position); }
+    if (s === 'jeu' && prev === 'pose') { g.shake = Math.max(g.shake, 0.25); A.thud(this.base.position); }
   }
   onFossil(f, s, x, z) {
     const g = this.g;
@@ -864,8 +1001,8 @@ export class FossilMode {
       // cassé
       const wp = f.mesh.parent === this.root ? f.mesh.position.clone() : this.toWorld(new THREE.Vector3(...f.p));
       f.mesh.visible = false; A.fossilBreak(wp);
-      for (let k = 0; k < 30; k++) this.chunk(wp, new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4), 0.02 + Math.random() * 0.03, new THREE.Color(0xe6d8b8));
-      g.hud.big('FOSSILE CASSÉ…', '#ff6a5a', 2.5, `${FOSSILS[f.t].name} : trop de coups de marteau. Près des fossiles, utilise le <b>pic</b> (clic droit).`);
+      for (let k = 0; k < 30; k++) this.chunk(wp, new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4), 0.02 + Math.random() * 0.03, new THREE.Color(FOSSILS[f.t].g));
+      g.hud.big('TRÉSOR CASSÉ…', '#ff6a5a', 2.5, `${FOSSILS[f.t].name} : trop de coups de marteau. Près des trésors, utilise le <b>pic</b> (clic droit).`);
     }
     if (s === 3) f.mesh.visible = false;
     if (s === 5 && f.mesh.parent === this.root) f.mesh.visible = false; // perdu (rocher rappelé) : il part avec les débris
@@ -902,11 +1039,14 @@ export class FossilMode {
       else { const f = new THREE.Vector3(-Math.sin(me.yaw), 0, -Math.cos(me.yaw)).multiplyScalar(0.9).add(me.pos); g.net.act('fdrop', { i: carried.i, x: +f.x.toFixed(2), z: +f.z.toFixed(2) }); }
       return true;
     }
+    if (this.atP) { g.net.act('fop', { on: 0 }); return true; }
+    if (this.nearPupitre()) { if (g.st.fo.op && g.st.fo.op !== id) { A.nope(); g.hud.big('Pupitre occupé', '#ff9a5a', 1.2); } else g.net.act('fop', { on: 1 }); return true; }
     const fl = this.nearestFloor(); if (fl) { g.net.act('fgrab', { i: fl.i }); return true; }
     const sh = this.nearShop(); if (sh >= 0) { g.net.act('fbuy', { k: sh }); return true; }
     const cl = this.nearCall(); if (cl >= 0) { g.net.act('fcall', { k: cl }); return true; }
     return false;
   }
+  nearPupitre() { const p = this.g.me.pos; return p.y > 2.6 && Math.hypot(p.x - OPS.x, p.z - OPS.z) < 2.2; }
   nearCall() { const p = this.g.me.pos; let b = -1, bd = 1.6; CALL.forEach((s, k) => { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < bd) { bd = d; b = k; } }); return b; }
   nearCounter() { const p = this.g.me.pos; return Math.abs(p.x - COUNTER.x) < 2.8 && p.z > COUNTER.z && p.z - COUNTER.z < 2.2; }
   nearShop() { const p = this.g.me.pos; let b = -1, bd = 1.7; SHOP.forEach((s, k) => { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < bd) { bd = d; b = k; } }); return b; }
@@ -924,20 +1064,32 @@ export class FossilMode {
     const q = Math.max(-0.08, Math.min(0.08, w.sq * 0.02));
     this.loc.scale.set(this.S * (1 + q * 0.5), this.S * (1 - q), this.S * (1 + q * 0.5));
     this.flashK *= Math.exp(-real * 18); this.rockMat.emissiveIntensity = this.flashK;
+    if (this.jellyU) { this.jellyU.uT.value += dt; this.jellyU.uWob.value = 0.3 + (this.jellyU.uWob.value - 0.3) * Math.exp(-dt * 2.5); }
     this.base.position.y = this.cy + this.clawUp;
     // les blocs qui tremblent
     if (this.wobbling?.size) {
       for (const i of this.wobbling) { this.fwob[i] *= Math.exp(-real * 7); if (this.fwob[i] < 0.01) { this.fwob[i] = 0; this.wobbling.delete(i); } this.setFrag(i, g.t); }
       this.ftex.needsUpdate = true;
     }
-    // descente / remontée de la pince
+    // la pince roule sur le rail (du fond du tunnel jusqu'à la grille), tourne le bloc, le pose
     this.phT += dt;
+    const fo = g.st.fo || {};
+    const tx = fo.cx ?? 0, tr = fo.cr ?? 0;
+    if (this.cxV == null || Math.abs(this.cxV - tx) > 30) { this.cxV = tx; this.crV = tr; }
+    const kx = 1 - Math.exp(-dt * 8); this.cxV += (tx - this.cxV) * kx; this.crV += angTo(this.crV, tr) * kx;
+    const vx = (this.cxV - (this.prevCx ?? this.cxV)) / Math.max(1e-3, dt); this.prevCx = this.cxV;
     let off = 0, open = 0;
-    if (this.phase === 'desc') off = 9 * (1 - ease(this.phT / 3.2)) ** 1.5;
+    if (this.phase === 'desc' || this.phase === 'livre') off = LIFT;
+    if (this.phase === 'pose') off = LIFT * (1 - ease(this.phT / 0.95));
     if (this.phase === 'ouvre') open = ease(this.phT / 0.6);
     if (this.phase === 'chute') open = 1;
-    if (this.phase === 'monte') { open = 1 - ease(this.phT / 1.2); off = 9 * ease(this.phT / 1.6); }
-    this.base.position.y = this.cy + this.clawUp + off;
+    if (this.phase === 'monte') { open = 1 - ease(this.phT / 1.2); off = 2.5 * ease(this.phT / 1.0); }
+    this.base.position.set(ROCK.x + this.cxV, this.cy + this.clawUp + off, ROCK.z);
+    this.base.rotation.y = this.crV;
+    const dv = vx - (this.vxPrev ?? vx); this.vxPrev = vx; if (Math.abs(dv) < 3) w.vz += dv * 0.35; // le bloc se balance quand la pince accélère ou freine
+    const tro = g.arena?.cath?.trolley; if (tro) tro.position.x = this.base.position.x;
+    const col = this.colliders?.find((c) => c.foRock); if (col) { col.x = this.base.position.x; col.rotY = this.crV; col.y = this.cy + off; }
+    if (this.phase === 'livre' || this.phase === 'desc') { this.rumbleT = (this.rumbleT || 0) - dt; if (this.rumbleT <= 0 && Math.abs(vx) > 0.5) { this.rumbleT = 0.5; A.winch(this.base.position, 0.6); } }
     for (const f of this.fingers) f.rotation.x = -0.15 - open * 0.75;
     const top = CEIL - 1.1 - this.base.position.y; this.cable.position.y = 0.62; this.cable.scale.y = Math.max(0.1, top - 0.62);
     // le reste du rocher tombe et éclate
@@ -961,10 +1113,11 @@ export class FossilMode {
     for (const f of this.fos || []) {
       if (f.s === 0 && this.field) {
         const was = f.exp; f.exp = this.expCache?.[f.i] ?? f.exp;
-        if (!f.seen && f.exp >= 0.1) { f.seen = true; f.glow = 1.5; A.reveal(); g.hud.pop(`Fossile en vue : <b>${FOSSILS[f.t].name}</b>`, 0); }
+        if (!f.seen && f.exp >= 0.1) { f.seen = true; f.glow = 1.5; A.reveal(); g.hud.pop(`Trésor en vue : <b>${FOSSILS[f.t].name}</b>`, 0); }
         void was;
       }
-      if (f.glow > 0) { f.glow -= dt; f.mesh.traverse((o) => { if (o.material?.emissive) { o.material.emissiveIntensity = 1; o.material.emissive.setHex(f.glow > 0 && Math.sin(f.glow * 12) > 0 ? 0x806020 : f.t === 8 ? 0x402800 : f.t === 6 ? 0x7a3a00 : 0x000000); } }); }
+      if (f.glow > 0) { f.glow -= dt; const on = f.glow > 0 && Math.sin(f.glow * 12) > 0; f.mesh.traverse((o) => { const e0 = o.userData.e0; if (e0) { o.material.emissive.setHex(on ? FOSSILS[f.t].g : e0[0]); o.material.emissiveIntensity = on ? 1.4 : e0[1]; } }); }
+      if (f.halo) { f.halo.visible = f.s === 0; if (f.s === 0) f.halo.material.opacity = (f.t >= 7 ? 0.42 : 0.12) * (0.75 + 0.25 * Math.sin(g.t * 2.2 + f.i)); }
       if (f.s === 1) {
         if (f.fall) {
           const F = f.fall; F.t += dt;
@@ -1055,7 +1208,7 @@ export class FossilMode {
     document.body.appendChild(cr);
     const cd = document.createElement('div'); cd.id = 'fo-card'; cd.style.opacity = 0; document.body.appendChild(cd);
     document.getElementById('cross')?.classList.add('hidden');
-    this.g.hud.big('ROCHER À FOSSILES', '#ffd21a', 6, 'Tapez sur le rocher pour en sortir les fossiles.<br><b>Clic gauche</b> = marteau · <b>clic droit</b> = pic précis<br>Ramassez les fossiles (<b>E</b>) et vendez-les au comptoir <b>EXPERTISE</b>.');
+    this.g.hud.big('GLOIRE À LINDOMITUS', '#ffd21a', 6, 'Le rocher arrive du fond du tunnel : un grutier au <b>pupitre</b> (balcon) l\'amène sur la grille.<br><b>Clic gauche</b> = marteau · <b>clic droit</b> = pic précis<br>Ramassez les trésors (<b>E</b>) et vendez-les au comptoir <b>EXPERTISE</b>.');
   }
   moneyPop(txt, color = 0xffd21a) {
     const e = document.createElement('div'); e.className = 'fo-money';
@@ -1076,7 +1229,7 @@ export class FossilMode {
   hud(st) {
     const fo = st.fo, el = document.getElementById('fohud'); if (!el || !fo) return;
     const ico = (f) => f.s === 3 ? '💰' : f.s === 5 ? '—' : f.s === 4 ? '✖' : f.s === 2 ? '✋' : f.s === 1 ? '⬇' : f.seen ? '👁' : '❔';
-    const fl = (this.fos || []).map((f) => `<span>${ico(f)} ${f.seen || f.s ? FOSSILS[f.t].name : 'Fossile caché'}${f.s === 0 && f.seen ? ` · ${Math.round(f.hp)} %` : ''}${f.s === 1 ? ' (par terre)' : ''}</span>`).join('');
+    const fl = (this.fos || []).map((f) => `<span>${ico(f)} ${f.seen || f.s ? FOSSILS[f.t].name : 'Trésor caché'}${f.s === 0 && f.seen ? ` · ${Math.round(f.hp)} %` : ''}${f.s === 1 ? ' (par terre)' : ''}</span>`).join('');
     const up = fo.up || [0, 0, 0];
     const html = `<div>ROCHER N°${fo.n} · ${SIZES[fo.size ?? 0].name} · ${STRUCTS[this.R?.struct ?? 0]}</div><div class="money">${fmtM(fo.money)} 💰</div><div class="fl">${fl}</div><div class="up">🔨 Force ${up[0]} · Taille ${up[1]} · Velours ${up[2]}</div>`;
     if (el._h !== html) { el.innerHTML = html; el._h = html; }
@@ -1088,7 +1241,14 @@ export class FossilMode {
     document.getElementById('fo-cross')?.classList.toggle('hidden', this.g.me.mode !== 'foot');
   }
   prompt() {
-    const id = this.g.myId();
+    const id = this.g.myId(), fo = this.g.st.fo || {};
+    if (this.atP) {
+      const d = Math.abs(fo.cx ?? 0);
+      if (this.phase === 'livre') return d < 2.5 ? '<b>PUPITRE</b> · au-dessus de la grille ! <b>Clic gauche</b> : POSER le rocher · Q/D : tourner · E : quitter' : `<b>PUPITRE</b> · <b>Z/S</b> : rouler sur le rail (grille dans ${Math.round(d)} m) · <b>Q/D</b> : tourner le bloc · E : quitter`;
+      if (this.phase === 'jeu') return '<b>PUPITRE</b> · <b>Q/D</b> : tourner le bloc pendant qu\'on tape · E : quitter';
+      return '<b>PUPITRE</b> · la pince est occupée… · E : quitter';
+    }
+    if (this.nearPupitre()) return fo.op && fo.op !== id ? 'Pupitre occupé par un autre grutier' : '<b>E</b> : prendre les commandes de la pince';
     const carried = (this.fos || []).find((f) => f.s === 2 && f.c === id);
     if (carried) return this.nearCounter() ? `<b>E</b> : VENDRE ${FOSSILS[carried.t].name.toLowerCase()} (état ${Math.round(carried.hp)} %)` : `Tu portes : <b>${FOSSILS[carried.t].name}</b> · va au comptoir <b>EXPERTISE</b> (E = poser)`;
     const fl = this.nearestFloor(); if (fl) return `<b>E</b> : ramasser ${FOSSILS[fl.t].name.toLowerCase()}`;
@@ -1096,7 +1256,9 @@ export class FossilMode {
     if (sh >= 0) { const lv = (this.g.st.fo.up || [0, 0, 0])[sh], U = UPG[sh]; return lv >= U.max ? `${U.name} : niveau max !` : `<b>E</b> : acheter <b>${U.name}</b> (${U.desc}) pour <b>${fmtM(upPrice(sh, lv))} 💰</b>`; }
     const cl = this.nearCall(); if (cl >= 0) return `<b>E</b> : acheter un rocher <b>${SIZES[cl].name}</b> (${PRICE[cl] ? PRICE[cl] + ' 💰' : 'gratuit'}${cl === 3 ? ', fossile rare garanti' : ''})${this.phase === 'jeu' ? ' (la pince lâche celui-ci, ses fossiles encore dedans sont perdus)' : ''}`;
     if (this.target?.fossil >= 0) return '<span class="warn">Attention, c\'est le fossile ! Le marteau l\'abîme, prends le <b>pic</b> (clic droit).</span>';
-    if (this.phase === 'desc') return 'Le nouveau rocher arrive…';
+    if (this.phase === 'desc') return 'Le nouveau rocher arrive du fond du tunnel…';
+    if (this.phase === 'livre') return fo.op ? 'Le grutier amène le rocher…' : `Le rocher attend sous la pince : monte au <b>pupitre</b> (balcon) pour l'amener${fo.idle > 8 ? ' · la pince le livre toute seule' : ` · sinon la pince le livre seule dans ${Math.max(0, Math.ceil(8 - (fo.idle || 0)))} s`}`;
+    if (this.phase === 'monte') return 'La pince repart chercher un rocher au fond du tunnel…';
     return '';
   }
   drawShop(up) {
@@ -1115,7 +1277,7 @@ export class FossilMode {
   }
 
   // ======================= l'hôte =======================
-  static init(seed) { return { s: 'desc', t: 0, n: 1, size: 0, seed, money: 0, up: [0, 0, 0], f: null, pp: [], ppBy: {}, col: [] }; }
+  static init(seed) { return { s: 'desc', t: 0, n: 1, size: 0, seed, money: 0, up: [0, 0, 0], f: null, pp: [], ppBy: {}, col: [], cx: 64, cr: Math.PI / 2, op: 0, idle: 0 }; }
   hostEnsure(fo) {
     this.setRock(fo.seed, fo.n, fo.size ?? 1);
     if (!fo.f) fo.f = this.R.fos.map(() => [0, 100, 0, 0, 0]);
@@ -1124,7 +1286,32 @@ export class FossilMode {
     this.hostEnsure(fo);
     fo.t += dt;
     const g = this.g;
-    if (fo.s === 'desc' && fo.t > 3.2) { fo.s = 'jeu'; fo.t = 0; }
+    if (fo.cx == null) { fo.cx = 0; fo.cr = 0; fo.op = 0; fo.idle = 0; }
+    // le grutier est-il toujours là ?
+    if (fo.op && !g.solo && !g.net.roster.some((p) => p.id === fo.op && p.online !== false)) fo.op = 0;
+    const C = this.ctl && performance.now() - this.ctl.at < 600 ? this.ctl : { mx: 0, mz: 0 };
+    const opOn = !!fo.op;
+    // le rocher sort du noir et vient jusqu'à l'entrée du tunnel
+    if (fo.s === 'desc') { fo.cx = Math.max(MOUTH, fo.cx - 9 * dt); if (fo.cx <= MOUTH) { fo.s = 'livre'; fo.t = 0; fo.idle = 0; g.sayAll('fo_attend'); } }
+    // il attend le grutier ; personne au pupitre : la pince le livre toute seule
+    if (fo.s === 'livre') {
+      if (opOn) {
+        fo.idle = 0; fo.auto = 0;
+        fo.cx = Math.max(-3, Math.min(MOUTH + 6, fo.cx - C.mz * 7 * dt)); // Z : vers la grille (vers -x)
+        fo.cr = (fo.cr - C.mx * 1.0 * dt) % (Math.PI * 2);
+      } else {
+        fo.idle += dt;
+        if (fo.idle > 8) {
+          fo.auto = 1; fo.cx += Math.sign(-fo.cx) * Math.min(Math.abs(fo.cx), 9 * dt);
+          const d = angTo(fo.cr, 0); fo.cr += Math.sign(d) * Math.min(Math.abs(d), 0.9 * dt);
+          if (Math.abs(fo.cx) < 0.01 && Math.abs(angTo(fo.cr, 0)) < 0.01) { fo.s = 'pose'; fo.t = 0; }
+        }
+      }
+    }
+    // il descend sur la grille
+    if (fo.s === 'pose') { fo.cx *= Math.exp(-dt * 6); if (fo.t > 1.0) { fo.cx = 0; fo.s = 'jeu'; fo.t = 0; fo.auto = 0; } }
+    // pendant qu'on tape, le grutier peut tourner le bloc
+    if (fo.s === 'jeu' && opOn && C.mx) fo.cr = (fo.cr - C.mx * 0.6 * dt) % (Math.PI * 2);
     if (fo.s === 'jeu' && fo.f.length && fo.f.every((e) => e[0] >= 3 && e[0] !== 2)) { fo.s = 'ouvre'; fo.t = 0; g.sayAll('fo_fin'); }
     if (fo.s === 'ouvre' && fo.t > 1.0) {
       fo.s = 'chute'; fo.t = 0;
@@ -1133,7 +1320,9 @@ export class FossilMode {
       if (bonus) { fo.money += bonus; fo.bonus = bonus; }
     }
     if (fo.s === 'chute' && fo.t > 2.4) { fo.s = 'monte'; fo.t = 0; }
-    if (fo.s === 'monte' && fo.t > 1.7) {
+    if (fo.s === 'monte' && fo.t > 1.0) fo.cx = Math.min(TUN_X, fo.cx + 20 * dt); // la pince vide repart chercher le suivant au fond du tunnel
+    if (fo.s === 'monte' && fo.cx >= TUN_X) {
+      fo.cr = Math.PI / 2; // dans le tunnel le rocher passe dans le sens de la longueur
       fo.n++; fo.seed = 1 + Math.floor(Math.random() * 1e9); fo.size = fo.next ?? 0; /* sans achat : un petit rocher gratuit */ fo.next = null; fo.s = 'desc'; fo.t = 0; fo.pp = []; fo.ppBy = {}; fo.f = null; fo.bonus = 0;
       this.hostEnsure(fo);
       g.sayAll('fo_rocher', String(fo.n));
@@ -1171,7 +1360,8 @@ export class FossilMode {
         const dir = new THREE.Vector3(wp.x - ROCK.x, 0, wp.z - ROCK.z); if (dir.lengthSq() < 0.01) dir.set(Math.random() - 0.5, 0, Math.random() - 0.5); dir.normalize();
         // il atterrit juste à côté du rocher (dehors), même pour un rocher énorme
         const hx = this.R.ax * this.S * 0.95 + 1.1, hz = this.R.az * this.S * 0.95 + 1.1;
-        const land = new THREE.Vector3(ROCK.x, 0, ROCK.z).addScaledVector(dir, 1 / Math.max(Math.abs(dir.x) / hx, Math.abs(dir.z) / hz) + Math.random() * 0.4);
+        const cr = fo.cr || 0, dlx = dir.x * Math.cos(cr) - dir.z * Math.sin(cr), dlz = dir.x * Math.sin(cr) + dir.z * Math.cos(cr);
+        const land = new THREE.Vector3(ROCK.x, 0, ROCK.z).addScaledVector(dir, 1 / Math.max(Math.abs(dlx) / hx, Math.abs(dlz) / hz) + Math.random() * 0.4);
         e[0] = 1; e[2] = +land.x.toFixed(2); e[3] = +land.z.toFixed(2);
         if (!(g.cool.foTrouve > 0)) { g.cool.foTrouve = 6; g.sayAll('fo_trouve'); }
       }
@@ -1192,6 +1382,13 @@ export class FossilMode {
       g.net.broadcast('fsold', { type: f.t, hp: e[1], value, n: fo.n, name: g.solo ? g.myName : g.nameOf(from) });
       g.sayAll(value >= 800 ? 'fo_jackpot' : 'fo_vendu');
     }
+    if (m.a === 'fop') { // prendre / lâcher les commandes du pupitre
+      if (m.on && !fo.op) fo.op = from;
+      if (!m.on && fo.op === from) fo.op = 0;
+      return;
+    }
+    if (m.a === 'fctl' && fo.op === from) { this.ctl = { mx: Math.max(-1, Math.min(1, +m.mx || 0)), mz: Math.max(-1, Math.min(1, +m.mz || 0)), at: performance.now() }; return; }
+    if (m.a === 'fpose' && fo.op === from && fo.s === 'livre' && Math.abs(fo.cx) < 2.5) { fo.s = 'pose'; fo.t = 0; return; }
     if (m.a === 'fcall') {
       const k = Math.max(0, Math.min(3, m.k | 0));
       if (fo.money < PRICE[k]) { g.net.to(from, 'fcall', { k, ok: 0 }); return; }

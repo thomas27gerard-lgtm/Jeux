@@ -422,3 +422,12 @@ export function cathDrip() {
   for (let k = 0; k < 4; k++) tone(f, 0.09, { type: 'sine', gain: g * 0.55 ** k, to: f * 0.6, at: k * 0.23 });
   if (Math.random() < 0.25) noise(2.2, { type: 'bandpass', freq: 180 + Math.random() * 120, q: 3, gain: 0.05, attack: 0.6, sweep: 90, at: 0.3 }); // grincement lointain du métal
 }
+
+// la gelée bleue qui gicle sous le marteau (splotch gluant, un peu exagéré)
+export function squelch(pos, k = 1) {
+  if (!ctx) return;
+  const p = panner(pos), j = 0.85 + Math.random() * 0.3;
+  noise(0.22 * k + 0.08, { type: 'lowpass', freq: 1400 * j, sweep: 220, gain: 0.35 * k, attack: 0.004, dest: p });
+  tone(320 * j, 0.14, { type: 'sine', gain: 0.22 * k, to: 90, attack: 0.003, dest: p });
+  tone(180 * j, 0.1, { type: 'triangle', gain: 0.12 * k, to: 420, at: 0.06, dest: p }); // le « bloup » qui remonte
+}
