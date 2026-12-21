@@ -120,7 +120,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyG') mineFlag = true;
     if (e.code === 'KeyP') prevFlag = true;
     if (e.code === 'Tab') seatFlag = 'next';
-    if (/^Digit[1-4]$/.test(e.code)) seatFlag = +e.code.slice(5) - 1;
+    if (/^Digit[1-5]$/.test(e.code)) seatFlag = +e.code.slice(5) - 1;
   }
   if (e.code === 'Tab') e.preventDefault();
   keys.add(e.code);

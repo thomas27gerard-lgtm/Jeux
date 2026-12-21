@@ -25,7 +25,10 @@ const SUB = 0.34; // taille d'un petit morceau (m)
 // (au centre de la nef de la cathédrale de Lindomitus, voir cathedral.js)
 export const ROCK = { x: 0, z: 0, cy: 1.55 };
 export const COUNTER = { x: 0, z: -10.2 };
-export const SHOP = [{ x: -5, z: 10 }, { x: 0, z: 10 }, { x: 5, z: 10 }];
+export const CART = { x: 12, z: -12.2, out: -24, cap: 150 }; // le chariot à débris : sur des rails qui filent dans une encoche du mur sud
+const CRANK = { x: 13.9, z: -11.3 };
+const SHOVEL_CAP = 15;
+export const SHOP = [{ x: -5, z: 10 }, { x: 0, z: 10 }, { x: 5, z: 10 }, { x: -9.5, z: 10 }];
 export const CALL = [{ x: 35, z: -5.6 }, { x: 35, z: -7.6 }, { x: 35, z: -9.6 }, { x: 35, z: -11.6 }]; // près de l'entrée sombre du tunnel // boutons « acheter un rocher » (petit, moyen, géant, spécial)
 export const SIZES = [{ name: 'PETIT', s: 4.25 }, { name: 'MOYEN', s: 6.25 }, { name: 'GÉANT', s: 8.5 }, { name: 'SPÉCIAL', s: 6.25 }]; // ×5 (Thomas)
 // on achète les rochers : le petit est gratuit, le spécial contient un fossile rare
@@ -46,7 +49,9 @@ export const UPG = [
   { k: 'force', name: 'Marteau lourd', desc: '+25 % de force', base: 200, max: 5 },
   { k: 'taille', name: 'Grosse tête', desc: 'cratères 15 % plus grands', base: 250, max: 5 },
   { k: 'velours', name: 'Gants de velours', desc: 'fossiles 20 % moins abîmés', base: 150, max: 4 },
+  { k: 'scanner', name: 'Scanner', desc: 'outil 5 : sonar à artefacts', base: 400, max: 1 },
 ];
+const SCAN_R = 3.2; // portée du scanner (m) : il faut faire le tour du rocher
 export const upPrice = (k, lvl) => Math.round(UPG[k].base * 2 ** lvl);
 
 // les trésors du rocher (DA « Gloire à Lindomitus ») : pas de fossiles terrestres, mais les restes de l'Ordre ancien
@@ -325,11 +330,13 @@ function gemMesh(t, s) {
 // la peinture de la statue : le corps en pierre, la tête (et le col) en or, les yeux bleus qui brillent.
 // La texture du modèle ne sert plus que pour les reliefs (sa luminosité) ; hauteur du modèle = 0..1.
 const IDOL_NECK = 0.742;
+const IDOL_U = { uFlare: { value: 0 } };
 function idolMat(src) {
   const m = new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, roughness: 1, metalness: 1, envMapIntensity: 1.2 });
   m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, IDOL_U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vIY;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvIY = position.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vIY;\nfloat iGold; float iEye;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vIY;\nuniform float uFlare;\nfloat iGold; float iEye;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 tx = diffuseColor.rgb; float lum = dot(tx, vec3(0.299, 0.587, 0.114));
         iGold = smoothstep(${IDOL_NECK.toFixed(3)}, ${(IDOL_NECK + 0.012).toFixed(3)}, vIY);
@@ -339,7 +346,7 @@ function idolMat(src) {
         diffuseColor.rgb = mix(mix(stone, gold, iGold), vec3(0.05, 0.3, 1.0), iEye);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.88, 0.32, iGold);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.0, 0.8, iGold) * (1.0 - iEye);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += iEye * vec3(0.02, 0.25, 1.4) * 1.6;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += iEye * vec3(0.02, 0.25, 1.4) * (1.6 + uFlare * 14.0) + iGold * uFlare * vec3(0.12, 0.07, 0.01);');
   };
   return m;
 }
@@ -372,6 +379,10 @@ export class FossilMode {
       const m = gl.scene; m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.material = idolMat(o.material); } });
       m.scale.setScalar(20.5); m.position.set(CATH.IDOL_X, 1.5, 0); m.rotation.y = Math.PI / 2;
       this.root.add(m); this.idolModel = m;
+      // deux halos bleus sur les yeux : faibles au repos, éclatants quand une offrande est acceptée
+      const et = canvasTex(64, 64, (c, w, h) => { const gr = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.2, '#9fd0ff'); gr.addColorStop(0.5, '#2a70ff55'); gr.addColorStop(1, '#0040ff00'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
+      this.eyeS = [-1, 1].map((sx) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: et, color: 0x6aaaff, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })); sp.position.set(sx * 0.028, 0.865, 0.108); sp.scale.setScalar(0.03); m.add(sp); return sp; });
+      this.eyeL = new THREE.PointLight(0x3a8cff, 0, 9, 1.5); this.eyeL.position.set(CATH.IDOL_X + 3.2, 19.3, 0); this.root.add(this.eyeL);
       const old = this.g.arena?.cath?.idol; if (old) old.visible = false;
     }, undefined, () => {});
   }
@@ -379,7 +390,7 @@ export class FossilMode {
   dispose() {
     A.stopMusic();
     this.scene.remove(this.root);
-    this.g.camera.remove(this.hammer); this.g.camera.remove(this.lance); this.g.camera.remove(this.bucketM);
+    this.g.camera.remove(this.hammer); this.g.camera.remove(this.lance); this.g.camera.remove(this.bucketM); if (this.scanM) this.g.camera.remove(this.scanM);
     A.charge(0);
     for (const id of ['fohud', 'fo-cross', 'fo-card', 'fo-tools']) document.getElementById(id)?.remove();
     document.getElementById('cross')?.classList.remove('hidden');
@@ -429,7 +440,7 @@ export class FossilMode {
     this.shopSigns = [];
     SHOP.forEach((s, k) => {
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 1.0, 8), M({ color: 0x3d3847, roughness: 0.85 })); base.position.set(s.x, 0.5, s.z); base.castShadow = true; R.add(base);
-      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.14, 24), M({ color: [0xb46cff, 0x4fe3ff, 0x7dff6a][k], emissive: [0x5a2a90, 0x14708a, 0x2a8a20][k] })); btn.position.set(s.x, 1.07, s.z); R.add(btn);
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.14, 24), M({ color: [0xb46cff, 0x4fe3ff, 0x7dff6a, 0xffb02a][k], emissive: [0x5a2a90, 0x14708a, 0x2a8a20, 0x8a5010][k] })); btn.position.set(s.x, 1.07, s.z); R.add(btn);
       const c = document.createElement('canvas'); c.width = 512; c.height = 320;
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
       const pn = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.0), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); pn.position.set(s.x, 2.2, s.z + 0.05); pn.rotation.y = Math.PI; R.add(pn);
@@ -457,7 +468,60 @@ export class FossilMode {
       ...SHOP.map((s) => ({ x: s.x, y: 0.5, z: s.z, hx: 0.5, hy: 0.5, hz: 0.5, level: true })),
       ...CALL.map((s) => ({ x: s.x, y: 0.5, z: s.z, hx: 0.42, hy: 0.5, hz: 0.42, level: true })),
       { x: ROCK.x, y: ROCK.cy, z: ROCK.z, hx: 0.78, hy: 1.0, hz: 0.78, level: true, foRock: true },
+      { x: CRANK.x, y: 0.6, z: CRANK.z, hx: 0.2, hy: 0.6, hz: 0.2 },
     ];
+    this.buildCart();
+  }
+  // le chariot à débris, ses rails, l'encoche noire dans le mur sud et la manivelle
+  buildCart() {
+    const R = this.root, M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.6, ...o });
+    const iron = M({ color: 0x3a3a40, metalness: 0.75, roughness: 0.45 }), rust = M({ color: 0x5a3220, metalness: 0.5, roughness: 0.7 }), brass = M({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 }), wood = M({ color: 0x3a2616, roughness: 0.85 });
+    const W = -20, L = CART.z - W + 0.2;
+    for (const sx of [-0.55, 0.55]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, L), iron); r.position.set(CART.x + sx, 0.04, (CART.z + W) / 2 + 0.6); r.receiveShadow = true; R.add(r); }
+    for (let z = CART.z + 0.8; z > W; z -= 0.7) { const t = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.05, 0.22), wood); t.position.set(CART.x, 0.02, z); R.add(t); }
+    // l'encoche : un trou noir voûté dans le mur, avec un encadrement de laiton
+    const nw = 2.4, nh = 2.6, sh = new THREE.Shape(); sh.moveTo(-nw / 2, 0); sh.lineTo(nw / 2, 0); sh.lineTo(nw / 2, nh - nw / 2); sh.absarc(0, nh - nw / 2, nw / 2, 0, Math.PI, false); sh.closePath();
+    const hole = new THREE.Mesh(new THREE.ShapeGeometry(sh, 16), new THREE.MeshBasicMaterial({ color: 0x000000 })); hole.position.set(CART.x, 0, W + 0.32); R.add(hole);
+    const fr = new THREE.Mesh(new THREE.TubeGeometry((() => { const c = new THREE.CurvePath(); c.add(new THREE.LineCurve3(new THREE.Vector3(-nw / 2 - 0.1, 0, 0), new THREE.Vector3(-nw / 2 - 0.1, nh - nw / 2, 0))); c.add(new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, k) => { const a = Math.PI - (k / 12) * Math.PI; return new THREE.Vector3(Math.cos(a) * (nw / 2 + 0.1), nh - nw / 2 + Math.sin(a) * (nw / 2 + 0.1), 0); }))); c.add(new THREE.LineCurve3(new THREE.Vector3(nw / 2 + 0.1, nh - nw / 2, 0), new THREE.Vector3(nw / 2 + 0.1, 0, 0))); return c; })(), 60, 0.09, 6), brass);
+    fr.position.set(CART.x, 0, W + 0.34); R.add(fr);
+    const lamp = new THREE.PointLight(0xffa040, 10, 7, 1.6); lamp.position.set(CART.x, 3.2, W + 1.2); R.add(lamp);
+    const cl = new THREE.PointLight(0xffc070, 22, 8, 1.5); cl.position.set(CART.x + 1, 3.4, CART.z + 0.5); R.add(cl);
+    const sign = this.textSign?.('OFFRANDE DES DÉBRIS', '#e8d6a8', 2.6, 0.4); if (sign) { sign.position.set(CART.x, nh + 0.45, W + 0.36); R.add(sign); }
+    // le chariot
+    const cg = (this.cartG = new THREE.Group()); cg.position.set(CART.x, 0, CART.z); R.add(cg);
+    const bx = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true; cg.add(b); return b; };
+    bx(1.5, 0.08, 1.9, rust, 0, 0.45, 0);
+    for (const sx of [-1, 1]) bx(0.08, 0.75, 1.9, rust, sx * 0.71, 0.8, 0);
+    for (const sz of [-1, 1]) bx(1.5, 0.75, 0.08, rust, 0, 0.8, sz * 0.91);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) bx(0.1, 0.1, 0.1, brass, sx * 0.72, 1.2, sz * 0.92);
+    for (const sx of [-0.55, 0.55]) for (const sz of [-0.6, 0.6]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 14), iron); w.rotation.z = Math.PI / 2; w.position.set(sx, 0.22, sz); cg.add(w); }
+    this.cartFill = new THREE.Mesh(new THREE.BoxGeometry(1.32, 1, 1.74, 6, 1, 6), M({ color: 0x2a2420, roughness: 0.95, flatShading: true }));
+    { const p = this.cartFill.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setY(i, 0.5 + Math.random() * 0.25); this.cartFill.geometry.computeVertexNormals(); }
+    this.cartFill.position.y = 0.49; cg.add(this.cartFill);
+    // la manivelle
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.1, 0.3), iron); post.position.set(CRANK.x, 0.55, CRANK.z); R.add(post);
+    const wh = (this.crankW = new THREE.Group()); wh.position.set(CRANK.x - 0.2, 1.0, CRANK.z); R.add(wh);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.035, 8, 24), brass); rim.rotation.y = Math.PI / 2; wh.add(rim);
+    for (let k = 0; k < 4; k++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.74, 0.03), brass); sp.rotation.x = k * Math.PI / 4; wh.add(sp); }
+    const hdl = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.22, 8), wood); hdl.rotation.z = Math.PI / 2; hdl.position.set(-0.11, 0.38, 0); wh.add(hdl);
+    this.cartZ = CART.z;
+  }
+  cartVisuals(dt, fo) {
+    if (!this.cartG) return;
+    const t = fo.ck ? (fo.ckt || 0) : 0;
+    this.ckt = fo.ck ? (Math.abs((this.ckt || 0) - t) > 0.4 ? t : (this.ckt || 0) + dt) : 0;
+    const e = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, k = this.ckt;
+    const z = !fo.ck ? CART.z : k < 3 ? CART.z + (CART.out - CART.z) * e(k / 3) : CART.out + (CART.z - CART.out) * e((k - 3.4) / 3);
+    this.cartG.position.z = z;
+    const fill = fo.ck && k > 3 ? 0 : (fo.cart || 0) / CART.cap; this.cartFill.visible = fill > 0.01; this.cartFill.scale.y = Math.max(0.02, fill); this.cartFill.position.y = 0.49 + 0.45 * fill - 0.5 * fill;
+    if (fo.ck && k < 3) this.crankW.rotation.x -= dt * 6;
+    if (fo.ck && !this.ckSnd) { this.ckSnd = 1; A.crank(new THREE.Vector3(CRANK.x, 1, CRANK.z)); }
+    if (!fo.ck) this.ckSnd = 0;
+    // l'offrande acceptée : les yeux de la statue s'allument
+    this.flare = Math.max(0, (this.flare || 0) - dt);
+    const f = Math.min(1, this.flare / 1.2) * (0.85 + 0.15 * Math.sin(this.g.t * 18));
+    IDOL_U.uFlare.value = f; if (this.eyeL) this.eyeL.intensity = f * 30;
+    for (const sp of this.eyeS || []) { sp.material.opacity = 0.3 + f * 0.7; sp.scale.setScalar(0.03 + f * 0.09); }
   }
   addColliders(arena) { for (const c of this.colliders) arena.colliders.push(c); }
 
@@ -511,13 +575,14 @@ export class FossilMode {
     const m = new THREE.MeshStandardMaterial({ color: 0x0a3aa8, emissive: 0x0826a0, emissiveIntensity: 0.55, roughness: 0.4, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform float uWob; varying vec3 vJp;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform float uWob; varying vec3 vJp; attribute float aVis; varying float vVis;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-vJp = position;
+vJp = position; vVis = aVis;
 float jw = sin(uT * 2.3 + position.x * 9.0 + position.y * 7.0) * 0.5 + sin(uT * 3.4 + position.z * 8.0 - position.y * 5.0) * 0.5;
 transformed += normal * jw * (0.006 + 0.03 * uWob);`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform int uN; uniform vec4 uH[96]; varying vec3 vJp;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform int uN; uniform vec4 uH[96]; varying vec3 vJp; varying float vVis;')
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if (vVis < 0.5) discard;
 float jr = 9.0;
 for (int i = 0; i < 96; i++) { if (i >= uN) break; float d = distance(vJp, uH[i].xyz) - uH[i].w; jr = min(jr, d); }
 if (jr < 0.0) discard;`)
@@ -534,6 +599,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const ico = new THREE.IcosahedronGeometry(1, 5); ico.deleteAttribute('uv'); ico.deleteAttribute('normal');
     this.jellyTh = 0;
     const geo = mergeVertices(ico), p = geo.attributes.position, D = R.D, v = new THREE.Vector3();
+    const jb = this.jBase = new Float32Array(p.count * 6); // pour chaque point : la surface de la pierre dessous + sa normale
     const e = 0.01, grad = (x, y, z) => new THREE.Vector3(D(x + e, y, z) - D(x - e, y, z), D(x, y + e, z) - D(x, y - e, z), D(x, y, z + e) - D(x, y, z - e)).normalize().negate();
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i).normalize();
@@ -541,12 +607,15 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       for (let t = 0.05; t < 1.8; t += 0.04) if (D(v.x * t, v.y * t, v.z * t) < 0) { b = t; a = t - 0.04; break; }
       for (let k = 0; k < 10; k++) { const m = (a + b) / 2; if (D(v.x * m, v.y * m, v.z * m) > 0) a = m; else b = m; }
       const s = v.clone().multiplyScalar(a), n = grad(s.x, s.y, s.z);
+      jb.set([s.x, s.y, s.z, n.x, n.y, n.z], i * 6);
       const th = ((0.07 + 0.05 * vnoise(s.x * 4, s.y * 4, s.z * 4, R.ns + 40)) * 4.25 * 0.35 + 0.05) / R.S; this.jellyTh = Math.max(this.jellyTh || 0, th * 1.3); // ~20 à 35 cm d'épaisseur
       s.addScaledVector(n, th - Math.max(0, n.y) * th * 0.35); // un peu moins dessus : elle coule vers le bas
       if (n.y < -0.4) s.y -= (vnoise(s.x * 7, 0, s.z * 7, R.ns + 41) > 0.68 ? 0.05 : 0) * (-n.y); // des gouttes pendent dessous
       p.setXYZ(i, s.x, s.y, s.z);
     }
     geo.computeVertexNormals();
+    geo.setAttribute('aVis', new THREE.BufferAttribute(new Float32Array(p.count).fill(1), 1));
+    this.jGone = false; this.jDirty = true; this.jVisT = 0; this.jFull = 0;
     this.jelly = new THREE.Mesh(geo, this.jellyMat); this.jelly.renderOrder = 2; this.jelly.frustumCulled = false;
     this.loc.add(this.jelly);
     this.jellyU.uN.value = 0; this.jellyU.uWob.value = 0.3; this.jhKey = -1;
@@ -838,14 +907,26 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const hose = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16, Math.PI), blk); hose.position.set(0, -0.2, 0.12); hose.rotation.y = Math.PI / 2; L.add(hose);
     this.lanceTip = new THREE.Object3D(); this.lanceTip.position.set(0, 0.02, -0.88); L.add(this.lanceTip);
     L.position.set(0.26, -0.3, -0.45); L.rotation.set(0.04, 0.06, 0);
+    // la pelle : on ramasse les morceaux par terre et on les verse dans le chariot
     const B = (this.bucketM = new THREE.Group());
-    const pail = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 0.26, 16, 1, true), M({ color: 0x6a6e74, metalness: 0.7, roughness: 0.45, side: THREE.DoubleSide })); B.add(pail);
-    const bot = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), pail.material); bot.rotation.x = -Math.PI / 2; bot.position.y = -0.13; B.add(bot);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 6, 20), steel); rim.rotation.x = Math.PI / 2; rim.position.y = 0.13; B.add(rim);
-    const han = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.01, 6, 16, Math.PI), steel); han.position.y = 0.13; B.add(han);
-    this.bucketFill = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.13, 0.2, 12), M({ color: 0x2a2420, roughness: 0.95 })); this.bucketFill.position.y = -0.03; B.add(this.bucketFill);
-    B.position.set(0.3, -0.42, -0.6); B.rotation.set(0.25, 0, 0);
-    for (const o of [L, B]) { o.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.renderOrder = 10; } }); o.visible = false; this.g.camera.add(o); }
+    const wood = M({ color: 0x5a3a22, roughness: 0.8 }), iron = M({ color: 0x5a5e66, metalness: 0.75, roughness: 0.45, side: THREE.DoubleSide });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.9, 8), wood); shaft.rotation.x = Math.PI / 2; shaft.position.set(0, 0, 0.1); B.add(shaft);
+    const tgrip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.03), blk); tgrip.position.set(0, 0, 0.55); B.add(tgrip);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.015, 0.3), iron); blade.position.set(0, -0.02, -0.48); B.add(blade);
+    for (const sx of [-1, 1]) { const lip = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.06, 0.3), iron); lip.position.set(sx * 0.14, 0.005, -0.48); B.add(lip); }
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.015), iron); back.position.set(0, 0.01, -0.335); B.add(back);
+    this.bucketFill = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), M({ color: 0x2a2420, roughness: 0.95, flatShading: true })); this.bucketFill.scale.set(1.1, 0.5, 1.1); this.bucketFill.position.set(0, 0.0, -0.48); B.add(this.bucketFill);
+    B.position.set(0.28, -0.34, -0.35); B.rotation.set(-0.35, 0.05, 0);
+    // le scanner : un boîtier de laiton avec une antenne en coupelle et un petit écran
+    const SC = (this.scanM = new THREE.Group());
+    const brass = M({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 });
+    const sb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.22), brass); SC.add(sb);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.07), (this.scanScr = new THREE.MeshBasicMaterial({ color: 0x0a3a2a }))); scr.rotation.x = -Math.PI / 2 + 0.3; scr.position.set(0, 0.052, 0.03); SC.add(scr);
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.4), M({ color: 0x9aa3ad, metalness: 0.85, roughness: 0.3, side: THREE.DoubleSide })); dish.rotation.x = -Math.PI / 2; dish.position.set(0, 0.01, -0.17); SC.add(dish);
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), steel); ant.rotation.x = Math.PI / 2; ant.position.set(0, 0.01, -0.2); SC.add(ant);
+    const sgrip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.06), blk); sgrip.position.set(0, -0.1, 0.06); sgrip.rotation.x = 0.3; SC.add(sgrip);
+    SC.position.set(0.24, -0.28, -0.45); SC.rotation.set(0.1, 0.05, 0);
+    for (const o of [L, B, SC]) { o.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.renderOrder = 10; } }); o.visible = false; this.g.camera.add(o); }
     this.tool = 1; this.bucket = 0; this.sprT = 0; this.scoopT = 0; this.praying = false; this.prayFx = 0;
   }
   setTool(k) {
@@ -884,6 +965,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   }
   // la gelée couvre-t-elle encore ce point (près de la surface, pas dans un trou) ?
   jellyAt(p, extra = 0) {
+    if (this.jGone || this.g.st.fo?.jx) return false;
     if (!this.R || this.R.D(p.x, p.y, p.z) > this.R.t2 + 0.02) return false;
     for (const h of this.g.st.fo?.jh || []) if (Math.hypot(p.x - h[0], p.y - h[1], p.z - h[2]) < h[3] + extra) return false;
     return true;
@@ -891,19 +973,98 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   syncJelly(fo) {
     const U = this.jellyU, jh = fo.jh || []; if (!U) return;
     let key = jh.length; for (const h of jh) key += h[3];
-    if (key === this.jhKey) return; this.jhKey = key;
+    if (key === this.jhKey) return; this.jhKey = key; this.jDirty = true;
     const H = U.uH.value, n = Math.min(jh.length, H.length);
     for (let i = 0; i < n; i++) H[i].set(jh[i][0], jh[i][1], jh[i][2], jh[i][3]);
     if (n > (U.uN.value || 0)) U.uWob.value = Math.min(1.5, U.uWob.value + 0.25);
     U.uN.value = n;
   }
+  // la gelée n'a plus de sens là où il n'y a plus de pierre dessous ; et quand il n'en reste qu'un petit bout, elle part toute seule
+  updateJellyVis(dt, fo) {
+    if (!this.jelly || !this.jBase || !this.R) return;
+    if (this.jGone) return;
+    if (fo.jx) { this.clearJelly(this.phase === 'jeu'); return; }
+    this.jVisT -= dt; if (!this.jDirty || this.jVisT > 0) return;
+    this.jDirty = false; this.jVisT = 0.35;
+    const a = this.jelly.geometry.attributes.aVis, jb = this.jBase, n = a.count, h = this.h, jh = fo.jh || [];
+    let vis = 0;
+    for (let i = 0; i < n; i++) {
+      const o = i * 6, x = jb[o], y = jb[o + 1], z = jb[o + 2], nx = jb[o + 3], ny = jb[o + 4], nz = jb[o + 5];
+      let sup = false;
+      for (const k of [0.6, 1.5, 2.5, 4]) if (this.sample(x - nx * h * k, y - ny * h * k, z - nz * h * k) > 0) { sup = true; break; }
+      let on = sup;
+      if (on) for (const q of jh) if ((x - q[0]) ** 2 + (y - q[1]) ** 2 + (z - q[2]) ** 2 < q[3] * q[3]) { on = false; break; }
+      a.array[i] = on ? 1 : 0; if (on) vis++;
+    }
+    a.needsUpdate = true;
+    if (!this.jFull) this.jFull = Math.max(1, vis);
+    // il en reste moins de 15 % : on retire tout le reste d'un coup
+    if (vis < this.jFull * 0.15) { this.clearJelly(true); if (this.g.isHost && this.g.hs?.fo) this.g.hs.fo.jx = 1; }
+  }
+  clearJelly(fx) {
+    this.jGone = true; if (this.jelly) this.jelly.visible = false;
+    if (fx && this.rock.visible) {
+      const c = this.toWorld(new THREE.Vector3(0, 0, 0)), g = this.g;
+      A.squelch(c, 0.8);
+      for (let k = 0; k < 40; k++) g.fx.spawn(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * this.S * 1.6, (Math.random() - 0.5) * this.S, (Math.random() - 0.5) * this.S * 1.6)), { color: k % 2 ? 0x2a86ff : 0x9fdcff, size: 0.15 + Math.random() * 0.2, grow: 0.5, life: 0.9, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 3, (Math.random() - 0.5) * 3) });
+      g.hud.pop('La gelée bleue est partie : <b>tapez !</b>', 0);
+    }
+  }
   // le seau : on ramasse les morceaux tombés par terre, puis on les vend au comptoir
+  // le scanner : un ping, une bulle qui s'étend, les artefacts à portée s'allument en points à travers la pierre
+  scanUpdate(dt, click) {
+    const g = this.g;
+    this.scanCd = Math.max(0, (this.scanCd || 0) - dt);
+    if (this.scanScr) this.scanScr.color.setHex(this.scanCd > 0 ? 0x103a60 : (g.t % 1 < 0.5 ? 0x1aff8a : 0x0a7a40));
+    // les points et la bulle
+    for (let i = (this.scanDots || []).length - 1; i >= 0; i--) {
+      const d = this.scanDots[i]; d.t += dt;
+      if (d.ring) { const k = d.t / 0.55; d.m.scale.setScalar(0.2 + k * SCAN_R * 2); d.m.material.opacity = 0.35 * (1 - k); if (k >= 1) { this.root.remove(d.m); d.m.material.dispose(); this.scanDots.splice(i, 1); } continue; }
+      if (d.t < d.at) { d.m.visible = false; continue; }
+      d.m.visible = true; const u = d.t - d.at, life = 2.8;
+      if (d.f) d.m.position.copy(this.toWorld(new THREE.Vector3(...d.f.p)));
+      d.m.material.opacity = Math.min(1, u * 6) * (u > life - 0.8 ? Math.max(0, (life - u) / 0.8) : 1) * (0.75 + 0.25 * Math.sin(u * 14));
+      if (u > life) { this.root.remove(d.m); d.m.material.dispose(); this.scanDots.splice(i, 1); }
+    }
+    if (!click || this.scanCd > 0) return;
+    this.scanCd = 1.2; A.sonar();
+    const cam = g.camera, fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), o = cam.position.clone().addScaledVector(fwd, 0.6);
+    this.scanDots = this.scanDots || [];
+    const ring = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 12), new THREE.MeshBasicMaterial({ color: 0x3affb0, transparent: true, opacity: 0.35, wireframe: true, depthWrite: false })); ring.position.copy(o); this.root.add(ring); this.scanDots.push({ m: ring, t: 0, ring: true });
+    if (!this.rock.visible || this.phase === 'monte' || this.phase === 'vide') return;
+    let n = 0;
+    for (const f of this.fos || []) {
+      if (f.s !== 0) continue;
+      const wp = this.toWorld(new THREE.Vector3(...f.p)), dist = wp.distanceTo(o);
+      if (dist > SCAN_R) continue;
+      if (!this.dotTex) this.dotTex = canvasTex(64, 64, (c, w, h) => { const gr = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.25, '#ffffffcc'); gr.addColorStop(1, '#ffffff00'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
+      const col = new THREE.Color(FOSSILS[f.t].g || 0x3affb0);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dotTex, color: col, transparent: true, opacity: 0, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp.material.toneMapped = false; sp.scale.setScalar(0.9); sp.renderOrder = 20; sp.position.copy(wp); this.root.add(sp);
+      const at = 0.12 + dist / SCAN_R * 0.45; this.scanDots.push({ m: sp, t: 0, at, f }); A.sonarEcho(at, 1.25 - dist / SCAN_R * 0.4); n++;
+    }
+    if (!n) g.hud.pop('Scanner : rien par ici… fais le tour du rocher', 0);
+  }
+  nearCart() { const p = this.g.me.pos; return Math.hypot(p.x - CART.x, p.z - CART.z) < 2.6 && !this.g.st.fo?.ck; }
+  nearCrank() { const p = this.g.me.pos; return Math.hypot(p.x - CRANK.x, p.z - CRANK.z) < 1.8; }
   scoop(dt, on) {
-    const g = this.g, me = g.me, CAP = 80;
-    this.bucketFill.scale.y = Math.max(0.02, this.bucket / CAP); this.bucketFill.position.y = -0.13 + 0.1 * this.bucketFill.scale.y + 0.005;
-    this.bucketM.rotation.x = 0.25 + (on ? Math.sin(g.t * 14) * 0.15 : 0);
+    const g = this.g, me = g.me, CAP = SHOVEL_CAP;
+    const k = this.bucket / CAP; this.bucketFill.visible = k > 0.01; this.bucketFill.scale.set(0.5 + k * 0.7, 0.2 + k * 0.6, 0.5 + k * 0.7);
+    this.pourT = Math.max(0, (this.pourT || 0) - dt);
+    this.bucketM.rotation.x = -0.35 + (this.pourT > 0 ? -Math.sin((this.pourT / 0.5) * Math.PI) * 0.9 : on ? Math.sin(g.t * 14) * 0.12 : 0);
+    this.bucketM.rotation.z = this.pourT > 0 ? Math.sin((this.pourT / 0.5) * Math.PI) * 0.9 : 0;
     if (!on) return;
-    if (this.bucket >= CAP) { if (!(this.fullT > 0)) { this.fullT = 2; g.hud.pop('Seau plein ! Va le vendre au comptoir <b>EXPERTISE</b> (E)', 0); } this.fullT -= dt; return; }
+    // près du chariot : on verse la pelle dedans
+    if (this.bucket > 0 && this.nearCart()) {
+      if (this.pourT > 0) return;
+      const fo = g.st.fo || {}, room = CART.cap - (fo.cart || 0);
+      if (room <= 0) { if (!(this.fullT > 0)) { this.fullT = 2; A.nope(); g.hud.pop('Le chariot est plein : tourne la <b>manivelle</b> (E) pour l\'envoyer à Lindomitus', 0); } this.fullT -= dt; return; }
+      const v = Math.min(room, Math.round(this.bucket)); g.net.act('fpelle', { v }); this.bucket -= v; this.pourT = 0.5;
+      const c = new THREE.Vector3(CART.x, 1.2, CART.z); A.pebble(c, 0.08, 10); g.fx.dust(c, 1);
+      for (let j = 0; j < 10; j++) this.chunk(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.6, (Math.random() - 0.5) * 0.6)), new THREE.Vector3((Math.random() - 0.5), -1, (Math.random() - 0.5)), 0.06 + Math.random() * 0.05, new THREE.Color(0x2a2420));
+      return;
+    }
+    if (this.bucket >= CAP) { if (!(this.fullT > 0)) { this.fullT = 2; g.hud.pop('Pelle pleine ! Va la verser dans le <b>chariot</b> (clic gauche à côté)', 0); } this.fullT -= dt; return; }
     this.scoopT -= dt; if (this.scoopT > 0) return; this.scoopT = 0.08;
     const R2 = 2.2 * 2.2, m0 = new THREE.Matrix4().makeScale(0, 0, 0);
     let got = 0;
@@ -921,7 +1082,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (got) { A.pebble(me.pos, 0.06, 3 + got); g.fx.dust(me.pos.clone().setY(me.pos.y + 0.1), 1); }
   }
   onSeau(m) {
-    A.cash(false); this.moneyPop(`+${m.v} 💰 (seau de ${String(m.name || '').replace(/[<>&]/g, '')})`, 0xd8c8a8);
+    A.cash(false); this.moneyPop(m.cart ? `+${m.v} 💰 (chariot de débris)` : `+${m.v} 💰 (seau de ${String(m.name || '').replace(/[<>&]/g, '')})`, 0xd8c8a8);
   }
   // prier Lindomitus : à genoux, vue de l'extérieur
   setPray(on) {
@@ -1000,18 +1161,21 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     }
     // outils : 1 petit marteau, 2 grosse masse, 3 jet d'eau, 4 seau (Tab = suivant) ; G = prier
     if (input.seatPressed != null && me.mode === 'foot' && !this.atP && !this.praying) {
-      const k = input.seatPressed === 'next' ? (this.tool + 1) % 4 : input.seatPressed;
-      if (k >= 0 && k < 4 && k !== this.tool) this.setTool(k);
+      const nT = (fo.up || [])[3] ? 5 : 4;
+      const k = input.seatPressed === 'next' ? (this.tool + 1) % nT : input.seatPressed;
+      if (k === 4 && nT < 5) { A.nope(); g.hud.big('Scanner pas encore acheté', '#ff9a5a', 1.6, 'Il se débloque à la boutique (socle orange)'); }
+      else if (k >= 0 && k < nT && k !== this.tool) this.setTool(k);
       input.seatPressed = null;
     }
     if (input.minePressed && me.mode === 'foot' && !this.atP) this.setPray(!this.praying);
     if (this.praying && me.mode !== 'foot') this.praying = false;
     if (this.praying) { input.mx = 0; input.mz = 0; input.jumpPressed = false; this.prayGlow(me.pos, real, 'me'); }
     const foot = me.mode === 'foot' && !this.carryingMine() && !this.atP && !this.praying;
-    this.hammer.visible = foot && this.tool < 2; this.lance.visible = foot && this.tool === 2; this.bucketM.visible = foot && this.tool === 3;
+    this.hammer.visible = foot && this.tool < 2; this.lance.visible = foot && this.tool === 2; this.bucketM.visible = foot && this.tool === 3; this.scanM.visible = foot && this.tool === 4;
     if (this.tool === 1) this.hammer.scale.setScalar(0.95); else this.hammer.scale.setScalar(0.55);
     if (foot && this.tool === 2) this.spray(real, input.mouseL);
     if (foot && this.tool === 3) this.scoop(real, input.mouseL);
+    this.scanUpdate(real, foot && this.tool === 4 && input.mouseL);
     // viser
     const cam = g.camera, fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
     this.target = foot ? this.aim(cam.position.clone(), fwd) : null;
@@ -1064,6 +1228,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const crossed = this.carve(h.x, h.y, h.z, h.r, h.am);
     this.log.push([h.u, h.x, h.y, h.z, h.r, h.am]);
     this.expCache = this.fos.map((f) => (f.s === 0 ? this.exposure(f) : 1));
+    this.jDirty = true;
     this.hitFx(h, crossed, mine);
     return true;
   }
@@ -1215,12 +1380,18 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const g = this.g, me = g.me, id = g.myId();
     const carried = (this.fos || []).find((f) => f.s === 2 && f.c === id);
     if (carried) {
-      if (this.nearCounter()) g.net.act('fsell', { i: carried.i });
+      if (this.nearStatue()) g.net.act('fsell', { i: carried.i });
       else { const f = new THREE.Vector3(-Math.sin(me.yaw), 0, -Math.cos(me.yaw)).multiplyScalar(0.9).add(me.pos); g.net.act('fdrop', { i: carried.i, x: +f.x.toFixed(2), z: +f.z.toFixed(2) }); }
       return true;
     }
     if (this.atP) { g.net.act('fop', { on: 0 }); return true; }
-    if (this.tool === 3 && this.bucket > 0 && this.nearCounter()) { g.net.act('fseau', { v: Math.round(this.bucket) }); this.bucket = 0; return true; }
+    if (this.nearCrank()) {
+      const fo = g.st.fo || {};
+      if (fo.ck) { A.nope(); g.hud.big('Le chariot est déjà parti', '#ff9a5a', 1.2); }
+      else if ((fo.cart || 0) < CART.cap) { A.nope(); g.hud.big('Le chariot n\'est pas plein', '#ff9a5a', 1.6, `${Math.round(fo.cart || 0)} / ${CART.cap} : remplis-le à la pelle (outil 4)`); }
+      else g.net.act('fmanivelle');
+      return true;
+    }
     if (this.nearPupitre()) { if (g.st.fo.op && g.st.fo.op !== id) { A.nope(); g.hud.big('Pupitre occupé', '#ff9a5a', 1.2); } else g.net.act('fop', { on: 1 }); return true; }
     const fl = this.nearestFloor(); if (fl) { g.net.act('fgrab', { i: fl.i }); return true; }
     const sh = this.nearShop(); if (sh >= 0) { g.net.act('fbuy', { k: sh }); return true; }
@@ -1229,6 +1400,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   }
   nearPupitre() { const p = this.g.me.pos; return p.y > 2.6 && Math.hypot(p.x - OPS.x, p.z - OPS.z) < 2.2; }
   nearCall() { const p = this.g.me.pos; let b = -1, bd = 1.6; CALL.forEach((s, k) => { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < bd) { bd = d; b = k; } }); return b; }
+  nearStatue() { const p = this.g.me.pos; return p.x < -22 && p.x > -28.5 && Math.abs(p.z) < 10.5; }
   nearCounter() { const p = this.g.me.pos; return Math.abs(p.x - COUNTER.x) < 2.8 && p.z > COUNTER.z && p.z - COUNTER.z < 2.2; }
   nearShop() { const p = this.g.me.pos; let b = -1, bd = 1.7; SHOP.forEach((s, k) => { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < bd) { bd = d; b = k; } }); return b; }
   nearestFloor() { const p = this.g.me.pos; let b = null, bd = 1.9; for (const f of this.fos || []) { if (f.s !== 1) continue; const d = Math.hypot(p.x - f.x, p.z - f.z); if (d < bd) { bd = d; b = f; } } return b; }
@@ -1245,7 +1417,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const q = Math.max(-0.08, Math.min(0.08, w.sq * 0.02));
     this.loc.scale.set(this.S * (1 + q * 0.5), this.S * (1 - q), this.S * (1 + q * 0.5));
     this.flashK *= Math.exp(-real * 18); this.rockMat.emissiveIntensity = this.flashK;
-    this.syncJelly(fo0);
+    this.syncJelly(fo0); this.updateJellyVis(dt, fo0); this.cartVisuals(real ?? dt, fo0);
     if (this.jellyU) { this.jellyU.uT.value += dt; this.jellyU.uWob.value = 0.3 + (this.jellyU.uWob.value - 0.3) * Math.exp(-dt * 2.5); }
     this.base.position.y = this.cy + this.clawUp;
     // les blocs qui tremblent
@@ -1422,6 +1594,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     e.innerHTML = `<div class="stamp">VENDU</div><h3>${F.name}</h3>État : <b>${m.hp} %</b> · Rocher n°${m.n}<br><span class="v">+${fmtM(m.value)} 💰</span><br><small>vendu par ${String(m.name || '').replace(/[<>&]/g, '')}</small>`;
     e.style.opacity = 1; clearTimeout(this.cardT); this.cardT = setTimeout(() => { e.style.opacity = 0; }, 3800);
     A.cash(m.value >= 800);
+    this.flare = 3.5; A.idolSing(); // les yeux de Lindomitus s'illuminent
   }
   hud(st) {
     const fo = st.fo, el = document.getElementById('fohud'); if (!el || !fo) return;
@@ -1438,7 +1611,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     document.getElementById('fo-cross')?.classList.toggle('hidden', this.g.me.mode !== 'foot' || this.praying);
     const tb = document.getElementById('fo-tools');
     if (tb) {
-      const names = ['Petit marteau', 'Grosse masse', 'Jet d\'eau', `Seau ${Math.round(this.bucket)}/80`];
+      const names = ['Petit marteau', 'Grosse masse', 'Jet d\'eau', `Pelle ${Math.round(this.bucket)}/${SHOVEL_CAP}`, ...((this.g.st.fo?.up || [])[3] ? ['Scanner'] : [])];
       const th = this.atP || this.praying || this.g.me.mode !== 'foot' ? '' : names.map((n, k) => `<div class="${k === this.tool ? 'on' : ''}"><b>${k + 1}</b>${n}</div>`).join('');
       if (tb._h !== th) { tb.innerHTML = th; tb._h = th; }
     }
@@ -1454,13 +1627,15 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     }
     if (this.nearPupitre()) return fo.op && fo.op !== id ? 'Pupitre occupé par un autre grutier' : '<b>E</b> : prendre les commandes de la pince';
     const carried = (this.fos || []).find((f) => f.s === 2 && f.c === id);
-    if (carried) return this.nearCounter() ? `<b>E</b> : VENDRE ${FOSSILS[carried.t].name.toLowerCase()} (état ${Math.round(carried.hp)} %)` : `Tu portes : <b>${FOSSILS[carried.t].name}</b> · va au comptoir <b>EXPERTISE</b> (E = poser)`;
+    if (carried) return this.nearStatue() ? `<b>E</b> : OFFRIR ${FOSSILS[carried.t].name.toLowerCase()} à Lindomitus (état ${Math.round(carried.hp)} %)` : `Tu portes : <b>${FOSSILS[carried.t].name}</b> · va l'offrir à la <b>statue de Lindomitus</b> (E = poser)`;
     const fl = this.nearestFloor(); if (fl) return `<b>E</b> : ramasser ${FOSSILS[fl.t].name.toLowerCase()}`;
     if (this.praying) return 'Tu pries <b>Lindomitus</b>… · <b>G</b> : te relever';
-    if (this.tool === 3) return this.bucket > 0 && this.nearCounter() ? `<b>E</b> : vendre le seau (<b>${Math.round(this.bucket)} 💰</b>)` : `Seau : <b>${Math.round(this.bucket)} / 80</b> · <b>clic gauche</b> près des morceaux par terre pour les ramasser, puis vends-les au comptoir`;
+    if (this.nearCrank()) { const c = Math.round(fo.cart || 0); return fo.ck ? 'Le chariot part chez Lindomitus…' : c >= CART.cap ? '<b>E</b> : tourner la MANIVELLE et envoyer le chariot (<b>' + c + ' 💰</b>)' : `Manivelle du chariot · il faut d'abord le remplir (${c} / ${CART.cap})`; }
+    if (this.tool === 3) return this.bucket > 0 && this.nearCart() ? `<b>Clic gauche</b> : verser la pelle dans le chariot (${Math.round(fo.cart || 0)} / ${CART.cap})` : `Pelle : <b>${Math.round(this.bucket)} / ${SHOVEL_CAP}</b> · <b>clic gauche</b> près des morceaux par terre, puis verse-les dans le <b>chariot</b> (mur sud)`;
+    if (this.tool === 4) return 'Scanner : approche-toi de la paroi et <b>clic gauche</b> : les artefacts proches s\'allument à travers la pierre (portée ' + SCAN_R + ' m, fais le tour du rocher)';
     if (this.tool === 2 && this.phase !== 'monte') return 'Jet d\'eau : <b>clic gauche</b> maintenu sur la gelée bleue pour la décoller';
     const sh = this.nearShop();
-    if (sh >= 0) { const lv = (this.g.st.fo.up || [0, 0, 0])[sh], U = UPG[sh]; return lv >= U.max ? `${U.name} : niveau max !` : `<b>E</b> : acheter <b>${U.name}</b> (${U.desc}) pour <b>${fmtM(upPrice(sh, lv))} 💰</b>`; }
+    if (sh >= 0) { const lv = (this.g.st.fo.up || [0, 0, 0])[sh] || 0, U = UPG[sh]; return lv >= U.max ? `${U.name} : niveau max !` : `<b>E</b> : acheter <b>${U.name}</b> (${U.desc}) pour <b>${fmtM(upPrice(sh, lv))} 💰</b>`; }
     const cl = this.nearCall(); if (cl >= 0) return (this.phase === 'vide' || this.phase === 'monte') && fo.next == null ? `<b>E</b> : commander un rocher <b>${SIZES[cl].name}</b> (${PRICE[cl] ? PRICE[cl] + ' 💰' : 'gratuit'}${cl === 3 ? ', fossile rare garanti' : ''})` : '<span class="warn">Un rocher est déjà en cours : finis-le, ou le grutier le jette dans la fosse près de la statue.</span>';
     if (this.target?.fossil >= 0) return '<span class="warn">Attention, c\'est le fossile ! Le marteau l\'abîme, prends le <b>pic</b> (clic droit).</span>';
     if (this.phase === 'desc') return 'Le nouveau rocher arrive du fond du tunnel…';
@@ -1473,10 +1648,10 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   }
   drawShop(up) {
     this.shopSigns.forEach((s, k) => {
-      const lv = up[k], U = UPG[k], key = `${lv}|${this.money >= upPrice(k, lv)}`;
+      const lv = up[k] || 0, U = UPG[k], key = `${lv}|${this.money >= upPrice(k, lv)}`;
       if (s.key === key) return; s.key = key;
       const g = s.c.getContext('2d'), w = s.c.width, h = s.c.height;
-      g.fillStyle = '#1a1520'; g.fillRect(0, 0, w, h); g.strokeStyle = ['#b46cff', '#4fe3ff', '#7dff6a'][k]; g.lineWidth = 12; g.strokeRect(6, 6, w - 12, h - 12);
+      g.fillStyle = '#1a1520'; g.fillRect(0, 0, w, h); g.strokeStyle = ['#b46cff', '#4fe3ff', '#7dff6a', '#ffb02a'][k]; g.lineWidth = 12; g.strokeRect(6, 6, w - 12, h - 12);
       g.textAlign = 'center'; g.fillStyle = '#e8d6a8'; g.font = '700 48px Georgia, serif'; g.fillText(U.name.toUpperCase(), w / 2, 70);
       g.font = '700 30px Arial'; g.fillStyle = '#bcd'; g.fillText(U.desc, w / 2, 120);
       for (let i = 0; i < U.max; i++) { g.fillStyle = i < lv ? '#ffd21a' : '#334'; g.fillRect(w / 2 - U.max * 28 + i * 56 + 6, 150, 44, 30); }
@@ -1487,7 +1662,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   }
 
   // ======================= l'hôte =======================
-  static init(seed) { return { s: 'desc', t: 0, n: 1, size: 0, seed, money: 0, up: [0, 0, 0], f: null, pp: [], ppBy: {}, col: [], cx: 64, cr: Math.PI / 2, op: 0, idle: 0, jh: [] }; }
+  static init(seed) { return { s: 'desc', t: 0, n: 1, size: 0, seed, money: 0, up: [0, 0, 0, 0], f: null, pp: [], ppBy: {}, col: [], cx: 64, cr: Math.PI / 2, op: 0, idle: 0, jh: [] }; }
   hostEnsure(fo) {
     this.setRock(fo.seed, fo.n, fo.size ?? 1);
     if (!fo.f) fo.f = this.R.fos.map(() => [0, 100, 0, 0, 0]);
@@ -1546,9 +1721,15 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (fo.s === 'vide' && fo.next != null) { fo.s = 'monte'; fo.cx = TUN_X; }
     if (fo.s === 'monte' && fo.cx >= TUN_X && fo.next != null) {
       fo.cr = Math.PI / 2; // dans le tunnel le rocher passe dans le sens de la longueur
-      fo.n++; fo.seed = 1 + Math.floor(Math.random() * 1e9); fo.size = fo.next; fo.next = null; fo.s = 'desc'; fo.t = 0; fo.pp = []; fo.ppBy = {}; fo.f = null; fo.bonus = 0; fo.jh = [];
+      fo.n++; fo.seed = 1 + Math.floor(Math.random() * 1e9); fo.size = fo.next; fo.next = null; fo.s = 'desc'; fo.t = 0; fo.pp = []; fo.ppBy = {}; fo.f = null; fo.bonus = 0; fo.jh = []; fo.jx = 0;
       this.hostEnsure(fo);
       g.sayAll('fo_rocher', String(fo.n));
+    }
+    // le chariot envoyé : il part dans l'encoche, Lindomitus paie, il revient vide
+    if (fo.ck) {
+      fo.ckt = (fo.ckt || 0) + dt;
+      if (fo.ckt > 3 && !fo.ckp) { fo.ckp = 1; const v = Math.round(fo.cart || 0); fo.money += v; fo.cart = 0; g.net.broadcast('fseau', { v, cart: 1 }); }
+      if (fo.ckt > 6.5) { fo.ck = 0; fo.ckt = 0; fo.ckp = 0; }
     }
     // les fossiles par terre ne doivent pas se perdre (porteur parti)
     for (const e of fo.f) if (e[0] === 2 && !g.solo && !g.net.roster.some((p) => p.id === e[4] && p.online !== false)) { e[0] = 1; e[4] = 0; }
@@ -1626,6 +1807,8 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       else if (best >= 0) jh[best][3] = +(jh[best][3] + r * 0.1).toFixed(3);
       return;
     }
+    if (m.a === 'fpelle') { const v = Math.max(0, Math.min(SHOVEL_CAP, m.v | 0)); if (!fo.ck) fo.cart = Math.min(CART.cap, (fo.cart || 0) + v); return; }
+    if (m.a === 'fmanivelle') { if (!fo.ck && (fo.cart || 0) >= CART.cap) { fo.ck = 1; fo.ckt = 0; fo.ckp = 0; } return; }
     if (m.a === 'fseau') { const v = Math.max(0, Math.min(240, m.v | 0)); if (v) { fo.money += v; g.net.broadcast('fseau', { v, name: g.solo ? g.myName : g.nameOf(from) }); } return; }
     if (m.a === 'fcall') {
       const k = Math.max(0, Math.min(3, m.k | 0));
@@ -1639,7 +1822,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     }
     if (m.a === 'fbuy') {
       const k = m.k | 0, lv = fo.up[k] || 0;
-      if (k >= 0 && k < 3 && lv < UPG[k].max && fo.money >= upPrice(k, lv)) { fo.money -= upPrice(k, lv); fo.up[k] = lv + 1; g.net.broadcast('fbuy', { k, ok: 1 }); g.sayAll('fo_achat'); }
+      if (k >= 0 && k < UPG.length && lv < UPG[k].max && fo.money >= upPrice(k, lv)) { fo.money -= upPrice(k, lv); fo.up[k] = lv + 1; g.net.broadcast('fbuy', { k, ok: 1 }); g.sayAll('fo_achat'); }
       else if (from === g.myId()) this.onBuy({ k, ok: 0 });
       else g.net.to(from, 'fbuy', { k, ok: 0 });
     }

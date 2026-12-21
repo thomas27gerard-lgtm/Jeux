@@ -447,3 +447,25 @@ export function chant() {
   for (const [f, g] of [[110, 0.07], [164.8, 0.05], [220, 0.045], [277.2, 0.03], [329.6, 0.025]]) for (const d of [-0.6, 0.6]) tone(f + d, 3.2, { type: 'sine', gain: g, attack: 0.9 });
   tone(55, 3.4, { type: 'triangle', gain: 0.05, attack: 1.2 });
 }
+// une offrande acceptée : une cloche grave puis un chœur lumineux qui monte
+export function idolSing() {
+  if (!ctx) return;
+  tone(98, 2.6, { type: 'sine', gain: 0.35, to: 96 }); tone(196.5, 2.0, { type: 'sine', gain: 0.12 }); tone(294, 1.6, { type: 'triangle', gain: 0.06 });
+  for (const [f, g, at] of [[261.6, 0.06, 0.15], [329.6, 0.05, 0.3], [392, 0.05, 0.45], [523.3, 0.04, 0.6], [659.3, 0.03, 0.75]]) for (const d of [-0.8, 0.8]) tone(f + d, 2.6, { type: 'sine', gain: g, attack: 0.5, at });
+}
+// la manivelle du chariot : des cliquets
+export function crank(pos) {
+  if (!ctx) return; const p = panner(pos);
+  for (let k = 0; k < 14; k++) { noise(0.02, { type: 'bandpass', freq: 2400, q: 3, gain: 0.25, attack: 0.001, at: k * 0.11, dest: p }); tone(180, 0.05, { type: 'square', gain: 0.05, at: k * 0.11, dest: p }); }
+  tone(60, 2.4, { type: 'sawtooth', gain: 0.05, to: 45, attack: 0.3, at: 0.4, dest: p }); noise(2.2, { type: 'lowpass', freq: 300, gain: 0.25, attack: 0.3, at: 0.4, dest: p });
+}
+// le scanner : un « ping » de sonar court, puis l'écho de chaque artefact trouvé
+export function sonar() {
+  if (!ctx) return;
+  tone(1850, 0.09, { type: 'sine', gain: 0.22, attack: 0.002 }); tone(1850, 0.5, { type: 'sine', gain: 0.05, at: 0.1, attack: 0.01 });
+  noise(0.05, { type: 'bandpass', freq: 1800, q: 8, gain: 0.08, at: 0.02 });
+}
+export function sonarEcho(at, pitch = 1) {
+  if (!ctx) return;
+  tone(1300 * pitch, 0.07, { type: 'sine', gain: 0.14, at, attack: 0.002 }); tone(2600 * pitch, 0.05, { type: 'sine', gain: 0.04, at, attack: 0.002 });
+}

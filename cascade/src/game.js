@@ -1128,7 +1128,7 @@ export class Game {
     if (input.seatPressed != null) {
       let to = input.seatPressed;
       if (to === 'next') { to = -1; for (let k = 1; k < 4; k++) { const j = (idx + k) % 4; if (!c.seats[j]) { to = j; break; } } }
-      if (to >= 0 && to !== idx) { if (c.seats[to]) this.hud.big('Poste occupé', '#ff7a6a', 1.2); else this.net.act('seat', { car: c.id, idx: to }); }
+      if (to >= 0 && to < 4 && to !== idx) { if (c.seats[to]) this.hud.big('Poste occupé', '#ff7a6a', 1.2); else this.net.act('seat', { car: c.id, idx: to }); }
     }
     this.camZoom = idx === 1 && input.mouseR;
     if (idx === 1 || idx === 2) {
@@ -1627,7 +1627,7 @@ export class Game {
       if (gmode === 'fossile' && this.fossil) {
         hud.prompt(this.fossil.prompt());
         ctl.length = 0;
-        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Utiliser l\'outil'], ['E', 'door', 'Ramasser · vendre · acheter · pupitre de la pince'], ['Tab', 'next', 'Outil suivant (1 petit marteau · 2 masse · 3 jet d\'eau · 4 seau)'], ['G', 'pray', 'Prier (à genoux)']);
+        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Utiliser l\'outil'], ['E', 'door', 'Ramasser · vendre · acheter · pupitre de la pince'], ['Tab', 'next', 'Outil suivant (1 petit marteau · 2 masse · 3 jet d\'eau · 4 pelle · 5 scanner)'], ['G', 'pray', 'Prier (à genoux)']);
       }
       hud.controls(ctl);
       hud.speed(null);
