@@ -15,12 +15,12 @@
 import * as THREE from 'three';
 import * as A from './audio.js';
 import { canvasTex } from './textures.js';
+import { buildFracture, fractureMaterial, TEXW } from './fracture.js';
 
 export const ROCK = { x: 46, z: 0, cy: 1.55 };
 export const COUNTER = { x: 46, z: -10.2 };
 export const SHOP = [{ x: 41, z: 10 }, { x: 46, z: 10 }, { x: 51, z: 10 }];
 export const CALL = [{ x: 39.2, z: -3.2 }, { x: 39.2, z: 0 }, { x: 39.2, z: 3.2 }]; // boutons « appeler un rocher » (petit, moyen, géant)
-const PIECE = 0.125; // taille d'un petit bloc (m)
 export const SIZES = [{ name: 'PETIT', s: 0.85 }, { name: 'MOYEN', s: 1.25 }, { name: 'GÉANT', s: 1.7 }];
 const CEIL = 12.4, CLAW_UP = 1.05; // la pince est 1,05 m au-dessus du centre du rocher
 const REACH = 2.7;
@@ -83,7 +83,7 @@ const fmtM = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 // ---------- le rocher (même calcul chez tout le monde) ----------
 export function genRock(seed, n, size = 1) {
   const r = rnd(seed * 7919 + n * 104729 + size * 31);
-  const S = SIZES[size].s * (0.95 + r() * 0.1), G = Math.max(12, Math.round(2 * S / PIECE));
+  const S = SIZES[size].s * (0.95 + r() * 0.1), M = Math.round(2 * S / 0.06), nFrag = [140, 260, 440][size];
   const ax = 0.72 + r() * 0.1, ay = 0.6 + r() * 0.1, az = 0.68 + r() * 0.1;
   const order = LAYERS.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
   const tilt = [(r() - 0.5) * 0.6, 1, (r() - 0.5) * 0.6];
@@ -111,50 +111,34 @@ export function genRock(seed, n, size = 1) {
     const th = r() * Math.PI * 2, ph = Math.acos(2 * r() - 1), f = 0.25 + r() * 0.72;
     gems.push({ t: pickW(GEMS, r), p: [Math.sin(ph) * Math.cos(th) * ax * f, Math.cos(ph) * ay * f, Math.sin(ph) * Math.sin(th) * az * f], s: 0.028 + r() * 0.03, rot: r() * 6 });
   }
-  return { seed, n, size, S, G, ax, ay, az, order, tilt, hm, ns, fos, gems };
+  return { seed, n, size, S, M, nFrag, ax, ay, az, order, tilt, hm, ns, fos, gems };
 }
 
-// les petits blocs : un par case de la grille, chacun avec sa forme, sa couleur (couche), sa dureté
-function fillPieces(R) {
-  const { G, ax, ay, az, order, tilt, hm, ns, fos } = R, H = G / 2, NN = G * G * G;
-  const hp = new Float32Array(NN), hmax = new Float32Array(NN), hard = new Float32Array(NN), col = new Float32Array(NN * 3), fcell = new Uint8Array(NN);
-  const list = [];
-  for (let z = 0; z < G; z++) for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
-    const i = x + y * G + z * G * G;
-    const px = (x + 0.5 - H) / H, py = (y + 0.5 - H) / H, pz = (z + 0.5 - H) / H;
-    const e = Math.sqrt((px / ax) ** 2 + (py / ay) ** 2 + (pz / az) ** 2);
-    const n1 = vnoise(px * 2.2 + 5, py * 2.2, pz * 2.2, ns) - 0.5, n2 = vnoise(px * 6, py * 6, pz * 6, ns + 1) - 0.5;
-    const d = 1 - e + n1 * 0.24 + n2 * 0.07;
-    if (d <= 0) continue;
-    const yy = py * tilt[1] + px * tilt[0] + pz * tilt[2] + n1 * 0.3;
-    const L = LAYERS[order[((Math.floor((yy + 1.2) * 3.4) % order.length) + order.length) % order.length]];
-    const sp = vnoise(px * 11, py * 11, pz * 11, ns + 2);
-    let c = L.c.map((v) => v * (0.86 + sp * 0.28) * (0.92 + h3(x, y, z, ns + 5) * 0.16));
-    if (h3(x, y, z, ns) < 0.05) c = c.map((v) => v * 0.6);
-    if (d < 1.6 / G) c = CRUST.map((v, k) => v * (0.9 + sp * 0.16) * (h3(x, y, z, ns + 3) < 0.06 ? 0.65 : 1) + (c[k] - v) * 0.12); // croûte extérieure
-    col[i * 3] = c[0] ** 2.2; col[i * 3 + 1] = c[1] ** 2.2; col[i * 3 + 2] = c[2] ** 2.2;
-    hard[i] = L.h * hm * (0.9 + 0.2 * h3(x, y, z, ns + 4));
-    // la place des fossiles : pas de bloc dedans (le fossile est là)
-    if (fos.some((f) => Math.hypot(px - f.p[0], py - f.p[1], pz - f.p[2]) < f.rl * 0.8)) { fcell[i] = 1; continue; }
-    hp[i] = hmax[i] = 1;
-    list.push(i);
-  }
-  return { hp, hmax, hard, col, fcell, list };
-}
-// 6 formes de petits blocs (toutes un peu différentes, facettes nettes)
-let SHAPES = null;
-function shapes() {
-  if (SHAPES) return SHAPES;
-  const bumpy = (geo, k, seed) => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const f = 1 + (h3(Math.round(p.getX(i) * 50), Math.round(p.getY(i) * 50), Math.round(p.getZ(i) * 50), seed) - 0.5) * k; p.setXYZ(i, p.getX(i) * f, p.getY(i) * f, p.getZ(i) * f); } geo.computeVertexNormals(); return geo; };
-  SHAPES = [
-    bumpy(new THREE.BoxGeometry(1.15, 1.15, 1.15), 0.25, 1),
-    bumpy(new THREE.DodecahedronGeometry(0.82, 0), 0.3, 2),
-    bumpy(new THREE.IcosahedronGeometry(0.85, 0), 0.35, 3),
-    bumpy(new THREE.OctahedronGeometry(0.95, 0).scale(1.1, 0.8, 1), 0.3, 4),
-    bumpy(new THREE.CylinderGeometry(0.62, 0.7, 1.05, 6), 0.3, 5),
-    bumpy(new THREE.BoxGeometry(1.25, 0.9, 1.05), 0.35, 6),
-  ];
-  return SHAPES;
+// le champ du rocher (même calcul chez tout le monde) : densité, couleur des couches, dureté
+function rockFns(R) {
+  const { ax, ay, az, order, tilt, hm, ns, fos } = R;
+  const outer = (x, y, z) => {
+    const e = Math.sqrt((x / ax) ** 2 + (y / ay) ** 2 + (z / az) ** 2);
+    const n1 = vnoise(x * 2.2 + 5, y * 2.2, z * 2.2, ns) - 0.5, n2 = vnoise(x * 6, y * 6, z * 6, ns + 1) - 0.5, n3 = vnoise(x * 14, y * 14, z * 14, ns + 6) - 0.5;
+    return [1 - e + n1 * 0.24 + n2 * 0.07 + n3 * 0.015, n1];
+  };
+  const layer = (x, y, z, n1) => LAYERS[order[((Math.floor((y * tilt[1] + x * tilt[0] + z * tilt[2] + n1 * 0.3 + 1.2) * 3.4) % order.length) + order.length) % order.length]];
+  const densAt = (x, y, z) => {
+    let d = outer(x, y, z)[0];
+    for (const f of fos) d = Math.min(d, Math.hypot(x - f.p[0], y - f.p[1], z - f.p[2]) - f.rl * 0.8); // la place du fossile
+    return d;
+  };
+  const colorAt = (x, y, z, inner) => {
+    const [d, n1] = outer(x, y, z), L = layer(x, y, z, n1);
+    const sp = vnoise(x * 11, y * 11, z * 11, ns + 2), sp2 = vnoise(x * 30, y * 30, z * 30, ns + 7);
+    let c = L.c.map((v) => v * (0.86 + sp * 0.28) * (0.92 + sp2 * 0.16));
+    if (sp2 > 0.82) c = c.map((v) => v * 0.62); // petites taches sombres
+    if (!inner && d < 0.03) c = CRUST.map((v, k) => v * (0.9 + sp * 0.16) * (sp2 < 0.12 ? 0.7 : 1) + (c[k] - v) * 0.15); // croûte extérieure
+    else if (inner) c = c.map((v) => v * 0.9);
+    return c.map((v) => v ** 2.2);
+  };
+  const hardAt = (x, y, z) => layer(x, y, z, outer(x, y, z)[1]).h * hm * (0.9 + 0.2 * vnoise(x * 9, y * 9, z * 9, ns + 4));
+  return { densAt, colorAt, hardAt };
 }
 
 // ---------- modèles des fossiles ----------
@@ -347,8 +331,13 @@ export class FossilMode {
     // le rocher lui-même
     this.rock = new THREE.Group(); this.rock.position.y = -CLAW_UP; this.pivot.add(this.rock); this.cy = ROCK.cy; this.clawUp = CLAW_UP;
     this.loc = new THREE.Group(); this.rock.add(this.loc);
-    this.rockMat = new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0, flatShading: true, emissive: 0xffffff, emissiveIntensity: 0 });
-    this.pieceGrp = new THREE.Group(); this.loc.add(this.pieceGrp);
+    // une texture qui dit, pour chaque morceau : décalage (tremblement), taille (0 = parti), dégâts (fissures)
+    this.fdata = new Float32Array(TEXW * 2 * 4);
+    this.ftex = new THREE.DataTexture(this.fdata, TEXW, 2, THREE.RGBAFormat, THREE.FloatType);
+    this.ftex.minFilter = this.ftex.magFilter = THREE.NearestFilter;
+    const fm = fractureMaterial(this.ftex); this.rockMat = fm.mat; this.rockDepth = fm.depth;
+    this.debrisMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+    this.debris = [];
     this.inner = new THREE.Group(); this.loc.add(this.inner);
   }
 
@@ -358,9 +347,16 @@ export class FossilMode {
     if (this.rk === key) return;
     this.rk = key;
     const R = (this.R = genRock(seed, n, size));
-    this.S = R.S; this.G = R.G;
-    Object.assign(this, fillPieces(R));
-    this.field = this.hp;
+    this.S = R.S; this.M = R.M;
+    // le rocher : une seule forme lisse, découpée à l'intérieur en centaines de morceaux (fracture de Voronoï)
+    const fns = rockFns(R);
+    const F = buildFracture(R, fns.densAt, fns.colorAt, fns.hardAt, rnd(seed * 13 + n * 7 + size));
+    this.F = F; this.h = 2 / F.M;
+    this.fhp = new Float32Array(F.NS); this.fhard = new Float32Array(F.NS).fill(1); this.fwob = new Float32Array(F.NS); this.fbyId = [];
+    for (const fr of F.frags) { this.fhp[fr.id] = 1; this.fhard[fr.id] = fr.hard; this.fbyId[fr.id] = fr; }
+    this.field = this.fhp;
+    this.fdata.fill(0); for (let i = 0; i < F.NS; i++) this.fdata[i * 8 + 3] = this.fhp[i] > 0 ? 1 : 0;
+    this.ftex.needsUpdate = true;
     this.applied.clear(); this.log = []; this.pp = new Set(); this.fState = [];
     // hauteur : le bas du rocher reste au-dessus du sol
     this.cy = Math.max(ROCK.cy, R.ay * R.S + 0.35);
@@ -369,27 +365,10 @@ export class FossilMode {
     this.rock.position.y = -this.clawUp;
     this.loc.scale.setScalar(R.S);
     const col = this.colliders?.find((c) => c.foRock); if (col) { col.hx = col.hz = R.ax * R.S * 0.9; col.hy = R.ay * R.S; col.y = this.cy; }
-    // les blocs (une « instance » par bloc, 6 formes)
-    for (const m of this.pieceMeshes || []) { this.pieceGrp.remove(m); m.dispose(); }
-    const SH = shapes(), byShape = SH.map(() => []), r = rnd(seed + 99);
-    this.pinfo = new Map();
-    for (const i of this.list) byShape[Math.floor(h3(i, 7, 3, seed) * SH.length)].push(i);
-    const cell = 2 / R.G;
-    this.pieceMeshes = SH.map((geo, k) => {
-      const ids = byShape[k], m = new THREE.InstancedMesh(geo, this.rockMat, Math.max(1, ids.length));
-      m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.count = ids.length;
-      ids.forEach((i, j) => {
-        const p = this.cellLocal(i).add(new THREE.Vector3((r() - 0.5) * 0.3, (r() - 0.5) * 0.3, (r() - 0.5) * 0.3).multiplyScalar(cell));
-        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler((r() - 0.5) * 0.8, r() * 6.3, (r() - 0.5) * 0.8));
-        const sc = new THREE.Vector3(1, 1, 1).multiplyScalar(cell * 0.86 * (0.95 + r() * 0.18)).multiply(new THREE.Vector3(0.85 + r() * 0.3, 0.85 + r() * 0.3, 0.85 + r() * 0.3));
-        const info = { m, j, p, q, sc, wob: 0, wd: new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), stage: -1 };
-        this.pinfo.set(i, info);
-        this.drawPiece(i, info);
-      });
-      m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
-      this.pieceGrp.add(m);
-      return m;
-    });
+    if (this.rockMesh) { this.loc.remove(this.rockMesh); this.rockMesh.geometry.dispose(); }
+    this.rockMesh = new THREE.Mesh(F.geo, this.rockMat); this.rockMesh.customDepthMaterial = this.rockDepth;
+    this.rockMesh.castShadow = true; this.rockMesh.receiveShadow = true; this.rockMesh.frustumCulled = false;
+    this.loc.add(this.rockMesh);
     this.wobbling = new Set();
     for (const o of [...this.inner.children]) { this.inner.remove(o); o.traverse((m) => m.geometry?.dispose()); }
     this.fos = R.fos.map((f, i) => {
@@ -401,53 +380,55 @@ export class FossilMode {
     this.expCache = this.fos.map(() => 0);
     this.rock.visible = true; this.rockGone = false;
   }
-  // un bloc : position (+ tremblement), taille (plus petit quand il est fissuré), couleur (plus sombre)
-  drawPiece(i, info, t = 0) {
-    const dmg = 1 - this.hp[i] / this.hmax[i], stage = this.hp[i] <= 0 ? 4 : Math.min(3, Math.floor(dmg * 4));
-    const _p = info.p.clone();
-    if (info.wob > 0.001) _p.addScaledVector(info.wd, Math.sin(t * 55 + info.j) * info.wob * 0.12 * (2 / this.G));
-    const sc = this.hp[i] <= 0 ? new THREE.Vector3(0, 0, 0) : info.sc.clone().multiplyScalar(1 - stage * 0.06);
-    info.m.setMatrixAt(info.j, _m4.compose(_p, info.q, sc));
-    if (info.stage !== stage || !info.m.instanceColor) {
-      info.stage = stage;
-      const k = 1 - stage * 0.13;
-      info.m.setColorAt(info.j, new THREE.Color(this.col[i * 3] * k, this.col[i * 3 + 1] * k, this.col[i * 3 + 2] * k));
-      info.m.instanceColor.needsUpdate = true;
-    }
+  // un morceau dans la texture : tremblement, taille (0 = parti, un peu plus petit quand il est fissuré), fissures
+  setFrag(i, t = 0) {
+    const d = this.fdata, o = i * 8, hp = this.fhp[i];
+    if (hp <= 0) { d[o] = d[o + 1] = d[o + 2] = 0; d[o + 3] = 0; return; }
+    const dmg = 1 - hp, w = this.fwob[i];
+    if (w > 0.001) {
+      const a = Math.sin(t * 55 + i * 1.7) * w * 0.014;
+      d[o] = a * Math.sin(i * 2.3); d[o + 1] = a * Math.cos(i * 1.1); d[o + 2] = a * Math.sin(i * 0.7 + 1);
+    } else d[o] = d[o + 1] = d[o + 2] = 0;
+    d[o + 3] = 1 - dmg * 0.05;
+    d[o + 4] = dmg;
   }
 
-  // ---------- la grille de blocs ----------
-  cellOf(x, y, z) { const G = this.G, H = G / 2; const cx = Math.floor((x + 1) * H), cy = Math.floor((y + 1) * H), cz = Math.floor((z + 1) * H); if (cx < 0 || cy < 0 || cz < 0 || cx >= G || cy >= G || cz >= G) return -1; return cx + cy * G + cz * G * G; }
-  // 1 = plein (bloc ou fossile), -1 = vide
-  sample(x, y, z) { const i = this.cellOf(x, y, z); return i >= 0 && (this.hp[i] > 0 || this.fcell[i]) ? 1 : -1; }
-  // un coup : abîme les blocs proches (soustraction, l'ordre des coups ne change rien), fait trembler les voisins
+  // ---------- les morceaux ----------
+  // à qui appartient ce point (le point de grille le plus proche) ; -1 = rien
+  ownerAt(x, y, z) {
+    const F = this.F, M = F.M, ix = Math.round((x + 1) / this.h), iy = Math.round((y + 1) / this.h), iz = Math.round((z + 1) / this.h);
+    if (ix < 0 || iy < 0 || iz < 0 || ix > M || iy > M || iz > M) return -1;
+    const p = ix + iy * F.P + iz * F.P * F.P;
+    return F.dens[p] > 0 ? F.owner[p] : -1;
+  }
+  // 1 = plein (un morceau encore là), -1 = vide
+  sample(x, y, z) { const o = this.ownerAt(x, y, z); return o >= 0 && this.fhp[o] > 0 ? 1 : -1; }
+  // un coup : abîme les morceaux proches (soustraction, l'ordre des coups ne change rien), fait trembler les voisins
   carve(cx, cy, cz, r, a) {
-    const G = this.G, H = G / 2, out = [];
-    const lo = (v) => Math.max(0, Math.floor((v + 1) * H)), hi = (v) => Math.min(G - 1, Math.floor((v + 1) * H));
-    const R2 = r * 1.7;
-    for (let z = lo(cz - R2); z <= hi(cz + R2); z++) for (let y = lo(cy - R2); y <= hi(cy + R2); y++) for (let x = lo(cx - R2); x <= hi(cx + R2); x++) {
-      const i = x + y * G + z * G * G; if (!(this.hp[i] > 0)) continue;
-      const px = (x + 0.5 - H) / H, py = (y + 0.5 - H) / H, pz = (z + 0.5 - H) / H;
-      const d = Math.hypot(px - cx, py - cy, pz - cz) / r;
-      const info = this.pinfo?.get(i);
+    const out = [];
+    for (const fr of this.F.frags) {
+      const i = fr.id; if (!(this.fhp[i] > 0)) continue;
+      const dd = Math.hypot(fr.c[0] - cx, fr.c[1] - cy, fr.c[2] - cz);
+      const d = Math.max(0, dd - fr.rad * 0.55) / r;
       if (d < 1) {
-        this.hp[i] -= a * (1 - d * d * 0.7) * (0.8 + 0.4 * h3(x, y, z, 77)) / this.hard[i];
-        if (this.hp[i] <= 0) out.push(i);
+        this.fhp[i] -= a * (1 - d * d * 0.7) * (0.8 + 0.4 * h3(i, 3, 9, 77)) / this.fhard[i] * 0.55;
+        if (this.fhp[i] <= 0) { this.fhp[i] = 0; out.push(i); }
       }
-      if (info && d < 1.7) { info.wob = Math.min(1, info.wob + (1.7 - d) * 0.45 * Math.min(1.5, a / 2)); this.wobbling?.add(i); }
+      if (d < 2) { this.fwob[i] = Math.min(1, this.fwob[i] + (2 - d) * 0.4 * Math.min(1.5, a / 2)); this.wobbling?.add(i); }
+      this.setFrag(i);
     }
-    for (const i of out) { const info = this.pinfo?.get(i); if (info) this.drawPiece(i, info); }
-    if (out.length) for (const m of this.pieceMeshes || []) m.instanceMatrix.needsUpdate = true;
+    for (const i of out) this.setFrag(i);
+    this.ftex.needsUpdate = true;
     return out;
   }
   // part d'un fossile qui est à l'air libre (0 à 1)
   exposure(f) {
     let e = 0;
-    const rr = f.rl * 0.8 + 1.6 / this.G;
-    for (const d of DIRS.slice(1)) { const x = f.p[0] + d[0] * rr, y = f.p[1] + d[1] * rr, z = f.p[2] + d[2] * rr, i = this.cellOf(x, y, z); if (i < 0 || !(this.hp[i] > 0)) e++; }
+    const rr = f.rl * 0.8 + 2 * this.h;
+    for (const d of DIRS.slice(1)) if (this.sample(f.p[0] + d[0] * rr, f.p[1] + d[1] * rr, f.p[2] + d[2] * rr) < 0) e++;
     return e / (DIRS.length - 1);
   }
-  cellLocal(i) { const G = this.G, H = G / 2, x = i % G, y = Math.floor(i / G) % G, z = Math.floor(i / (G * G)); return new THREE.Vector3((x + 0.5 - H) / H, (y + 0.5 - H) / H, (z + 0.5 - H) / H); }
+  cellLocal(i) { return new THREE.Vector3(...this.fbyId[i].c); }
 
   // rayon depuis l'œil : où le marteau touche-t-il ?
   aim(origin, dir) {
@@ -455,7 +436,7 @@ export class FossilMode {
     this.loc.updateWorldMatrix(true, false);
     const inv = this.loc.matrixWorld.clone().invert();
     const o = origin.clone().applyMatrix4(inv), d = dir.clone().transformDirection(inv);
-    const maxL = REACH / this.S, step = 0.25 / this.G;
+    const maxL = REACH / this.S, step = this.h * 0.4;
     for (let t = 0; t < maxL; t += step) {
       const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
       if (Math.abs(x) > 0.98 || Math.abs(y) > 0.98 || Math.abs(z) > 0.98) continue;
@@ -464,13 +445,13 @@ export class FossilMode {
         if (f.s !== 0 || f.exp < 0.1) continue;
         if (Math.hypot(x - f.p[0], y - f.p[1], z - f.p[2]) < f.rl * 0.85) return { p: new THREE.Vector3(x, y, z), fossil: f.i, dist: t * this.S, normal: this.normalAt(x, y, z, d) };
       }
-      if (this.hp[this.cellOf(x, y, z)] > 0) return { p: new THREE.Vector3(x, y, z), fossil: -1, dist: t * this.S, normal: this.normalAt(x, y, z, d) };
+      if (this.sample(x, y, z) > 0) return { p: new THREE.Vector3(x, y, z), fossil: -1, dist: t * this.S, normal: this.normalAt(x, y, z, d) };
     }
     return null;
   }
   normalAt(x, y, z, d) {
-    const e = 2 / this.G;
-    const n = new THREE.Vector3(this.sample(x - e, y, z) - this.sample(x + e, y, z), this.sample(x, y - e, z) - this.sample(x, y + e, z), this.sample(x, y, z - e) - this.sample(x, y, z + e));
+    const e = this.h * 1.5, v = (a, b, c) => (this.sample(a, b, c) > 0 ? 1 : 0) * 0.5 + 0.5 * Math.max(-0.2, Math.min(0.2, this.F.dens[Math.min(this.F.dens.length - 1, Math.max(0, Math.round((a + 1) / this.h) + Math.round((b + 1) / this.h) * this.F.P + Math.round((c + 1) / this.h) * this.F.P * this.F.P))]));
+    const n = new THREE.Vector3(v(x - e, y, z) - v(x + e, y, z), v(x, y - e, z) - v(x, y + e, z), v(x, y, z - e) - v(x, y, z + e));
     if (n.lengthSq() < 1e-6) n.copy(d).negate();
     return n.normalize();
   }
@@ -525,7 +506,48 @@ export class FossilMode {
     }
     this.cm.instanceMatrix.needsUpdate = true;
   }
-  colorOf(i) { return new THREE.Color(this.col[i * 3], this.col[i * 3 + 1], this.col[i * 3 + 2]); }
+  colorOf(i) { const c = this.fbyId[i]?.color || [0.5, 0.45, 0.35]; return new THREE.Color(c[0], c[1], c[2]); }
+  // un morceau qui se détache : SA vraie forme (faces cassées) part en l'air, rebondit, reste par terre
+  breakOff(i, vel) {
+    const fr = this.fbyId[i]; if (!fr) return;
+    const src = this.F.dgeo, n = fr.count, st = fr.start, c = fr.c;
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+    for (let k = 0; k < n * 3; k++) { const j = st * 3 + k; pos[k] = src.pos[j] - c[k % 3]; nor[k] = src.nor[j]; col[k] = src.col[j]; }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mesh = new THREE.Mesh(geo, this.debrisMat); mesh.castShadow = true;
+    this.loc.updateWorldMatrix(true, false);
+    const p = this.toWorld(new THREE.Vector3(...c)), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    this.loc.matrixWorld.decompose(new THREE.Vector3(), q, sc);
+    mesh.position.copy(p); mesh.quaternion.copy(q); mesh.scale.setScalar(this.S);
+    this.root.add(mesh);
+    const w = new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+    this.debris.push({ mesh, v: vel.clone(), w, r: Math.max(0.03, fr.rad * this.S * 0.45), life: 22 + Math.random() * 6, rest: false });
+    while (this.debris.length > 90) { const d = this.debris.shift(); this.root.remove(d.mesh); d.mesh.geometry.dispose(); }
+  }
+  updateDebris(dt, me) {
+    const dq = new THREE.Quaternion();
+    for (let k = this.debris.length - 1; k >= 0; k--) {
+      const d = this.debris[k], m = d.mesh;
+      d.life -= dt;
+      if (d.life <= 0) { this.root.remove(m); m.geometry.dispose(); this.debris.splice(k, 1); continue; }
+      if (me && d.rest) {
+        const dx = m.position.x - me.pos.x, dz = m.position.z - me.pos.z;
+        if (dx * dx + dz * dz < 0.3 && me.speed > 1) { d.rest = false; d.v.set(me.vel.x * 0.6 + dx * 3, 1 + Math.random(), me.vel.z * 0.6 + dz * 3); d.w.set((Math.random() - 0.5) * 12, 0, (Math.random() - 0.5) * 12); if (this.pebT <= 0) { A.pebble(m.position, d.r, 2); this.pebT = 0.05; } }
+      }
+      if (!d.rest) {
+        d.v.y -= 16 * dt; m.position.addScaledVector(d.v, dt);
+        if (m.position.y < d.r) {
+          m.position.y = d.r; const vy = -d.v.y;
+          if (vy > 1.2 && this.pebT <= 0) { A.pebble(m.position, d.r * 1.5, vy); this.pebT = 0.025; }
+          d.v.y = vy > 0.8 ? vy * 0.3 : 0; d.v.x *= 0.55; d.v.z *= 0.55; d.w.multiplyScalar(0.5);
+          if (d.v.y === 0 && Math.hypot(d.v.x, d.v.z) < 0.25) d.rest = true;
+        }
+        const wl = d.w.length(); if (wl > 0.01) { dq.setFromAxisAngle(d.w.clone().divideScalar(wl), wl * dt); m.quaternion.premultiply(dq); }
+      }
+      if (d.life < 1.5) m.scale.setScalar(this.S * d.life / 1.5);
+    }
+  }
 
   // ---------- le marteau (vue à la 1re personne) ----------
   buildHammer() {
@@ -628,8 +650,8 @@ export class FossilMode {
   }
   hitFx(h, crossed, mine) {
     const g = this.g, p = this.toWorld(new THREE.Vector3(h.x, h.y, h.z));
-    const ci = Math.max(0, this.cellOf(h.x, h.y, h.z));
-    const hard = this.hard[ci] || 1, pw = h.pw, isPick = h.tool === 'p';
+    let ci = this.ownerAt(h.x, h.y, h.z); if (ci < 0) ci = crossed[0] ?? this.F.frags[0]?.id ?? 0;
+    const hard = this.fhard[ci] || 1, pw = h.pw, isPick = h.tool === 'p';
     const dir = new THREE.Vector3(h.dx, h.dy, h.dz);
     const nW = this.normalWorld(this.normalAt(h.x, h.y, h.z, new THREE.Vector3(0, 0, -1)));
     if (nW.dot(dir) > 0) nW.copy(dir).negate();
@@ -638,12 +660,11 @@ export class FossilMode {
     if (!isPick && pw > 0.5) A.chain(this.base.position, pw);
     // éclats : de la couleur de ce qui vient de sauter (sinon de la surface touchée)
     const cols = crossed.length ? crossed : [ci];
-    // les blocs cassés partent entiers (comme des blocs Minecraft), puis des miettes
-    const ps = PIECE * this.S / 1.25;
-    for (const c of crossed.slice(0, 60)) {
+    // les morceaux cassés partent avec leur vraie forme, puis des miettes
+    for (const c of crossed.slice(0, 30)) {
       const from = this.toWorld(this.cellLocal(c)), out = from.clone().sub(p).normalize();
-      const v = nW.clone().multiplyScalar((isPick ? 1.2 : 1.5 + pw * 3.5) * (0.5 + Math.random())).addScaledVector(out, 1.5 + Math.random() * 2).add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2 + 0.5, (Math.random() - 0.5) * 2));
-      this.chunk(from, v, ps * (0.42 + Math.random() * 0.12), this.colorOf(c));
+      const v = nW.clone().multiplyScalar((isPick ? 1.2 : 1.2 + pw * 3) * (0.5 + Math.random())).addScaledVector(out, 1 + Math.random() * 1.5).add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2 + 0.5, (Math.random() - 0.5) * 2));
+      this.breakOff(c, v);
     }
     const n = Math.min(30, Math.round((isPick ? 2 : 4 + pw * 10) + crossed.length * 0.3));
     for (let k = 0; k < n; k++) {
@@ -787,8 +808,8 @@ export class FossilMode {
     this.base.position.y = this.cy + this.clawUp;
     // les blocs qui tremblent
     if (this.wobbling?.size) {
-      for (const i of this.wobbling) { const info = this.pinfo.get(i); info.wob *= Math.exp(-real * 7); if (info.wob < 0.01) { info.wob = 0; this.wobbling.delete(i); } this.drawPiece(i, info, g.t); }
-      for (const m of this.pieceMeshes) m.instanceMatrix.needsUpdate = true;
+      for (const i of this.wobbling) { this.fwob[i] *= Math.exp(-real * 7); if (this.fwob[i] < 0.01) { this.fwob[i] = 0; this.wobbling.delete(i); } this.setFrag(i, g.t); }
+      this.ftex.needsUpdate = true;
     }
     // descente / remontée de la pince
     this.phT += dt;
@@ -844,6 +865,7 @@ export class FossilMode {
       }
     }
     this.updateChunks(dt, g.me.mode === 'foot' ? g.me : null);
+    this.updateDebris(dt, g.me.mode === 'foot' ? g.me : null);
     // le marteau change avec les améliorations
     const up = g.st.fo?.up || [0, 0, 0], uk = up.join(',');
     if (uk !== this.hamUpg) {
@@ -871,12 +893,16 @@ export class FossilMode {
   shatter() {
     const g = this.g, c = this.toWorld(new THREE.Vector3(0, 0, 0)); c.y = Math.max(0.4, c.y);
     A.shatter(c); g.shake = Math.max(g.shake, Math.max(0, 1 - g.me.pos.distanceTo(c) / 18));
-    const alive = this.list.filter((i) => this.hp[i] > 0);
+    // le rocher éclate selon ses lignes de fracture : les gros morceaux s'éparpillent
+    const alive = this.F.frags.filter((fr) => this.fhp[fr.id] > 0).map((fr) => fr.id);
     for (let k = alive.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [alive[k], alive[j]] = [alive[j], alive[k]]; }
-    const ps = PIECE * this.S / 1.25;
-    for (const i of alive.slice(0, 260)) {
+    for (const i of alive.slice(0, 80)) {
       const p = this.toWorld(this.cellLocal(i)), out = p.clone().sub(c).setY(0).normalize();
-      this.chunk(p, out.multiplyScalar(2 + Math.random() * 5).add(new THREE.Vector3(0, 1 + Math.random() * 4, 0)), ps * (0.35 + Math.random() * 0.25), this.colorOf(i));
+      this.breakOff(i, out.multiplyScalar(1.5 + Math.random() * 4).add(new THREE.Vector3(0, 0.5 + Math.random() * 3, 0)));
+    }
+    for (const i of alive.slice(80, 240)) {
+      const p = this.toWorld(this.cellLocal(i)), out = p.clone().sub(c).setY(0).normalize();
+      this.chunk(p, out.multiplyScalar(2 + Math.random() * 5).add(new THREE.Vector3(0, 1 + Math.random() * 4, 0)), 0.04 + Math.random() * 0.05, this.colorOf(i));
     }
     for (let k = 0; k < 14; k++) g.fx.spawn(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2)), { color: 0xd8c8a8, size: 1.2, grow: 3, life: 1.6 + Math.random(), opacity: 0.5, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 0.5 + Math.random(), (Math.random() - 0.5) * 3) });
     this.rock.visible = false; this.rockGone = true;
