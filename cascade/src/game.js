@@ -20,6 +20,7 @@ import { makeRocket } from './items3d.js';
 import * as A from './audio.js';
 import { tankLevel, Police, PoliceView, decodePolice, WAVES, maxAlive, TANK_SEATS, SHELL_V, G as GRAV } from './tank.js';
 import { champsLayout } from './champs.js';
+import { FossilMode } from './fossil.js';
 
 const SNAP_DT = 1 / 30;
 const INTERP = 0.085; // retard d'affichage chez les invités (s)
@@ -80,6 +81,10 @@ export class Game {
     n.on('eject', (m) => { if ((m.ids || []).includes(this.myId())) this.ejected = { car: m.car, v: new THREE.Vector3(m.vx, m.vy, m.vz) }; });
     n.on('boom', (m) => this.onBoom(m));
     n.on('photoimg', (m) => this.onPhotoImg(m));
+    n.on('fh', (m) => this.fossil?.onFh(m));
+    n.on('fsold', (m) => this.fossil?.card(m));
+    n.on('fbuy', (m) => this.fossil?.onBuy(m));
+    n.on('need-sync', () => { this.foSyncT = 0; });
     n.on('shot', (m) => { if ((m.ids || []).includes(this.myId()) && this.me.mode === 'foot') { this.hud.big('TOUCHÉ !', '#ff4040', 2, 'La police t\'a eu. Reste dans le char !'); this.hud.hit(); this.shake = 1; A.fail(); this.respawn(); } });
     n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
     n.on('host', (id) => { if (id === n.id && !this.isHost && !this.solo) this.becomeHost(this.lastSnap); });
@@ -90,7 +95,7 @@ export class Game {
     const gm = st.gm || 'cascade';
     if (gm !== 'cascade') {
       const key = `${gm}|${st.gen}|${st.seed}|${st.lv}`;
-      if (this._lk !== key) { this._lk = key; this._lc = gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : gm === 'tank' ? tankLevel(st) : charsLevel(st); }
+      if (this._lk !== key) { this._lk = key; this._lc = gm === 'fossile' ? { name: GM_NAMES.fossile, arena: 'lab', fossile: true, cars: [], boxes: [], cones: [], propList: [], lamps: [] } : gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : gm === 'tank' ? tankLevel(st) : charsLevel(st); }
       return this._lc;
     }
     if (this._lk !== st.lv) {
@@ -111,6 +116,7 @@ export class Game {
     if ((snap ? snap.st.gm : this.st.gm) === 'tank') { this.police = new Police(); this.tAim = { ty: 0, tp: 0.05, my: 0, mp: 0 }; this.shells = []; this.mgAcc = 0; this.spawnAcc = 0; }
     if (snap) {
       this.hs = { ...snap.st, ev: [...snap.st.ev], lamps: (snap.st.lamps || []).map((l) => [...l]) };
+      if (this.hs.fo) this.hs.fo = JSON.parse(JSON.stringify(this.hs.fo));
       this.phys.loadLevel(this.lvl(this.hs));
       this.phys.restore(snap);
       this.phys.cars.forEach((c, i) => { c.seats = [...(snap.st.seats[i] || c.seats)]; });
@@ -127,6 +133,7 @@ export class Game {
     } else {
       this.hs = { ...this.st, ev: [], lamps: [] };
       if (this.hs.gm === 'tank') this.hs.tk = this.tankInit();
+      if (this.hs.gm === 'fossile') { this.hs.fo = FossilMode.init(1 + Math.floor(Math.random() * 1e9)); this.hs.s = 'jeu'; }
       this.phys.loadLevel(this.lvl(this.hs));
       this.phys.lockStunt = true;
       if ((this.hs.gm || 'cascade') !== 'cascade') this.modeSetup();
@@ -150,6 +157,11 @@ export class Game {
     // quand peut-on porter / tourner des accessoires, et pousser ?
     const prepping = gm === 'cascade' ? hs.s === 'prep' || hs.s === 'attente' : (gm === 'trou' || gm === 'coop') ? true : hs.s === 'pose' || hs.s === 'attente';
     const canPush = gm === 'cascade' ? prepping : true;
+    if (gm === 'fossile' && m.a?.[0] === 'f') {
+      const F = this.ensureFossil();
+      if (m.a === 'fhit') F.hostHit(m, hs.fo); else F.hostAct(m, hs.fo);
+      return;
+    }
     switch (m.a) {
       case 'drive':
         if (car?.spec.ecole && !this.solo) {
@@ -480,6 +492,7 @@ export class Game {
     P.events = [];
     if (hs.gm === 'coop') { this.coopTick(dt); return; }
     if (hs.gm === 'tank') { this.tankTick(dt); return; }
+    if (hs.gm === 'fossile') { this.ensureFossil().hostTick(hs.fo, dt); return; }
     if (hs.s === 'count' && hs.stT <= 0) { hs.s = hs.gm === 'trou' ? 'jeu' : 'course'; hs.tl = 0; P.lockStunt = false; this.modeSetup(); }
     if (hs.gm === 'trou') {
       if (hs.s === 'jeu') hs.tl += dt;
@@ -651,6 +664,8 @@ export class Game {
       this.snapT = SNAP_DT;
       const msg = { t: 's', ...snap, cars: this.deltaCars(snap.cars, st.gen), T: performance.now() };
       if (this.police && (this.polN = (this.polN || 0) + 1) % 3 === 0) msg.pol = this.police.encode(); // la police : 10 fois par seconde
+      // rocher à fossiles : de temps en temps (et quand quelqu'un arrive), la liste des coups du rocher en cours
+      if (this.fossil && st.gm === 'fossile') { this.foSyncT = (this.foSyncT ?? 0) - SNAP_DT; if (this.foSyncT <= 0) { this.foSyncT = 2.5; msg.fh = { rk: this.fossil.rk, h: this.fossil.log }; } }
       this.net.send(msg);
     }
   }
@@ -684,6 +699,7 @@ export class Game {
     return out;
   }
   receiveSnap(m) {
+    if (m.fh) { if (this.fossil) this.fossil.pendingLog = m.fh; else this.fossilPending = m.fh; }
     if (m.pol) { this.ensurePolView(); this.polView.push(decodePolice(m.pol), performance.now() / 1000); }
     if (m.cars) {
       if (this.fullGen !== m.st.gen) { this.fullGen = m.st.gen; this.fullCars = null; }
@@ -784,6 +800,7 @@ export class Game {
   }
 
   modeEnterLabel(st) {
+    if (st.gm === 'fossile') return '';
     if (st.gm === 'tank') return st.s === 'attente' ? 'COMMENCER' : st.s === 'fin' ? 'REJOUER' : '';
     if (st.gm === 'coop') return st.s === 'attente' ? 'COMMENCER' : st.s === 'jeu' ? 'RECOMMENCER L\'ESSAI' : st.s === 'fin' ? 'REJOUER' : '';
     if (st.s === 'attente') return st.gm === 'trou' ? 'COMMENCER LA COURSE' : 'COMMENCER (manche 1)';
@@ -797,6 +814,14 @@ export class Game {
     const team = (t, txt) => `<b style="color:${T[t].css}">${T[t].name} ${txt}</b>`;
     const solo = this.solo, myT = this.teamOf(this.myId());
     let phase = '', line = '', scr = {};
+    if (gm === 'fossile') {
+      const fo = st.fo || {}, F = this.fossil, fos = F?.fos || [];
+      const done = fos.filter((f) => f.s >= 1).length;
+      hud.top(`${GM_NAMES.fossile} <span class="phase">ROCHER N°${fo.n || 1}</span>`, '', `Fossiles sortis : <b>${done} / ${fos.length}</b> · caisse commune : <b>${Math.round(fo.money || 0)} 💰</b>`, false);
+      this.arena.drawScreen({ title: `ROCHER N°${fo.n || 1}`, timer: `${Math.round(fo.money || 0)}`, cars: 'CRÉDITS DU MUSÉE', note: `${done} / ${fos.length} fossiles · tapez, déterrez, vendez !`, color: '#ffd21a' });
+      hud.wait(false);
+      return;
+    }
     if (gm === 'tank') {
       const tk = st.tk || {}, w = tk.wave || 0, rest = (tk.left || 0) + (tk.al || 0);
       phase = { attente: 'En attente', count: 'ILS ARRIVENT…', jeu: `● VAGUE ${w}/${WAVES.length}`, vague: 'VAGUE REPOUSSÉE', fin: st.win ? 'VICTOIRE' : 'CHAR DÉTRUIT' }[st.s] || '';
@@ -833,6 +858,7 @@ export class Game {
     const hud = this.hud, T = TEAMS;
     hud.result(null); hud.toggle('polaroid', false);
     const team = (t) => `<span style="color:${T[t].css}">${T[t].name}</span>`;
+    if (st.gm === 'fossile') return;
     if (s === 'jeu' || s === 'course') A.alarm();
     if (s === 'attente' && st.gm === 'chars') { const ct = CAR_TYPES[charsType(st)]; hud.big(`Manche ${st.manche || 1} : ${ct.name}`, '#ffc61a', 6, ct.desc); }
     if (st.gm === 'tank') {
@@ -894,6 +920,8 @@ export class Game {
     const L = this.lvl(st);
     this.arena.buildLevel(L);
     this.arena.setDark(!!L.dark);
+    if (L.fossile) this.ensureFossil().addColliders(this.arena);
+    else if (this.fossil) { this.fossil.dispose(); this.fossil = null; }
     for (const c of this.cars) c.dispose();
     A.stopEngines();
     this.cars = L.cars.map((spec, i) => {
@@ -925,6 +953,14 @@ export class Game {
     if (L.tank) this.ensurePolView();
     this.me.mode = 'foot'; this.me.seat = null; this.prevSeat = null; this.ejected = null;
     this.respawn();
+  }
+
+  ensureFossil() {
+    if (!this.fossil) {
+      this.fossil = new FossilMode(this);
+      if (this.fossilPending) { this.fossil.pendingLog = this.fossilPending; this.fossilPending = null; }
+    }
+    return this.fossil;
   }
 
   makeLamp() {
@@ -1003,6 +1039,7 @@ export class Game {
     { const Lz = this.lvl(st).zone; if (Lz && me.mode === 'foot' && inZone(Lz, me.pos.x, me.pos.z)) { this.hud.big('BRÛLÉ PAR LE LASER', '#ff4040', 1.5, 'Zone interdite aux mannequins'); A.fail?.(); this.respawn(); } }
     const prepping = gmode === 'cascade' ? st.s === 'prep' || st.s === 'attente' : (gmode === 'trou' || gmode === 'coop') ? true : st.s === 'pose' || st.s === 'attente';
     const isCam = st.cam === id;
+    if (gmode === 'fossile' && this.fossil && this.fossil.update(dt, input)) input.enterPressed = false;
     // E : bouton rouge, ou monter / descendre
     if (input.enterPressed) {
       if (me.mode === 'seat') this.net.act('exit');
@@ -1409,6 +1446,7 @@ export class Game {
       d.d.setCam(id === this.st.cam && (this.st.gm || 'cascade') === 'cascade');
       d.d.pose(d.mode === 'fly' ? 'fly' : 'walk', dt, d.sp || 0);
     }
+    if (this.fossil && this.st.gm === 'fossile') this.fossil.dummyPose(dt);
     const md = this.myDummy;
     if (this.me.mode === 'seat' && this.cars[this.me.seat.car]) {
       const c = this.cars[this.me.seat.car];
@@ -1495,6 +1533,7 @@ export class Game {
       if (me.speed > 6) fov = 80;
     }
     if (this.camZoom && !(me.mode === 'seat' && this.cars[me.seat.car]?.spec?.tank)) fov = 28;
+    if (this.fossil && this.st.gm === 'fossile') fov += this.fossil.cameraFx(cam, dt);
     if (sh > 0) { cam.position.x += (Math.random() - 0.5) * sh; cam.position.y += (Math.random() - 0.5) * sh; cam.rotateZ((Math.random() - 0.5) * sh * 0.3); }
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * (this.camZoom ? 10 : 4)); cam.updateProjectionMatrix(); }
     A.setListener(cam.position, new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion));
@@ -1572,6 +1611,11 @@ export class Game {
       if (!isCam && st.s === 'take' && !st.cam && !st.photo && !this.photoDone) ctl.push(['Clic G', 'camera', 'PHOTO (caméra sur pied)']);
       if (IS_MOBILE && this.isHost && gmode === 'cascade') ctl.push(['F5', 'flip', 'Niveaux']);
       if (this.isHost && gmode !== 'cascade') { const k = this.modeEnterLabel(st); if (k) ctl.push(['Entrée', 'camera', k]); }
+      if (gmode === 'fossile' && this.fossil) {
+        hud.prompt(this.fossil.prompt());
+        ctl.length = 0;
+        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Marteau (maintenir = coup chargé)'], ['Clic D', 'pick', 'Pic précis (n\'abîme pas les fossiles)'], ['E', 'door', 'Ramasser · vendre · acheter']);
+      }
       hud.controls(ctl);
       hud.speed(null);
     }

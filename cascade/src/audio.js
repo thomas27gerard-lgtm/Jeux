@@ -250,3 +250,114 @@ export function siren(dist, count, dt) {
   sirenN.f.frequency.value = 1400 + Math.max(0, 1 - dist / 60) * 1600;
 }
 export function stopSiren() { if (sirenN) sirenN.g.gain.value = 0; }
+
+// --- Rocher à fossiles : le marteau, les cailloux, les pépites, la caisse ---
+// Un coup de marteau = 5 couches : le « clac » sec (attaque), le choc sourd (grave qui descend),
+// le corps de la pierre (bruit filtré), un petit « ting » métallique si la roche est dure,
+// puis la pluie de petits cailloux qui retombent (des tics aigus, au hasard, pendant ½ seconde).
+export function rockHit(pos, pw = 1, hard = 1, combo = 0) {
+  if (!ctx) return;
+  const p = panner(pos), k = 1 + Math.min(0.4, combo * 0.03), j = (0.92 + Math.random() * 0.16) * k;
+  noise(0.035, { type: 'highpass', freq: 2600 * j, gain: 0.55 * (0.5 + pw * 0.5), attack: 0.001, dest: p });
+  tone(3400 * j, 0.012, { type: 'square', gain: 0.08, attack: 0.001, dest: p });
+  tone((150 + 40 * (1 - pw)) * j, 0.12 + pw * 0.16, { gain: 0.35 + pw * 0.5, to: 42, attack: 0.002, dest: p });
+  noise(0.1 + pw * 0.1, { type: 'bandpass', freq: (700 + hard * 250) * j, q: 1.3, gain: 0.32 + pw * 0.35, attack: 0.002, sweep: 300, dest: p });
+  if (hard > 1.4) { tone(2100 * j, 0.09, { type: 'triangle', gain: 0.12, dest: p }); tone(3150 * j, 0.06, { type: 'triangle', gain: 0.06, dest: p }); }
+  if (pw > 0.85) noise(0.45, { type: 'lowpass', freq: 260, gain: 0.35, attack: 0.004, dest: p }); // le gros coup chargé fait trembler le sol
+  const n = 3 + Math.round(pw * 9);
+  for (let i = 0; i < n; i++) {
+    const at = 0.04 + Math.random() * (0.25 + pw * 0.35);
+    noise(0.012 + Math.random() * 0.02, { type: 'bandpass', freq: 2500 + Math.random() * 4500, q: 3, gain: 0.05 + Math.random() * 0.08, at, attack: 0.001, dest: p });
+  }
+}
+// un petit morceau qui rebondit sur le sol (plus il est gros et rapide, plus c'est grave et fort)
+export function pebble(pos, size = 0.05, v = 3) {
+  if (!ctx) return;
+  const p = panner(pos), f = 2600 / (0.4 + size * 12) * (0.85 + Math.random() * 0.3);
+  noise(0.018, { type: 'bandpass', freq: f * 1.6, q: 4, gain: Math.min(0.2, 0.025 * v), attack: 0.001, dest: p });
+  tone(f, 0.025, { type: 'triangle', gain: Math.min(0.08, 0.012 * v), attack: 0.001, dest: p });
+}
+// la pioche (côté pointu) : un « tic » précis et clair
+export function pick(pos) {
+  if (!ctx) return;
+  const p = panner(pos), j = 0.9 + Math.random() * 0.2;
+  noise(0.025, { type: 'highpass', freq: 4200 * j, gain: 0.3, attack: 0.001, dest: p });
+  tone(2600 * j, 0.05, { type: 'triangle', gain: 0.1, attack: 0.001, dest: p });
+  tone(240 * j, 0.05, { gain: 0.15, to: 120, dest: p });
+}
+// coup dans le vide
+export const swish = (pw = 1) => noise(0.12 + pw * 0.08, { type: 'bandpass', freq: 350, sweep: 1800 + pw * 1500, q: 1.5, gain: 0.08 + pw * 0.1, attack: 0.02 });
+// on charge le coup : un son qui monte (géré en continu)
+let chg = null;
+export function charge(k) {
+  if (!ctx) return;
+  if (k <= 0) { if (chg) { const t = ctx.currentTime; chg.g.gain.setTargetAtTime(0, t, 0.02); const c = chg; setTimeout(() => { try { c.o.stop(); c.n.stop(); } catch {} }, 200); chg = null; } return; }
+  if (!chg) {
+    const o = ctx.createOscillator(); o.type = 'triangle';
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 4;
+    const g = ctx.createGain(); g.gain.value = 0;
+    const og = ctx.createGain(); og.gain.value = 0.25;
+    o.connect(og); og.connect(g); n.connect(f); f.connect(g); g.connect(sfx); o.start(); n.start(0, Math.random());
+    chg = { o, n, f, g, full: false };
+  }
+  const t = ctx.currentTime;
+  chg.o.frequency.setTargetAtTime(160 + k * 420, t, 0.03);
+  chg.f.frequency.setTargetAtTime(500 + k * 2500, t, 0.03);
+  chg.g.gain.setTargetAtTime(0.02 + k * 0.07, t, 0.03);
+  if (k >= 1 && !chg.full) { chg.full = true; tone(2400, 0.25, { type: 'triangle', gain: 0.12 }); tone(3600, 0.2, { type: 'sine', gain: 0.06, at: 0.03 }); }
+}
+// une pépite qui saute : « ding » cristallin (plus aigu pour les pierres précieuses)
+export function gem(pos, rare = 0) {
+  if (!ctx) return;
+  const p = pos ? panner(pos) : sfx, b = [1568, 1760, 2093, 2349][rare % 4] * (0.98 + Math.random() * 0.04);
+  tone(b, 0.5, { gain: 0.14, attack: 0.002, dest: p }); tone(b * 2.01, 0.3, { gain: 0.05, attack: 0.002, dest: p }); tone(b * 1.5, 0.35, { type: 'triangle', gain: 0.06, at: 0.06, dest: p });
+}
+// on a tapé sur le fossile : « toc » creux + craquement inquiétant
+export function fossilTock(pos) {
+  if (!ctx) return;
+  const p = panner(pos);
+  tone(420, 0.09, { type: 'triangle', gain: 0.3, to: 300, dest: p });
+  for (let i = 0; i < 5; i++) noise(0.02, { type: 'highpass', freq: 3000 + Math.random() * 3000, gain: 0.12, at: 0.03 + i * 0.03 * Math.random() * 2, dest: p });
+}
+export function fossilBreak(pos) {
+  if (!ctx) return;
+  const p = panner(pos);
+  for (let i = 0; i < 9; i++) noise(0.05, { type: 'bandpass', freq: 1200 + Math.random() * 3000, q: 2, gain: 0.25, at: i * 0.035, dest: p });
+  [0, -3, -7].forEach((n, i) => tone(330 * 2 ** (n / 12), 0.35, { type: 'sawtooth', gain: 0.06, at: 0.2 + i * 0.18 }));
+}
+// un fossile apparaît / est déterré
+export const reveal = () => { [0, 7, 12].forEach((n, i) => tone(880 * 2 ** (n / 12), 0.4, { type: 'sine', gain: 0.08, at: i * 0.07 })); };
+export const freed = () => { [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => { tone(659 * 2 ** (n / 12), 0.7, { type: 'triangle', gain: 0.12, at: i * 0.06 }); tone(1318 * 2 ** (n / 12), 0.4, { gain: 0.04, at: i * 0.06 + 0.02 }); }); };
+// la caisse : tampon de l'expert puis « ka-tching »
+export function cash(big = false) {
+  if (!ctx) return;
+  tone(90, 0.12, { gain: 0.4, to: 50 }); noise(0.08, { type: 'lowpass', freq: 900, gain: 0.35 });
+  noise(0.05, { type: 'highpass', freq: 3500, gain: 0.3, at: 0.32 });
+  tone(1975, 0.6, { type: 'triangle', gain: 0.14, at: 0.34 }); tone(2637, 0.7, { type: 'triangle', gain: 0.12, at: 0.4 });
+  for (let i = 0; i < (big ? 14 : 7); i++) tone(3000 + Math.random() * 2500, 0.08, { type: 'sine', gain: 0.05, at: 0.45 + Math.random() * 0.5 });
+}
+export const buy = () => { tone(523, 0.1, { type: 'square', gain: 0.08 }); tone(784, 0.12, { type: 'square', gain: 0.08, at: 0.08 }); tone(1046, 0.3, { type: 'square', gain: 0.08, at: 0.16 }); };
+export const nope = () => { tone(180, 0.18, { type: 'square', gain: 0.08 }); tone(150, 0.22, { type: 'square', gain: 0.08, at: 0.14 }); };
+// la pince : grincement du câble, chaîne qui tinte quand le rocher bouge
+export function chain(pos, pw = 1) {
+  if (!ctx) return;
+  const p = panner(pos);
+  for (let i = 0; i < 3 + pw * 4; i++) { const f = 1800 + Math.random() * 2600; tone(f, 0.05, { type: 'square', gain: 0.015 + pw * 0.02, at: 0.02 + Math.random() * 0.35, attack: 0.001, dest: p }); }
+}
+export function winch(pos, dur = 3, up = false) {
+  if (!ctx) return;
+  const p = panner(pos);
+  tone(up ? 70 : 110, dur, { type: 'sawtooth', gain: 0.06, to: up ? 110 : 70, attack: 0.2, dest: p });
+  noise(dur, { type: 'bandpass', freq: 500, q: 3, gain: 0.05, attack: 0.2, dest: p });
+}
+export function clawOpen(pos) { if (!ctx) return; const p = panner(pos); tone(220, 0.4, { type: 'sawtooth', gain: 0.08, to: 120, dest: p }); noise(0.25, { type: 'highpass', freq: 2000, gain: 0.12, at: 0.3, dest: p }); }
+// le reste du rocher tombe et éclate au sol
+export function shatter(pos) {
+  if (!ctx) return;
+  const p = panner(pos);
+  tone(75, 0.9, { gain: 0.8, to: 28, attack: 0.002, dest: p });
+  noise(1.3, { type: 'lowpass', freq: 500, gain: 0.6, attack: 0.002, dest: p });
+  noise(0.4, { type: 'bandpass', freq: 1500, gain: 0.4, attack: 0.002, dest: p });
+  for (let i = 0; i < 40; i++) noise(0.015 + Math.random() * 0.03, { type: 'bandpass', freq: 2000 + Math.random() * 5000, q: 3, gain: 0.04 + Math.random() * 0.1, at: 0.05 + Math.random() * 1.4, attack: 0.001, dest: p });
+}

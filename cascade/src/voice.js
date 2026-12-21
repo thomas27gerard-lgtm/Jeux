@@ -48,6 +48,15 @@ export const LINES = {
   tk_megaphone: ['Ici la police. Sortez du char, les mains sur la tête !', 'Police ! Arrêtez le véhicule ! Le gros véhicule vert !', 'Ici la police. Rendez le char, il est à l\'armée !'],
   tk_fin: ["Le char est détruit. Fin de la balade. Belle course-poursuite quand même."],
   tk_win: ["Ici le Q.G. La police abandonne ! Il n'y a plus une seule voiture dans le département."],
+  fossile_intro: ["Bonjour, mannequins. Ici É.V.A. Nouveau protocole : le musée nous a confié un rocher plein de fossiles. Tapez dessus. Fort. Mais pas sur les fossiles."],
+  fo_rocher: ['Rocher numéro {n}. Plus gros, plus dur, plus précieux. Au travail.', 'Rocher numéro {n}. Le musée en redemande. Moi aussi, mais pour d\'autres raisons.', 'Rocher numéro {n}. Je l\'ai choisi lourd. Exprès.'],
+  fo_trouve: ['Un fossile est sorti. Ramassez-le avant de marcher dessus.', 'Fossile dégagé. Soixante-cinq millions d\'années, et il tombe par terre. Bravo.', 'En voilà un. Portez-le au comptoir, l\'expert attend.'],
+  fo_casse: ['Vous avez cassé un fossile. Il avait survécu à la fin des dinosaures. Pas à vous.', 'Fossile détruit. Je le note dans votre dossier.', 'Il est en miettes. Le pic, c\'est le clic droit. Je dis ça, je ne dis rien.'],
+  fo_abime: ['Attention, vous tapez sur le fossile. Utilisez le pic, clic droit.', 'Doucement près des fossiles. Le marteau, c\'est pour la pierre.'],
+  fo_vendu: ['Vendu. Le musée vous remercie, moi un peu moins.', 'Expertise terminée. L\'argent va dans la caisse commune.', 'Une pièce de plus pour la collection.'],
+  fo_jackpot: ['Pièce exceptionnelle ! Le conservateur pleure de joie. C\'est gênant.', 'Énorme vente. Achetez-vous un meilleur marteau.'],
+  fo_achat: ['Amélioration achetée. Votre marteau vous dit merci.', 'Bon investissement. Le rocher a peur, maintenant.'],
+  fo_fin: ['Tous les fossiles sont sortis. Je lâche le reste. Reculez.', 'Rocher vidé. Attention à la chute.'],
   coop_intro: ["Bonjour, mannequins. Ici É.V.A. Le protocole Crash-Trou reprend. Vingt essais. Toutes les voitures dans le trou. Ensemble. Je sais, c'est beaucoup demander."],
   coop_ok: ['Essai réussi. Notez que je ne suis pas surprise. Enfin, un peu.', "Toutes dans le trou. On passe à plus difficile. Parce que je le peux.", 'Validé. Votre prime de risque arrive. Elle est symbolique.'],
   coop_fin: ["Vingt essais sur vingt. Je n'ai pas prévu de vingt et unième. Je vais en inventer un."],
@@ -66,7 +75,7 @@ export const LINES = {
 };
 
 // répliques importantes : elles passent toujours (elles coupent les autres)
-const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 12 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset', 'trou_intro', 'chars_intro', 'action_eva', 'gagne_0', 'gagne_1', 'fin_solo', 'manche_0', 'manche_1', 'pose', 'coop_intro', 'coop_ok', 'coop_fin', 'tank_intro', 'tank_go', 'tk_wave', 'tk_fin', 'tk_win', ...Array.from({ length: 20 }, (_, i) => 'c' + i)]);
+const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 12 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset', 'trou_intro', 'chars_intro', 'action_eva', 'gagne_0', 'gagne_1', 'fin_solo', 'manche_0', 'manche_1', 'pose', 'coop_intro', 'coop_ok', 'coop_fin', 'tank_intro', 'tank_go', 'fossile_intro', 'fo_rocher', 'tk_wave', 'tk_fin', 'tk_win', ...Array.from({ length: 20 }, (_, i) => 'c' + i)]);
 
 let voice = null;
 function pickVoice() {

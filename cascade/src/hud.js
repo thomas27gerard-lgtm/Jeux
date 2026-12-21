@@ -19,6 +19,8 @@ const ICONS = {
   run: '<path d="M4 8h7M2 12h7M5 16h6"/><path d="M13 5l7 7-7 7"/>',
   jump: '<path d="M6 20h12"/><path d="M12 16V4M7 9l5-5 5 5"/>',
   push: '<rect x="11" y="8" width="10" height="9" rx="1.5"/><path d="M2 12h6M5 9l3 3-3 3"/>',
+  hammer: '<path d="M4 20l9-9"/><path d="M10 5l4-2 7 7-2 4z"/>',
+  pick: '<path d="M5 19L15 9"/><path d="M8 6c4-3 9-2 12 1-3-1-6-1-9 2"/>',
   lamp: '<path d="M9 3h6l2 7H7z"/><path d="M12 10v4"/><path d="M8 18l-2 3M16 18l2 3M12 17v4"/>',
 };
 
