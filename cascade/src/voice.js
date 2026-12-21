@@ -56,6 +56,7 @@ export const LINES = {
   fo_vendu: ['Vendu. Le musée vous remercie, moi un peu moins.', 'Expertise terminée. L\'argent va dans la caisse commune.', 'Une pièce de plus pour la collection.'],
   fo_jackpot: ['Pièce exceptionnelle ! Le conservateur pleure de joie. C\'est gênant.', 'Énorme vente. Achetez-vous un meilleur marteau.'],
   fo_achat: ['Amélioration achetée. Votre marteau vous dit merci.', 'Bon investissement. Le rocher a peur, maintenant.'],
+  fo_appel: ['Nouveau rocher demandé : taille {n}. Je lâche celui-ci. Reculez.', 'Un rocher {n}, tout de suite. Les fossiles restés dedans ? Tant pis pour eux.'],
   fo_fin: ['Tous les fossiles sont sortis. Je lâche le reste. Reculez.', 'Rocher vidé. Attention à la chute.'],
   coop_intro: ["Bonjour, mannequins. Ici É.V.A. Le protocole Crash-Trou reprend. Vingt essais. Toutes les voitures dans le trou. Ensemble. Je sais, c'est beaucoup demander."],
   coop_ok: ['Essai réussi. Notez que je ne suis pas surprise. Enfin, un peu.', "Toutes dans le trou. On passe à plus difficile. Parce que je le peux.", 'Validé. Votre prime de risque arrive. Elle est symbolique.'],

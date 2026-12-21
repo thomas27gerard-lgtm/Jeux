@@ -84,6 +84,7 @@ export class Game {
     n.on('fh', (m) => this.fossil?.onFh(m));
     n.on('fsold', (m) => this.fossil?.card(m));
     n.on('fbuy', (m) => this.fossil?.onBuy(m));
+    n.on('fcall', (m) => this.fossil?.onCall(m));
     n.on('need-sync', () => { this.foSyncT = 0; });
     n.on('shot', (m) => { if ((m.ids || []).includes(this.myId()) && this.me.mode === 'foot') { this.hud.big('TOUCHÉ !', '#ff4040', 2, 'La police t\'a eu. Reste dans le char !'); this.hud.hit(); this.shake = 1; A.fail(); this.respawn(); } });
     n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
@@ -1614,7 +1615,7 @@ export class Game {
       if (gmode === 'fossile' && this.fossil) {
         hud.prompt(this.fossil.prompt());
         ctl.length = 0;
-        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Marteau (maintenir = coup chargé)'], ['Clic D', 'pick', 'Pic précis (n\'abîme pas les fossiles)'], ['E', 'door', 'Ramasser · vendre · acheter']);
+        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Marteau (maintenir = coup chargé)'], ['Clic D', 'pick', 'Pic précis (n\'abîme pas les fossiles)'], ['E', 'door', 'Ramasser · vendre · acheter · appeler un rocher']);
       }
       hud.controls(ctl);
       hud.speed(null);
