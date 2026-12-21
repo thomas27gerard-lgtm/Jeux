@@ -1,0 +1,203 @@
+// Sons fabriqués à la volée (WebAudio) : moteurs, klaxons, chocs, crissements, sonneries du labo.
+let ctx = null, master = null, sfx = null, noiseBuf = null;
+const engines = new Map();
+
+export function initAudio() {
+  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  master = ctx.createGain(); master.gain.value = 0.85; master.connect(ctx.destination);
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.connect(master);
+  sfx = ctx.createGain(); sfx.connect(comp);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  // bourdonnement du hangar (néons + ventilation)
+  const hum = ctx.createOscillator(); hum.frequency.value = 100; const hg = ctx.createGain(); hg.gain.value = 0.012;
+  hum.connect(hg); hg.connect(sfx); hum.start();
+  const vent = ctx.createBufferSource(); vent.buffer = noiseBuf; vent.loop = true;
+  const vf = ctx.createBiquadFilter(); vf.type = 'lowpass'; vf.frequency.value = 300; const vg = ctx.createGain(); vg.gain.value = 0.05;
+  vent.connect(vf); vf.connect(vg); vg.connect(sfx); vent.start();
+}
+export const ready = () => !!ctx;
+
+export function setListener(pos, fwd) {
+  if (!ctx) return;
+  const L = ctx.listener;
+  if (L.positionX) {
+    L.positionX.value = pos.x; L.positionY.value = pos.y; L.positionZ.value = pos.z;
+    L.forwardX.value = fwd.x; L.forwardY.value = fwd.y; L.forwardZ.value = fwd.z;
+    L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0;
+  } else { L.setPosition(pos.x, pos.y, pos.z); L.setOrientation(fwd.x, fwd.y, fwd.z, 0, 1, 0); }
+}
+
+function panner(pos) {
+  const p = ctx.createPanner();
+  p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 4; p.rolloffFactor = 1.1;
+  if (pos) setPos(p, pos);
+  p.connect(sfx);
+  return p;
+}
+function setPos(p, pos) { if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z); }
+
+function noise(dur, { type = 'bandpass', freq = 1000, q = 1, gain = 0.5, attack = 0.003, sweep = null, at = 0, dest = sfx } = {}) {
+  if (!ctx) return;
+  const t = ctx.currentTime + at;
+  const s = ctx.createBufferSource(); s.buffer = noiseBuf;
+  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+  if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + dur);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f); f.connect(g); g.connect(dest); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+}
+function tone(freq, dur, { type = 'sine', gain = 0.3, to = null, at = 0, attack = 0.005, dest = sfx } = {}) {
+  if (!ctx) return;
+  const t = ctx.currentTime + at;
+  const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
+}
+
+// --- moteurs (un par véhicule, spatialisé) ---
+// Le son suit le vrai régime du moteur simulé (tr/min), le rapport engagé et la charge (accélérateur) :
+// une onde riche en harmoniques à la fréquence d'allumage, un grondement à mi-fréquence, le souffle de
+// l'échappement (bruit filtré), une pulsation des cylindres, des « pops » au lever de pied et un trou au
+// passage de rapport. Engins : chariot électrique (sifflement) et grue diesel (gros grondement lent).
+let engineWave = null;
+function waveFor() {
+  if (engineWave) return engineWave;
+  const n = 24, re = new Float32Array(n), im = new Float32Array(n);
+  const amp = [0, 1, 0.7, 0.55, 0.62, 0.3, 0.38, 0.18, 0.26, 0.12, 0.15, 0.08, 0.1, 0.05, 0.06, 0.04, 0.04, 0.03, 0.03, 0.02, 0.02, 0.015, 0.01, 0.01];
+  for (let i = 1; i < n; i++) { const ph = (i * 2.399) % (Math.PI * 2); re[i] = amp[i] * Math.cos(ph); im[i] = amp[i] * Math.sin(ph); }
+  return (engineWave = ctx.createPeriodicWave(re, im));
+}
+function distCurve(k) {
+  const c = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { const x = (i / 255) * 2 - 1; c[i] = ((1 + k) * x) / (1 + k * Math.abs(x)); }
+  return c;
+}
+function makeEngine(kind) {
+  const p = panner();
+  const out = ctx.createGain(); out.gain.value = 0; out.connect(p);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 800; lp.Q.value = 1.4; lp.connect(out);
+  // pulsation des cylindres (modulation d'amplitude)
+  const pulse = ctx.createGain(); pulse.gain.value = 1; pulse.connect(lp);
+  const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 15;
+  const lfoDepth = ctx.createGain(); lfoDepth.gain.value = 0.25; lfo.connect(lfoDepth); lfoDepth.connect(pulse.gain); lfo.start();
+  // onde du moteur, propre + saturée (la saturation monte avec la charge)
+  const osc = ctx.createOscillator(); osc.setPeriodicWave(waveFor());
+  const clean = ctx.createGain(); clean.gain.value = 0.5;
+  const shaper = ctx.createWaveShaper(); shaper.curve = distCurve(kind === 'grue' ? 6 : 3.5); shaper.oversample = '2x';
+  const dirty = ctx.createGain(); dirty.gain.value = 0;
+  osc.connect(clean); clean.connect(pulse); osc.connect(shaper); shaper.connect(dirty); dirty.connect(pulse); osc.start();
+  // grondement du vilebrequin (demi-fréquence)
+  const sub = ctx.createOscillator(); sub.type = 'triangle';
+  const subG = ctx.createGain(); subG.gain.value = 0.45; sub.connect(subG); subG.connect(pulse); sub.start();
+  // échappement : souffle filtré qui suit le régime
+  const ex = ctx.createBufferSource(); ex.buffer = noiseBuf; ex.loop = true;
+  const exF = ctx.createBiquadFilter(); exF.type = 'bandpass'; exF.frequency.value = 200; exF.Q.value = 1.3;
+  const exG = ctx.createGain(); exG.gain.value = 0;
+  ex.connect(exF); exF.connect(exG); exG.connect(out); ex.start(0, Math.random());
+  // sifflement (moteur électrique du chariot, turbo léger sur les voitures)
+  const whine = ctx.createOscillator(); whine.type = 'sine';
+  const whineG = ctx.createGain(); whineG.gain.value = 0; whine.connect(whineG); whineG.connect(p); whine.start();
+  // klaxon (deux notes)
+  const h1 = ctx.createOscillator(); h1.type = 'square'; h1.frequency.value = kind === 'car' ? 392 : 233;
+  const h2 = ctx.createOscillator(); h2.type = 'square'; h2.frequency.value = kind === 'car' ? 494 : 294;
+  const hf = ctx.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = 900; hf.Q.value = 0.8;
+  const hg = ctx.createGain(); hg.gain.value = 0;
+  h1.connect(hf); h2.connect(hf); hf.connect(hg); hg.connect(p); h1.start(); h2.start();
+  // crissement des pneus
+  const sk = ctx.createBufferSource(); sk.buffer = noiseBuf; sk.loop = true;
+  const skf = ctx.createBiquadFilter(); skf.type = 'bandpass'; skf.frequency.value = 1900; skf.Q.value = 5;
+  const skf2 = ctx.createBiquadFilter(); skf2.type = 'peaking'; skf2.frequency.value = 3100; skf2.gain.value = 9; skf2.Q.value = 6;
+  const skg = ctx.createGain(); skg.gain.value = 0;
+  sk.connect(skf); skf.connect(skf2); skf2.connect(skg); skg.connect(p); sk.start();
+  return { kind, p, out, lp, lfo, lfoDepth, osc, clean, dirty, sub, subG, exF, exG, whine, whineG, hg, skg, skf, crankT: 0, gear: 1, popT: 0, prevThr: 0, offT: 0, limT: 0 };
+}
+
+// car : { id, pos, speed, rpm, gear, thr, horn, skid, dead, kind, dmg }
+export function engine(car, dt) {
+  if (!ctx) return;
+  let e = engines.get(car.id);
+  if (!e) { e = makeEngine(car.kind || 'car'); engines.set(car.id, e); }
+  setPos(e.p, car.pos);
+  const t = ctx.currentTime;
+  const thr = Math.min(1, Math.abs(car.thr || 0));
+  const set = (param, v, tc = 0.03) => param.setTargetAtTime(v, t, tc);
+  if (car.dead) {
+    set(e.out.gain, 0, 0.05); set(e.whineG.gain, 0, 0.05);
+    if (car.th) { e.crankT -= dt; if (e.crankT < 0) { e.crankT = 0.16; tone(55 + Math.random() * 10, 0.12, { type: 'sawtooth', gain: 0.12, dest: e.p }); noise(0.1, { freq: 500, gain: 0.08, dest: e.p }); } }
+  } else if (e.kind === 'chariot') {
+    // chariot électrique : sifflement qui monte avec la vitesse, petit bourdonnement, pompe hydraulique
+    const k = Math.min(1, (car.rpm || 0) / 7000);
+    set(e.whine.frequency, 180 + k * 1400); set(e.whineG.gain, 0.012 + k * 0.05 + thr * 0.03);
+    set(e.osc.frequency, 50); set(e.sub.frequency, 25); set(e.lp.frequency, 300);
+    set(e.out.gain, 0.03 + (car.lifting ? 0.08 : 0), 0.08); set(e.dirty.gain, car.lifting ? 0.4 : 0);
+    set(e.exG.gain, car.lifting ? 0.05 : 0); set(e.exF.frequency, 900);
+  } else {
+    let rpm = car.rpm || 900;
+    let fire;
+    if (e.kind === 'grue') { rpm = 650 + Math.min(1, rpm / 5000) * 1300 + thr * 350; fire = rpm / 20; } // diesel 6 cylindres
+    else fire = rpm / 30; // 4 cylindres 4 temps
+    const k = Math.min(1, Math.max(0, (rpm - 800) / 6400));
+    // passage de rapport : courte coupure + petit claquement
+    if (car.gear !== e.gear) {
+      if (car.gear > e.gear && e.kind === 'car') { e.out.gain.cancelScheduledValues(t); e.out.gain.setTargetAtTime(0.03, t, 0.01); noise(0.05, { type: 'lowpass', freq: 700, gain: 0.12, dest: e.p }); }
+      e.gear = car.gear;
+    }
+    set(e.osc.frequency, fire, 0.02); set(e.sub.frequency, fire / 2, 0.02); set(e.lfo.frequency, fire / 2, 0.02);
+    set(e.lfoDepth.gain, 0.35 - k * 0.25);
+    set(e.lp.frequency, 260 + k * 2200 + thr * 1600 + (e.kind === 'grue' ? -100 : 0), 0.04);
+    set(e.clean.gain, 0.55 - thr * 0.2); set(e.dirty.gain, 0.05 + thr * 0.45 * (0.5 + k));
+    set(e.exF.frequency, fire * 2.5 + 120); set(e.exG.gain, (0.02 + thr * 0.09) * (0.6 + k));
+    set(e.whine.frequency, rpm / 6); set(e.whineG.gain, e.kind === 'car' ? thr * k * 0.012 : 0);
+    let vol = (e.kind === 'grue' ? 0.12 : 0.07) + thr * 0.09 + k * 0.05;
+    // rupteur : ça bégaie
+    if (rpm > 6750 && thr > 0.5) { e.limT -= dt; if (e.limT < 0) { e.limT = 0.06; vol *= 0.3; } }
+    if (car.gear === e.gear) set(e.out.gain, vol, 0.04);
+    // pétarades au lever de pied à haut régime
+    if (e.prevThr > 0.6 && thr < 0.1 && rpm > 3500) e.offT = 0.6;
+    e.prevThr = thr; e.offT -= dt;
+    if (e.offT > 0 && e.kind === 'car') { e.popT -= dt; if (e.popT < 0) { e.popT = 0.05 + Math.random() * 0.12; if (Math.random() < 0.6) noise(0.04, { type: 'lowpass', freq: 500 + Math.random() * 600, gain: 0.18, dest: e.p }); } }
+    // moteur cabossé : il tousse
+    if ((car.dmg || 0) > 0.5 && Math.random() < dt * 3 * car.dmg) noise(0.07, { type: 'bandpass', freq: 250, gain: 0.12, dest: e.p });
+  }
+  e.hg.gain.setTargetAtTime(car.horn ? 0.16 : 0, t, 0.015);
+  const sk = Math.max(0, (car.skid || 0) - 1.2);
+  e.skg.gain.setTargetAtTime(Math.min(0.22, sk * 0.04), t, 0.05);
+  e.skf.frequency.setTargetAtTime(1500 + Math.min(1, sk / 6) * 900, t, 0.05);
+}
+export function stopEngines() {
+  for (const e of engines.values()) { e.out.gain.value = 0; e.whineG.gain.value = 0; e.hg.gain.value = 0; e.skg.gain.value = 0; try { e.p.disconnect(); } catch {} }
+  engines.clear();
+}
+
+// --- bruitages ---
+export function crash(pos, power) {
+  if (!ctx) return;
+  const p = panner(pos);
+  const k = Math.min(1, power / 12);
+  tone(80 + Math.random() * 30, 0.3, { gain: 0.25 + k * 0.4, to: 40, dest: p });
+  noise(0.25 + k * 0.4, { type: 'highpass', freq: 1800, gain: 0.12 + k * 0.35, dest: p });
+  noise(0.4, { type: 'bandpass', freq: 400 + Math.random() * 300, q: 2, gain: 0.2 + k * 0.3, dest: p });
+  // tôle qui vibre
+  if (k > 0.4) tone(320 + Math.random() * 200, 0.6, { type: 'triangle', gain: 0.06, to: 260, dest: p });
+}
+export const thud = (pos) => { if (!ctx) return; const p = panner(pos); tone(110, 0.15, { gain: 0.3, to: 55, dest: p }); noise(0.12, { type: 'lowpass', freq: 600, gain: 0.25, dest: p }); };
+export const door = (pos) => { if (!ctx) return; const p = panner(pos); tone(140, 0.08, { gain: 0.3, to: 70, dest: p }); noise(0.07, { type: 'bandpass', freq: 1200, gain: 0.2, dest: p }); };
+export const step = () => noise(0.06, { type: 'bandpass', freq: 900 + Math.random() * 300, q: 2, gain: 0.05 });
+export const jump = () => noise(0.12, { type: 'bandpass', freq: 600, gain: 0.05 });
+export const flashPop = () => { noise(0.08, { type: 'highpass', freq: 3000, gain: 0.25 }); tone(2400, 0.25, { gain: 0.04, to: 5000, at: 0.02 }); };
+export const carIn = () => { [0, 4, 7, 12].forEach((n, i) => tone(523 * 2 ** (n / 12), 0.5, { type: 'triangle', gain: 0.18, at: i * 0.09 })); };
+export const success = () => { [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => tone(392 * 2 ** (n / 12), 0.6, { type: 'triangle', gain: 0.16, at: i * 0.08 })); };
+export const fail = () => { tone(140, 0.9, { type: 'sawtooth', gain: 0.2 }); tone(147, 0.9, { type: 'sawtooth', gain: 0.18 }); };
+export const beep = (hi = false) => tone(hi ? 1320 : 880, hi ? 0.5 : 0.15, { type: 'square', gain: 0.1 });
+export const evaBip = () => { tone(1500, 0.06, { gain: 0.08 }); tone(1900, 0.08, { gain: 0.08, at: 0.07 }); };
+export const alarm = () => { for (let i = 0; i < 3; i++) { tone(700, 0.18, { type: 'square', gain: 0.07, at: i * 0.4 }); tone(500, 0.18, { type: 'square', gain: 0.07, at: i * 0.4 + 0.2 }); } };
+export const sniper = () => { noise(0.25, { type: 'highpass', freq: 1500, gain: 0.5 }); tone(140, 0.3, { type: 'square', gain: 0.2, to: 40 }); };
+export const pssh = (pos) => { if (!ctx) return; noise(1.1, { type: 'highpass', freq: 3500, gain: 0.2, dest: panner(pos) }); };
+export const iem = () => { for (let i = 0; i < 4; i++) tone(220 + i * 40, 0.12, { type: 'square', gain: 0.12, at: i * 0.07, to: 110 }); noise(0.4, { type: 'bandpass', freq: 3000, gain: 0.15 }); };
+export const whoosh = () => noise(0.6, { type: 'bandpass', freq: 400, sweep: 2500, gain: 0.15 });
+
+// laser du plafond (zone interdite)
+export const laser = () => { tone(1800, 0.5, { type: 'sawtooth', gain: 0.18, to: 300 }); tone(90, 0.6, { type: 'square', gain: 0.15 }); noise(0.7, { type: 'highpass', freq: 2500, gain: 0.25 }); };
