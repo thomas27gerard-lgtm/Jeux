@@ -50,7 +50,7 @@ export const LINES = {
   tk_win: ["Ici le Q.G. La police abandonne ! Il n'y a plus une seule voiture dans le département."],
   fossile_intro: ["Bienvenue, frères. Lindomitus nous envoie un rocher. Lavez la gelée, frappez la pierre, rapportez ses trésors au reliquaire. Et ne passez pas sous la pince."],
   fo_rocher: ['Rocher numéro {n}. Lindomitus l\'envoie du fond du tunnel. Personne ne sait d\'où.', 'Rocher numéro {n}. Plus lourd, plus dur, plus sacré. Au travail.', 'Rocher numéro {n}. La pince repart dans le noir. Ne la suivez pas.'],
-  fo_trouve: ['Un trésor est tombé. Ramassez-le avant de marcher dessus.', 'Une relique de l\'Ordre ancien. Portez-la au comptoir.', 'En voilà un. L\'expert attend au reliquaire.'],
+  fo_trouve: ['Un trésor est tombé. Ramassez-le avant de marcher dessus.', 'Une relique de l\'Ordre ancien. Portez-la à Lindomitus.', 'En voilà un. Offrez-le à la statue.'],
   fo_casse: ['Vous avez cassé un trésor. Il avait traversé l\'espace. Pas vos coups de marteau.', 'Trésor détruit. Lindomitus a vu.', 'Il est en miettes. Le pic, c\'est le clic droit. Je dis ça, je ne dis rien.'],
   fo_abime: ['Attention, vous tapez sur le trésor. Prenez le pic, clic droit.', 'Doucement près des trésors. Le marteau, c\'est pour la pierre.'],
   fo_vendu: ['Vendu. L\'argent va dans la caisse commune.', 'Expertise terminée. Une pièce de plus pour le reliquaire.', 'Gloire à Lindomitus. Et à la caisse.'],

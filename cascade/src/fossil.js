@@ -25,8 +25,9 @@ const SUB = 0.34; // taille d'un petit morceau (m)
 // (au centre de la nef de la cathédrale de Lindomitus, voir cathedral.js)
 export const ROCK = { x: 0, z: 0, cy: 1.55 };
 export const COUNTER = { x: 0, z: -10.2 };
-export const CART = { x: 12, z: -12.2, out: -24, cap: 150 }; // le chariot à débris : sur des rails qui filent dans une encoche du mur sud
-const CRANK = { x: 13.9, z: -11.3 };
+export const CART = { x: 3.4, z: -11.4, out: -24, cap: 150 };
+const RELIQ = { x: 12, z: -18.4 }; // le chariot à débris : sur des rails qui filent dans une encoche du mur sud
+const CRANK = { x: 5.4, z: -10.6 };
 const SHOVEL_CAP = 15;
 export const SHOP = [{ x: -5, z: 10 }, { x: 0, z: 10 }, { x: 5, z: 10 }, { x: -9.5, z: 10 }];
 export const CALL = [{ x: 35, z: -5.6 }, { x: 35, z: -7.6 }, { x: 35, z: -9.6 }, { x: 35, z: -11.6 }]; // près de l'entrée sombre du tunnel // boutons « acheter un rocher » (petit, moyen, géant, spécial)
@@ -409,21 +410,9 @@ export class FossilMode {
     const rim = new THREE.PointLight(0x8fc0ff, 18, 10, 1.4); rim.position.set(ROCK.x - 2.8, 2.6, ROCK.z - 2.5); R.add(rim);
     // comptoir d'expertise + vitrine du musée derrière
     const C = COUNTER, wood = M({ color: 0x2e2a35, roughness: 0.85 }), blue = M({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 }); // autel de pierre, plateau de laiton
-    const desk = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.05, 1.1), wood); desk.position.set(C.x, 0.525, C.z); desk.castShadow = desk.receiveShadow = true; R.add(desk);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 1.25), blue); top.position.set(C.x, 1.09, C.z); R.add(top);
-    const reg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.45), M({ color: 0x2b2f36, metalness: 0.5 })); reg.position.set(C.x + 1.4, 1.3, C.z - 0.1); R.add(reg);
-    const regScr = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.16), new THREE.MeshBasicMaterial({ color: 0x6aff8a })); regScr.position.set(C.x + 1.4, 1.42, C.z + 0.13); regScr.rotation.x = -0.4; R.add(regScr);
-    // loupe d'expert sur pied
-    const lp = new THREE.Group(); lp.position.set(C.x - 1.3, 1.13, C.z);
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 6), steel); arm.position.y = 0.3; lp.add(arm);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 24), steel); ring.position.set(0, 0.6, 0.12); ring.rotation.x = -0.6; lp.add(ring);
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), new THREE.MeshStandardMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.35, metalness: 0.2, roughness: 0 })); lens.position.copy(ring.position); lens.rotation.copy(ring.rotation); lp.add(lens);
-    R.add(lp);
-    this.sellPad = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.02, 0.6), new THREE.MeshBasicMaterial({ color: 0x40ff80 })); this.sellPad.position.set(C.x, 1.14, C.z + 0.2); R.add(this.sellPad);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.7), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 170, (g, w, h) => { g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8a6a2a'; g.lineWidth = 8; g.strokeRect(8, 8, w - 16, h - 16); g.fillStyle = '#e3b544'; g.font = '700 86px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXPERTISE · VENTE', w / 2, h / 2 + 4); }) }));
-    sign.position.set(C.x, 3.0, C.z - 0.9); R.add(sign);
-    // vitrine (3 étagères × 8 places) : les fossiles vendus y sont exposés
-    const V = this.vitrine = new THREE.Group(); V.position.set(C.x, 0, C.z - 1.6); R.add(V);
+    void wood; void blue; // (le comptoir « expertise · vente » est retiré : on vend au chariot et à la statue)
+    // vitrine (3 étagères × 8 places) : les fossiles offerts y sont exposés (contre le mur sud, à l'ancienne place du chariot)
+    const V = this.vitrine = new THREE.Group(); V.position.set(RELIQ.x, 0, RELIQ.z); R.add(V);
     const frame = M({ color: 0x2a2f38, metalness: 0.4 });
     const back = new THREE.Mesh(new THREE.BoxGeometry(8.4, 3.4, 0.2), M({ color: 0x1a1520 })); back.position.set(0, 1.7, -0.45); V.add(back);
     for (const x of [-4.2, 4.2]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.4, 0.9), frame); p.position.set(x, 1.7, 0); V.add(p); }
@@ -464,7 +453,7 @@ export class FossilMode {
     }
     // collisions (comptoir, vitrine, socles, rocher)
     this.colliders = [
-      { x: C.x, y: 0.55, z: C.z, hx: 2.2, hy: 0.55, hz: 0.6, level: true }, { x: C.x, y: 1.7, z: C.z - 1.6, hx: 4.3, hy: 1.7, hz: 0.5, level: true },
+      { x: RELIQ.x, y: 1.7, z: RELIQ.z, hx: 4.3, hy: 1.7, hz: 0.5, level: true },
       ...SHOP.map((s) => ({ x: s.x, y: 0.5, z: s.z, hx: 0.5, hy: 0.5, hz: 0.5, level: true })),
       ...CALL.map((s) => ({ x: s.x, y: 0.5, z: s.z, hx: 0.42, hy: 0.5, hz: 0.42, level: true })),
       { x: ROCK.x, y: ROCK.cy, z: ROCK.z, hx: 0.78, hy: 1.0, hz: 0.78, level: true, foRock: true },
@@ -486,7 +475,11 @@ export class FossilMode {
     fr.position.set(CART.x, 0, W + 0.34); R.add(fr);
     const lamp = new THREE.PointLight(0xffa040, 10, 7, 1.6); lamp.position.set(CART.x, 3.2, W + 1.2); R.add(lamp);
     const cl = new THREE.PointLight(0xffc070, 22, 8, 1.5); cl.position.set(CART.x + 1, 3.4, CART.z + 0.5); R.add(cl);
-    const sign = this.textSign?.('OFFRANDE DES DÉBRIS', '#e8d6a8', 2.6, 0.4); if (sign) { sign.position.set(CART.x, nh + 0.45, W + 0.36); R.add(sign); }
+    // la grande enseigne : c'est ICI qu'on vend les débris
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), new THREE.MeshBasicMaterial({ toneMapped: false, map: canvasTex(1024, 256, (g, w, h) => { g.fillStyle = '#1c1410'; g.fillRect(0, 0, w, h); g.strokeStyle = '#ffc21a'; g.lineWidth = 14; g.strokeRect(10, 10, w - 20, h - 20); g.fillStyle = '#ffd34a'; g.font = '900 96px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('VENTE · CHARIOT', w / 2, h / 2 - 22); g.font = '700 46px Arial'; g.fillStyle = '#f0e0c0'; g.fillText('verse tes débris à la pelle (outil 4)', w / 2, h / 2 + 62); }) }));
+    sg.position.set(CART.x, 3.3, CART.z - 0.2); R.add(sg);
+    for (const sx of [-1.75, 1.75]) { const pst = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.3, 0.1), iron); pst.position.set(CART.x + sx, 1.65, CART.z - 0.25); R.add(pst); }
+    this.cartArrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.45, 4), new THREE.MeshBasicMaterial({ color: 0xffd34a, toneMapped: false })); this.cartArrow.rotation.x = Math.PI; this.cartArrow.position.set(CART.x, 2.35, CART.z); R.add(this.cartArrow);
     // le chariot
     const cg = (this.cartG = new THREE.Group()); cg.position.set(CART.x, 0, CART.z); R.add(cg);
     const bx = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true; cg.add(b); return b; };
@@ -515,6 +508,7 @@ export class FossilMode {
     this.cartG.position.z = z;
     const fill = fo.ck && k > 3 ? 0 : (fo.cart || 0) / CART.cap; this.cartFill.visible = fill > 0.01; this.cartFill.scale.y = Math.max(0.02, fill); this.cartFill.position.y = 0.49 + 0.45 * fill - 0.5 * fill;
     if (fo.ck && k < 3) this.crankW.rotation.x -= dt * 6;
+    if (this.cartArrow) { this.cartArrow.position.y = 2.35 + Math.sin(this.g.t * 3) * 0.12; this.cartArrow.rotation.y += dt * 2; this.cartArrow.visible = !fo.ck; }
     if (fo.ck && !this.ckSnd) { this.ckSnd = 1; A.crank(new THREE.Vector3(CRANK.x, 1, CRANK.z)); }
     if (!fo.ck) this.ckSnd = 0;
     // l'offrande acceptée : les yeux de la statue s'allument
@@ -1339,7 +1333,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
       const wp = this.toWorld(new THREE.Vector3(...f.p));
       this.inner.remove(f.mesh); this.root.add(f.mesh); f.mesh.scale.setScalar(FS); f.mesh.position.copy(wp);
       f.fall = { t: 0, from: wp, vy: 1.5 };
-      A.freed(); g.hud.big('DÉTERRÉ !', '#ffd21a', 2.4, `${FOSSILS[f.t].name} · état ${Math.round(f.hp)} %<br><b>E</b> pour le ramasser, puis va le vendre au comptoir`);
+      A.freed(); g.hud.big('DÉTERRÉ !', '#ffd21a', 2.4, `${FOSSILS[f.t].name} · état ${Math.round(f.hp)} %<br><b>E</b> pour le ramasser, puis va l\'offrir à la statue de Lindomitus`);
       for (let k = 0; k < 18; k++) g.fx.spawn(wp, { color: 0xffe080, size: 0.18, grow: 0.5, life: 0.8, opacity: 1, additive: true, gravity: 4, vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 4, (Math.random() - 0.5) * 4) });
     }
     if (s === 4) {
@@ -1577,7 +1571,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const tb = document.createElement('div'); tb.id = 'fo-tools'; document.body.appendChild(tb);
     const cd = document.createElement('div'); cd.id = 'fo-card'; cd.style.opacity = 0; document.body.appendChild(cd);
     document.getElementById('cross')?.classList.add('hidden');
-    this.g.hud.big('GLOIRE À LINDOMITUS', '#ffd21a', 6, 'Le rocher arrive du fond du tunnel : un grutier au <b>pupitre</b> (balcon) l\'amène sur la grille.<br><b>Clic gauche</b> = marteau · <b>clic droit</b> = pic précis<br>Ramassez les trésors (<b>E</b>) et vendez-les au comptoir <b>EXPERTISE</b>.');
+    this.g.hud.big('GLOIRE À LINDOMITUS', '#ffd21a', 6, 'Le rocher arrive du fond du tunnel : un grutier au <b>pupitre</b> (balcon) l\'amène sur la grille.<br><b>Clic gauche</b> = marteau · <b>clic droit</b> = pic précis<br>Offrez les trésors (<b>E</b>) à la statue · vendez les débris au <b>CHARIOT</b> (pelle, outil 4).');
   }
   moneyPop(txt, color = 0xffd21a) {
     const e = document.createElement('div'); e.className = 'fo-money';
