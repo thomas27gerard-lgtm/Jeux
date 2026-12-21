@@ -13,7 +13,8 @@
 //  - le rocher se balance et tourne sur sa pince, se tasse un instant (écrasement), la chaîne tinte ;
 //  - les pépites sautent de la pierre avec un « ding » et de l'argent ; combo si on enchaîne vite.
 import * as THREE from 'three';
-import { DETAIL_GLSL, bruit, packPret, refletsPrets } from './matieres.js';
+import { marteaux, lance, pelle, scanner } from './outils.js';
+import { DETAIL_GLSL, bruit, packPret, refletsPrets, rouiller } from './matieres.js';
 import * as A from './audio.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -404,7 +405,7 @@ export class FossilMode {
     A.charge(0);
     for (const id of ['fohud', 'fo-cross', 'fo-card', 'fo-tools']) document.getElementById(id)?.remove();
     document.getElementById('cross')?.classList.remove('hidden');
-    for (const [, d] of this.g.dummies) if (d.d.foHam) { d.d.foHam.removeFromParent(); d.d.foHam = null; }
+    for (const [, d] of this.g.dummies) { d.d.outil?.removeFromParent(); d.d.outil = null; d.d.outilK = -1; }
   }
 
   // ---------- décor ----------
@@ -473,7 +474,7 @@ export class FossilMode {
   // le chariot à débris, ses rails, l'encoche noire dans le mur sud et la manivelle
   buildCart() {
     const R = this.root, M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.6, ...o });
-    const iron = M({ color: 0x3a3a40, metalness: 0.75, roughness: 0.45 }), rust = M({ color: 0x5a3220, metalness: 0.5, roughness: 0.7 }), brass = M({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 }), wood = M({ color: 0x3a2616, roughness: 0.85 });
+    const iron = rouiller(M({ color: 0x3a3a40, metalness: 0.75, roughness: 0.45 })), rust = rouiller(M({ color: 0x5a3220, metalness: 0.5, roughness: 0.7 })), brass = M({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 }), wood = M({ color: 0x3a2616, roughness: 0.85 });
     const W = -20, L = CART.z - W + 0.2;
     for (const sx of [-0.55, 0.55]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, L), iron); r.position.set(CART.x + sx, 0.04, (CART.z + W) / 2 + 0.6); r.receiveShadow = true; R.add(r); }
     for (let z = CART.z + 0.8; z > W; z -= 0.7) { const t = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.05, 0.22), wood); t.position.set(CART.x, 0.02, z); R.add(t); }
@@ -532,7 +533,7 @@ export class FossilMode {
   // ---------- pince + rocher ----------
   buildRock() {
     const M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.5, ...o });
-    const steel = M({ color: 0x3a3532, metalness: 0.6, roughness: 0.55 }), yellow = M({ color: 0x47281a, metalness: 0.4, roughness: 0.75 }), dark = M({ color: 0x1c1a18, metalness: 0.5 }); // pince brute et rouillée (DA Lindomitus)
+    const steel = rouiller(M({ color: 0x3a3532, metalness: 0.6, roughness: 0.55 })), yellow = rouiller(M({ color: 0x47281a, metalness: 0.4, roughness: 0.75 })), dark = rouiller(M({ color: 0x1c1a18, metalness: 0.5 })); // pince brute et rouillée (DA Lindomitus)
     const chrome = M({ color: 0xc8ccd2, metalness: 1, roughness: 0.18 });
     this.base = new THREE.Group(); this.base.position.set(ROCK.x, ROCK.cy + CLAW_UP, ROCK.z); this.root.add(this.base);
     this.pivot = new THREE.Group(); this.base.add(this.pivot);
@@ -902,33 +903,15 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   // ---------- les autres outils : jet d'eau (karcher) et seau ----------
   buildTools() {
     const M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.5, ...o });
-    const yel = M({ color: 0xd8a020, roughness: 0.45 }), blk = M({ color: 0x18181a, roughness: 0.8 }), steel = M({ color: 0x9aa3ad, metalness: 0.85, roughness: 0.3 });
-    const L = (this.lance = new THREE.Group());
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.26), yel); L.add(body);
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.07), blk); grip.position.set(0, -0.12, 0.06); grip.rotation.x = 0.3; L.add(grip);
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.7, 8), steel); pipe.rotation.x = Math.PI / 2; pipe.position.set(0, 0.02, -0.46); L.add(pipe);
-    const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.08, 10), blk); noz.rotation.x = Math.PI / 2; noz.position.set(0, 0.02, -0.82); L.add(noz);
-    const hose = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16, Math.PI), blk); hose.position.set(0, -0.2, 0.12); hose.rotation.y = Math.PI / 2; L.add(hose);
-    this.lanceTip = new THREE.Object3D(); this.lanceTip.position.set(0, 0.02, -0.88); L.add(this.lanceTip);
+    // les modèles sont dans outils.js
+    const slot = this.g.mySlot || 0, jet = lance(slot), L = (this.lance = jet.racine); this.lanceTip = jet.bout;
     L.position.set(0.26, -0.3, -0.45); L.rotation.set(0.04, 0.06, 0);
     // la pelle : on ramasse les morceaux par terre et on les verse dans le chariot
-    const B = (this.bucketM = new THREE.Group());
-    const wood = M({ color: 0x5a3a22, roughness: 0.8 }), iron = M({ color: 0x5a5e66, metalness: 0.75, roughness: 0.45, side: THREE.DoubleSide });
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.9, 8), wood); shaft.rotation.x = Math.PI / 2; shaft.position.set(0, 0, 0.1); B.add(shaft);
-    const tgrip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.03), blk); tgrip.position.set(0, 0, 0.55); B.add(tgrip);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.015, 0.3), iron); blade.position.set(0, -0.02, -0.48); B.add(blade);
-    for (const sx of [-1, 1]) { const lip = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.06, 0.3), iron); lip.position.set(sx * 0.14, 0.005, -0.48); B.add(lip); }
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.015), iron); back.position.set(0, 0.01, -0.335); B.add(back);
+    const B = (this.bucketM = pelle(slot).racine);
     this.bucketFill = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), M({ color: 0x2a2420, roughness: 0.95, flatShading: true })); this.bucketFill.scale.set(1.1, 0.5, 1.1); this.bucketFill.position.set(0, 0.0, -0.48); B.add(this.bucketFill);
-    B.position.set(0.28, -0.34, -0.35); B.rotation.set(-0.35, 0.05, 0);
-    // le scanner : un boîtier de laiton avec une antenne en coupelle et un petit écran
-    const SC = (this.scanM = new THREE.Group());
-    const brass = M({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 });
-    const sb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.22), brass); SC.add(sb);
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.07), (this.scanScr = new THREE.MeshBasicMaterial({ color: 0x0a3a2a }))); scr.rotation.x = -Math.PI / 2 + 0.3; scr.position.set(0, 0.052, 0.03); SC.add(scr);
-    const dish = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.4), M({ color: 0x9aa3ad, metalness: 0.85, roughness: 0.3, side: THREE.DoubleSide })); dish.rotation.x = -Math.PI / 2; dish.position.set(0, 0.01, -0.17); SC.add(dish);
-    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), steel); ant.rotation.x = Math.PI / 2; ant.position.set(0, 0.01, -0.2); SC.add(ant);
-    const sgrip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.06), blk); sgrip.position.set(0, -0.1, 0.06); sgrip.rotation.x = 0.3; SC.add(sgrip);
+    B.position.set(0.26, -0.23, -0.5); B.rotation.set(-0.35, 0.05, 0);
+    // le scanner : son écran change de couleur (scanUpdate)
+    const SC = (this.scanM = scanner(slot, (this.scanScr = new THREE.MeshBasicMaterial({ color: 0x0a3a2a }))).racine);
     SC.position.set(0.24, -0.28, -0.45); SC.rotation.set(0.1, 0.05, 0);
     for (const o of [L, B, SC]) { o.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.renderOrder = 10; } }); o.visible = false; this.g.camera.add(o); }
     this.tool = 1; this.bucket = 0; this.sprT = 0; this.scoopT = 0; this.praying = false; this.prayFx = 0;
@@ -1107,16 +1090,10 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
 
   // ---------- le marteau (vue à la 1re personne) ----------
   buildHammer() {
-    const h = (this.hammer = new THREE.Group());
-    const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.7 });
-    this.hamHeadMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: 0.85, roughness: 0.3 });
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 10), wood); handle.position.y = 0.2; h.add(handle);
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 10), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 })); grip.position.y = -0.02; h.add(grip);
-    const head = (this.hamHead = new THREE.Group()); head.position.y = 0.5; h.add(head);
-    const blk = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.2), this.hamHeadMat); head.add(blk);
-    const face = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.05, 12), this.hamHeadMat); face.rotation.x = Math.PI / 2; face.position.z = -0.12; head.add(face);
-    const pk = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 4), this.hamHeadMat); pk.rotation.x = Math.PI / 2; pk.position.z = 0.17; head.add(pk);
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.095, 0.03), new THREE.MeshStandardMaterial({ color: 0xffc21a })); head.add(band);
+    // la gravure de la tête change de couleur avec les améliorations
+    this.hamHeadMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: 0.4, roughness: 0.4 });
+    this.mart = marteaux(this.g.mySlot || 0, this.hamHeadMat);
+    const h = (this.hammer = this.mart.racine);
     h.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.renderOrder = 10; } });
     h.scale.setScalar(0.75); this.g.camera.add(h);
     this.hamUpg = '';
@@ -1182,6 +1159,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (this.praying) { input.mx = 0; input.mz = 0; input.jumpPressed = false; this.prayGlow(me.pos, real, 'me'); }
     const foot = me.mode === 'foot' && !this.carryingMine() && !this.atP && !this.praying;
     this.hammer.visible = foot && this.tool < 2; this.lance.visible = foot && this.tool === 2; this.bucketM.visible = foot && this.tool === 3; this.scanM.visible = foot && this.tool === 4;
+    this.mart.petit.visible = this.tool !== 1; this.mart.masse.visible = this.tool === 1;
     if (this.tool === 1) this.hammer.scale.setScalar(0.95); else this.hammer.scale.setScalar(0.55);
     if (foot && this.tool === 2) this.spray(real, input.mouseL);
     if (foot && this.tool === 3) this.scoop(real, input.mouseL);
@@ -1517,27 +1495,35 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     const up = g.st.fo?.up || [0, 0, 0], uk = up.join(',');
     if (uk !== this.hamUpg) {
       this.hamUpg = uk;
-      this.hamHead.scale.setScalar((1 + up[1] * 0.18) * (this.tool === 1 ? 1.5 : 1));
+      for (const t of this.mart.tetes) t.scale.setScalar(1 + up[1] * 0.18);
       this.hamHeadMat.color.setHex([0x9aa3ad, 0xb8c0c8, 0xd0a060, 0xe0b040, 0xffcf40, 0xffe070][up[0]] || 0xffe070);
-      this.hamHeadMat.metalness = 0.85;
+      this.hamHeadMat.emissive.copy(this.hamHeadMat.color); this.hamHeadMat.emissiveIntensity = 0.12 + 0.12 * up[0];
     }
     this.drawShop(up);
   }
-  // les autres mannequins : marteau dans la main droite (après leur animation de marche)
+  // les autres moines tiennent l'outil qu'ils ont choisi (après leur animation de marche)
   dummyPose(dt) {
     for (const [id, d] of this.g.dummies) {
-      if (d.d.foHam) d.d.foHam.visible = !d.pr;
-      if (d.pr) { this.prayGlow(d.d.group.position, dt, id); continue; }
-      if (!d.d.foHam) {
-        const hm = this.hammer.clone(true); hm.scale.setScalar(1.0); hm.rotation.set(Math.PI / 2, 0, 0); hm.position.set(0, -0.32, 0.05);
-        hm.traverse((o) => { o.renderOrder = 0; });
-        d.d.armR.el.add(hm); d.d.foHam = hm;
-      }
+      const D = d.d; if (!D.moine) continue;
+      const k = d.tl || 0;
+      if (D.outilK !== k) { D.outilK = k; D.outil?.removeFromParent(); D.outil = this.outilPour(D, k); }
+      D.outil.visible = !d.pr;
+      if (d.pr) { this.prayGlow(D.group.position, dt, id); continue; }
+      if (k >= 2) { // jet d'eau, pelle, scanner : tenus à deux mains devant soi
+        D.armL.sh.rotation.set(-1.0, 0, -0.5); D.armR.sh.rotation.set(-0.55, 0, 0.12); D.armL.el.rotation.x = -0.35; D.armR.el.rotation.x = -0.95;
+      } else if (k === 1 && !(d.foSwing > 0)) { D.armR.sh.rotation.set(-0.5, 0, -0.1); D.armR.el.rotation.x = -1.5; } // la masse sur l'épaule, comme un bâton de pèlerin
       if (d.foSwing > 0) {
         d.foSwing -= dt; const t = 1 - d.foSwing / 0.32;
-        d.d.armR.sh.rotation.set(t < 0.35 ? -2.9 : -2.9 + (t - 0.35) * 3.4, 0, -0.1); d.d.armR.el.rotation.x = -0.2;
+        D.armR.sh.rotation.set(t < 0.35 ? -2.9 : -2.9 + (t - 0.35) * 3.4, 0, -0.1); D.armR.el.rotation.x = -0.2;
       }
     }
+  }
+  outilPour(D, k) {
+    const o = k < 2 ? (k ? this.mart.masse : this.mart.petit).clone(true) : [this.lance, this.bucketM, this.scanM][k - 2].clone(true);
+    o.visible = true; o.traverse((m) => { m.renderOrder = 0; if (m.isMesh) m.castShadow = true; if (m.userData.main) m.visible = false; });
+    if (k < 2) { o.rotation.set(Math.PI / 2, 0, 0); o.position.set(0, -0.35, 0.05); D.armR.el.add(o); }
+    else { o.rotation.set(k === 3 ? 0.35 : 0, Math.PI, 0); o.position.set(-0.17, k === 4 ? 0.36 : 0.2, 0.42); D.torso.add(o); }
+    return o;
   }
   shatter() {
     const g = this.g, c = this.toWorld(new THREE.Vector3(0, 0, 0)); c.y = Math.max(0.4, c.y);

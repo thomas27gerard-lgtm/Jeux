@@ -74,15 +74,15 @@ export function uvMetres(geo) {
 }
 
 // ---------- pierre et métal ----------
-// humide : flaques au sol, coulures sur les murs. suie : grandes taches noires. ecaille : rouille mate / acier gras mis à nu.
-function salir(mat, { humide = 0.8, suie = 0.8, ecaille = 0 } = {}) {
-  const U = { uBruit: { value: bruit() }, uSale: { value: new THREE.Vector3(humide, suie, ecaille) } };
+// humide : flaques au sol, coulures sur les murs. suie : grandes taches noires.
+function salir(mat, { humide = 0.8, suie = 0.8 } = {}) {
+  const U = { uBruit: { value: bruit() }, uSale: { value: new THREE.Vector2(humide, suie) } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde; varying vec3 vNMonde;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMonde = (modelMatrix * vec4(position, 1.0)).xyz; vNMonde = mat3(modelMatrix) * objectNormal;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vMonde; varying vec3 vNMonde; uniform sampler2D uBruit; uniform vec3 uSale; float mouille, dessus, rouille;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMonde; varying vec3 vNMonde; uniform sampler2D uBruit; uniform vec2 uSale; float mouille, dessus;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         dessus = smoothstep(0.6, 0.95, abs(normalize(vNMonde).y));
         vec2 mur = vec2(vMonde.x + vMonde.z, vMonde.y);
@@ -90,30 +90,22 @@ function salir(mat, { humide = 0.8, suie = 0.8, ecaille = 0 } = {}) {
         mouille = smoothstep(0.47, 0.6, eau) * uSale.x;
         vec2 bt = texture2D(uBruit, mix(mur, vMonde.xz, step(0.5, dessus)) * 0.06 + 0.37).rg;
         diffuseColor.rgb *= 1.0 - 0.68 * smoothstep(0.4, 0.68, bt.r) * uSale.y;
-        rouille = 1.0;
-        if (uSale.z > 0.0) {
-          rouille = smoothstep(0.42, 0.56, texture2D(uBruit, mix(mur, vMonde.xz, step(0.5, dessus)) * 0.55).g);
-          vec3 acier = vec3(0.17, 0.165, 0.16) * (0.6 + dot(diffuseColor.rgb, vec3(1.2)));
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(acier, diffuseColor.rgb * vec3(0.72, 0.8, 0.8), rouille), uSale.z);
-        }
         diffuseColor.rgb *= 1.0 - 0.4 * mouille;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, mix(roughnessFactor * 0.55, 1.0, rouille), uSale.z);
         roughnessFactor = mix(roughnessFactor, mix(0.32, 0.12, dessus), mouille);`)
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - 0.45 * rouille * uSale.z;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, mouille * dessus * 0.85));');
   };
   return mat;
 }
 
 // Un matériau PBR, ou `simple` (l'ancien matériau) si les images ne sont pas là. `taille` = mètres couverts par l'image.
-export function pbr(nom, simple, { taille, relief = 1, metalMap = false, humide, suie, ecaille, ...options }) {
+export function pbr(nom, simple, { taille, relief = 1, humide, suie, ...options }) {
   const P = PACKS[nom]; if (!P) return simple;
   const t = (x) => { const c = x.clone(); c.repeat.setScalar(1 / taille); return c; }; // la copie partage la même image sur la carte graphique
   const arm = t(P.arm);
-  const mat = new THREE.MeshStandardMaterial({ map: t(P.map), normalMap: t(P.normalMap), roughnessMap: arm, aoMap: arm, metalnessMap: metalMap ? arm : null, normalScale: new THREE.Vector2(relief, relief), envMap: options.metalness ? env : null, ...options });
+  const mat = new THREE.MeshStandardMaterial({ map: t(P.map), normalMap: t(P.normalMap), roughnessMap: arm, aoMap: arm, normalScale: new THREE.Vector2(relief, relief), envMap: options.metalness ? env : null, ...options });
   mat.userData.metres = true; // demande des UV en mètres
-  return salir(mat, { humide, suie, ecaille });
+  return salir(mat, { humide, suie });
 }
 
 // ---------- détail de pierre pour les objets sans UV (rocher à casser, statue) ----------
@@ -126,6 +118,25 @@ vec3 bosseler(vec3 N, vec3 pos, float h) {
   vec3 g = sign(d) * (clamp(dFdx(h), -0.02, 0.02) * r1 + clamp(dFdy(h), -0.02, 0.02) * r2);
   return normalize(abs(d) * N - g + N * 1e-9);
 }`;
+// Le métal des objets sans UV en mètres (grilles, pince, chariot) : entièrement de la couleur de la texture rouille.
+// La texture est posée selon la position ; si l'image n'est pas là, l'ancien matériau reste tel quel.
+export const rouiller = (mat, { taille = 1.2, gain = 1.2, lueur = 0 } = {}) => poser(mat, 'rust_coarse_01', { taille, gain, lueur, metalness: 0.25, roughness: 0.85 });
+export const cuir = (mat, { taille = 0.5, gain = 1.3, lueur = 0 } = {}) => poser(mat, 'brown_leather', { taille, gain, lueur, metalness: 0, roughness: 0.75 });
+// lueur : un peu de lumière propre, pour que les objets tenus en main restent lisibles dans le noir
+function poser(mat, nom, { taille, gain, lueur, metalness, roughness }) {
+  const P = PACKS[nom]; if (!P) return mat;
+  mat.metalness = metalness; mat.roughness = roughness;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uPhoto: { value: P.map }, uTaille: { value: 1 / taille }, uGain: { value: gain }, uLueur: { value: lueur } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPosR, vNorR;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPosR = position; vNorR = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPosR, vNorR; uniform sampler2D uPhoto; uniform float uTaille, uGain, uLueur;${DETAIL_GLSL}`)
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = texture2D(uPhoto, uvDirect(vPosR, vNorR) * uTaille).rgb * uGain;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uLueur;');
+  };
+  mat.customProgramCacheKey = () => 'poser';
+  return mat;
+}
 export const refletsPrets = () => env;
 export const packPret = (nom) => PACKS[nom] || null;
 

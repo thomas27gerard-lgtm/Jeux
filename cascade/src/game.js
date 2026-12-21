@@ -10,6 +10,7 @@ import { Arena } from './arena.js';
 import { CarMesh } from './carmesh.js';
 import { EnginMesh } from './enginmesh.js';
 import { Dummy, makeHandCam } from './dummy.js';
+import { Moine } from './moine.js';
 import { CAR_TYPES, typeOrder } from './cartypes.js';
 import { Fx } from './fx.js';
 import { Physics, VEH } from './physics.js';
@@ -1117,7 +1118,7 @@ export class Game {
     if (this.pT <= 0 && this.net.online) {
       this.pT = 1 / 15;
       const p = me.pos;
-      this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName, pr: this.fossil?.praying ? 1 : 0 });
+      this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName, pr: this.fossil?.praying ? 1 : 0, tl: this.fossil?.tool ?? 0 });
     }
     this.updateVisuals(dt);
     this.updateHud(dt);
@@ -1331,11 +1332,20 @@ export class Game {
     return best;
   }
 
+  // le personnage qui va avec le mode : un moine pour le rocher à fossiles, un mannequin de crash test ailleurs
+  perso(actuel, slot, nom) {
+    const moine = this.st.gm === 'fossile';
+    if (actuel && !!actuel.moine === moine) return actuel;
+    actuel?.dispose();
+    const d = new (moine ? Moine : Dummy)(this.scene, slot, nom); d.moine = moine;
+    return d;
+  }
+
   receivePlayer(m) {
     if (m.from === this.net.id) return;
     let d = this.dummies.get(m.from);
-    if (!d) { d = { d: new Dummy(this.scene, m.slot ?? 0, m.n || 'Joueur'), pos: new THREE.Vector3(m.x, m.y, m.z), yaw: m.yaw }; this.dummies.set(m.from, d); }
-    d.target = new THREE.Vector3(m.x, m.y, m.z); d.tyaw = m.yaw; d.mode = m.m; d.sp = m.sp; d.slot = m.slot ?? 0; d.pr = m.pr ? 1 : 0;
+    if (!d) { d = { d: this.perso(null, m.slot ?? 0, m.n || 'Joueur'), n: m.n || 'Joueur', slot: m.slot ?? 0, pos: new THREE.Vector3(m.x, m.y, m.z), yaw: m.yaw }; this.dummies.set(m.from, d); }
+    d.target = new THREE.Vector3(m.x, m.y, m.z); d.tyaw = m.yaw; d.mode = m.m; d.sp = m.sp; d.slot = m.slot ?? 0; d.pr = m.pr ? 1 : 0; d.tl = m.tl | 0;
   }
 
   // ---------- la photo ----------
@@ -1437,6 +1447,7 @@ export class Game {
     if (this.st.gm === 'tank') this.tankVisuals(dt);
     const seatOf = (id) => { for (const c of this.cars) { const i = (c.seats || []).indexOf(id); if (i >= 0) return { c, i }; } return null; };
     for (const [id, d] of this.dummies) {
+      d.d = this.perso(d.d, d.slot || 0, d.n);
       const s = seatOf(id);
       if (s) {
         d.d.group.position.copy(s.c.seatBase(s.i));
@@ -1452,7 +1463,7 @@ export class Game {
       d.d.pose(d.pr ? 'pray' : d.mode === 'fly' ? 'fly' : 'walk', dt, d.sp || 0);
     }
     if (this.fossil && this.st.gm === 'fossile') this.fossil.dummyPose(dt);
-    const md = this.myDummy;
+    const md = (this.myDummy = this.perso(this.myDummy, this.mySlot, this.myName));
     if (this.me.mode === 'seat' && this.cars[this.me.seat.car]) {
       const c = this.cars[this.me.seat.car];
       md.group.visible = true; md.head.visible = this.chase; md.label.visible = false;

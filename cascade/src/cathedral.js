@@ -11,7 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTex } from './textures.js';
 import { musicLevel } from './audio.js';
 import { IS_MOBILE } from './touch.js';
-import { refletsPrets, pbr, uvMetres, slimeMat, coulureGeo, bougieGeo, cireMat, poolLumieres, SLIME_T, VACILLE_GLSL } from './matieres.js';
+import { refletsPrets, pbr, rouiller, uvMetres, slimeMat, coulureGeo, bougieGeo, cireMat, poolLumieres, SLIME_T, VACILLE_GLSL } from './matieres.js';
 
 export const CATH = {
   hx: 40, hz: 20, // murs
@@ -387,12 +387,15 @@ function materials() {
   P('floor', 'red_sandstone_tiles', { taille: 5, relief: 2, color: 0xffffff, roughness: 0.72, humide: 1, suie: 0.7 });
   P('rock', 'dark_rock', { taille: 5, relief: 1.6, color: 0xfff6ff, roughness: 0.9, humide: 0.5, suie: 0.3, flatShading: true });
   P('rockLight', 'dark_rock', { taille: 2.4, relief: 1.6, color: 0xffffff, roughness: 0.85, humide: 0.6, suie: 0.1, flatShading: true });
-  const fer = { relief: 1.6, roughness: 0.8, metalness: 0.8, ecaille: 1, humide: 0.35, envMapIntensity: 0.8 };
-  P('iron', 'rust_coarse_01', { ...fer, taille: 1.8, color: 0xf0ece8, suie: 0.6 });
-  P('ironPlain', 'rust_coarse_01', { ...fer, taille: 1.3, color: 0x8a8886, suie: 0.6 });
-  P('rust', 'rust_coarse_01', { ...fer, taille: 1.1, color: 0xffffff, ecaille: 0.6, suie: 0.4 });
-  // l'antidérapant : la limite entre le sol et les grilles (sinon, le fer)
-  m.tread = pbr('metal_plate', m.iron, { taille: 1.1, relief: 1.4, metalMap: true, color: 0xe0d0c0, roughness: 0.85, metalness: 1, humide: 0.6, suie: 0.5, envMapIntensity: 0.5 });
+  // tout le métal a entièrement la couleur de la texture rouille : pas de taches, pas d'acier dessous
+  const fer = { relief: 1.6, roughness: 1, metalness: 0.25, humide: 0, suie: 0, color: new THREE.Color(1.1, 1.1, 1.1), envMapIntensity: 0.3 };
+  P('iron', 'rust_coarse_01', { ...fer, taille: 1.8 });
+  P('ironPlain', 'rust_coarse_01', { ...fer, taille: 1.3 });
+  P('rust', 'rust_coarse_01', { ...fer, taille: 1.1 });
+  // l'antidérapant : la limite entre le sol et les grilles, relief du métal strié et couleur de la rouille
+  m.tread = pbr('metal_plate', m.iron, { ...fer, taille: 1.1, relief: 1.6 });
+  if (m.tread !== m.iron) m.tread.map = m.rust.map;
+  rouiller(m.grate, { gain: 0.8 });
   // ces photos sont très sombres : sans ce gain, la pierre et les dalles disparaissent dans le noir
   if (m.floor.userData.metres) for (const [k, g] of [['stone', 4], ['stoneSmooth', 3], ['stoneDark', 3.5], ['floor', 3.5], ['rock', 2.5], ['rockLight', 2.5]]) m[k].color.multiplyScalar(g);
   for (const k of ['brass', 'gold', 'goldPlain', 'chrome']) { m[k].envMap = refletsPrets(); m[k].envMapIntensity = 0.45; }

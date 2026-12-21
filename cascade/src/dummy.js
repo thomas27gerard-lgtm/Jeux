@@ -8,10 +8,20 @@ let target = null;
 
 export class Dummy {
   constructor(scene, slot, name) {
+    this.group = new THREE.Group();
+    this.corps(slot);
+    this.etiquette(name);
+    scene.add(this.group);
+    this.scene = scene;
+    this.walkT = 0; this.spin = 0;
+  }
+
+  // le corps : bassin, torse, tête, bras et jambes (le moine a le sien, voir moine.js)
+  corps(slot) {
     target ||= T.targetTex();
     const skin = new THREE.MeshStandardMaterial({ color: DUMMY_COLORS[slot % 4], roughness: 0.55 });
     const joint = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.6, metalness: 0.3 });
-    const g = (this.group = new THREE.Group());
+    const g = this.group;
     const part = (geo, m, x, y, z, parent = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
     const limb = (len, r) => new THREE.CapsuleGeometry(r, len, 4, 8).translate(0, -len / 2 - r * 0.4, 0);
     // bassin, torse
@@ -49,16 +59,16 @@ export class Dummy {
       return { hp, kn };
     };
     this.armL = arm(1); this.armR = arm(-1); this.legL = leg(1); this.legR = leg(-1);
-    // nom au-dessus de la tête
+  }
+
+  // nom au-dessus de la tête
+  etiquette(name) {
     const c = document.createElement('canvas'); c.width = 256; c.height = 64;
     const x = c.getContext('2d'); x.font = '800 34px Arial'; x.textAlign = 'center'; x.lineWidth = 6; x.strokeStyle = '#000'; x.fillStyle = '#fff';
     x.strokeText(name, 128, 44); x.fillText(name, 128, 44);
     const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
     this.label = new THREE.Sprite(new THREE.SpriteMaterial({ map: st, depthTest: false }));
-    this.label.scale.set(1.2, 0.3, 1); this.label.position.y = 2.05; this.label.renderOrder = 5; g.add(this.label);
-    scene.add(g);
-    this.scene = scene;
-    this.walkT = 0; this.spin = 0;
+    this.label.scale.set(1.2, 0.3, 1); this.label.position.y = 2.05; this.label.renderOrder = 5; this.group.add(this.label);
   }
 
   // pose : 'walk' (vitesse), 'sit' (driver: mains au volant), 'fly' (éjecté)
