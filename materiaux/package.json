@@ -1,0 +1,18 @@
+{
+  "name": "essai-materiaux-lindomitus",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Gloire à Lindomitus : scène de test des matériaux de la cathédrale",
+  "scripts": {
+    "dev": "vite --open",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
