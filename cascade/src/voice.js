@@ -6,20 +6,24 @@ import { COOP_LEVELS } from './modes.js';
 export const LINES = {
   bienvenue: ['Bienvenue sur le plateau, les cascadeurs. Ici on ne fait pas du cinéma, on fait des dégâts. Plus ça casse, plus ça paie.'],
   l0: ['Niveau un. Un dos d\'âne, cent trente kilomètres heure. Pour la science.'],
-  l1: ['Niveau deux. Le grand saut. Le trou ne se sautera pas tout seul.'],
-  l2: ['Niveau trois. De l\'huile, de la glace. Je veux voir la voiture tourner comme une toupie.'],
-  l3: ['Niveau quatre. Carambolage. Les voitures garées ne sont pas assurées. Parfait.'],
-  l4: ['Niveau cinq. Un mur de cartons. Construisez-le bien, détruisez-le mieux.'],
-  l5: ['Niveau six. Le tremplin vrille. La voiture va tourner en l\'air. Vous aussi.'],
-  l6: ['Niveau sept. Des barils explosifs. Le service juridique a dit non. Moi j\'ai dit oui.'],
-  l7: ['Niveau huit. Une fusée sur le toit. Je n\'ai aucune question.'],
-  l8: ['Niveau neuf. Sauter par-dessus trois voitures. La quatrième, c\'est vous.'],
-  l9: ['Niveau dix. Double cascade. Deux voitures, un seul trou.'],
-  l10: ['Niveau onze. Tournage de nuit. Le cascadeur doit sortir de la voiture. Pas par la portière.'],
-  l11: ['Niveau douze. Le grand final. Tout le hangar. Faites-moi pleurer de joie.'],
+  l1: ['Niveau deux. Photo de groupe. Tout le monde dans le cadre, et on sourit à travers le pare-brise.'],
+  l2: ['Niveau trois. Le grand saut. Le trou ne se sautera pas tout seul.'],
+  l3: ['Niveau quatre. Les zigzags. De l\'huile, de la glace. Je veux voir la voiture tourner comme une toupie.'],
+  l4: ['Niveau cinq. Carambolage dans les zigzags. Les voitures garées ne sont pas assurées. Parfait.'],
+  l5: ['Niveau six. Saut en formation. Tout le monde décolle en même temps. Comme à la patrouille de France, en moins propre.'],
+  l6: ['Niveau sept. Un mur de cartons. Construisez-le bien, détruisez-le mieux.'],
+  l7: ['Niveau huit. Auto-tamponneuses. Rentrez-vous dedans. Entre collègues.'],
+  l8: ['Niveau neuf. Le tremplin vrille. La voiture va tourner en l\'air. Vous aussi.'],
+  l9: ['Niveau dix. Des barils explosifs. Le service juridique a dit non. Moi j\'ai dit oui.'],
+  l10: ['Niveau onze. Une fusée sur le toit. Je n\'ai aucune question.'],
+  l11: ['Niveau douze. Sauter par-dessus trois voitures. La quatrième, c\'est vous.'],
+  l12: ['Niveau treize. Face à face. Deux voitures, un seul choc.'],
+  l13: ['Niveau quatorze. Tournage de nuit. Que quelqu\'un tienne les projecteurs, je ne vois rien.'],
+  l14: ['Niveau quinze. Le grand final. Tout le hangar. Faites-moi pleurer de joie.'],
   prep: ['Installez le décor. Quand c\'est prêt, appuyez sur Entrée, et on tourne.'],
   action: ['Moteur. Ça tourne. Action !'],
   coupez: ['Coupez ! On regarde la photo.', 'Coupez ! C\'est dans la boîte.', 'Coupez ! Quelqu\'un a vu où est allée la voiture ?'],
+  pyro: ['Feu d\'artifice ! Ça, c\'est du cinéma.', 'Les artificiers sont de sortie. Reculez.'],
   photo: ['Photo !', 'Clic. Magnifique.', 'Celle-là, elle ira sur l\'affiche.'],
   rate: ['La photo est floue. Ou vide. Ou les deux.'],
   reussi: ['C\'est validé ! Le public va adorer.', 'Excellente prise. On garde !', 'Validé. Mon cœur a failli lâcher. C\'est bon signe.'],
@@ -51,12 +55,16 @@ export const LINES = {
   fossile_intro: ["Bienvenue, frères. Lindomitus nous envoie un rocher. Lavez la gelée, frappez la pierre, rapportez ses trésors au reliquaire. Et ne passez pas sous la pince."],
   fo_rocher: ['Rocher numéro {n}. Lindomitus l\'envoie du fond du tunnel. Personne ne sait d\'où.', 'Rocher numéro {n}. Plus lourd, plus dur, plus sacré. Au travail.', 'Rocher numéro {n}. La pince repart dans le noir. Ne la suivez pas.'],
   fo_trouve: ['Un trésor est tombé. Ramassez-le avant de marcher dessus.', 'Une relique de l\'Ordre ancien. Portez-la à Lindomitus.', 'En voilà un. Offrez-le à la statue.'],
-  fo_casse: ['Vous avez cassé un trésor. Il avait traversé l\'espace. Pas vos coups de marteau.', 'Trésor détruit. Lindomitus a vu.', 'Il est en miettes. Le pic, c\'est le clic droit. Je dis ça, je ne dis rien.'],
-  fo_abime: ['Attention, vous tapez sur le trésor. Prenez le pic, clic droit.', 'Doucement près des trésors. Le marteau, c\'est pour la pierre.'],
+  fo_casse: ['Vous avez cassé un trésor. Il avait traversé l\'espace. Pas vos coups de marteau.', 'Trésor détruit. Lindomitus a vu.', 'Il est en miettes. Le petit marteau, il est sur la table. Je dis ça, je ne dis rien.'],
+  fo_abime: ['Attention, vous tapez sur le trésor. Prenez le petit marteau, sur la table.', 'Doucement près des trésors. Le marteau, c\'est pour la pierre.'],
   fo_vendu: ['Vendu. L\'argent va dans la caisse commune.', 'Expertise terminée. Une pièce de plus pour le reliquaire.', 'Gloire à Lindomitus. Et à la caisse.'],
   fo_jackpot: ['Pièce exceptionnelle ! Les moines pleurent de joie. C\'est gênant.', 'Énorme vente. Achetez-vous un meilleur marteau.'],
   fo_achat: ['Amélioration achetée. Votre marteau vous dit merci.', 'Bon investissement. Le rocher a peur, maintenant.'],
   fo_appel: ['Rocher {n} commandé. La pince part le chercher au fond du tunnel.', 'Un rocher {n} arrive du noir. Préparez les marteaux.'],
+  fo_eveil: ['Une tablette sacrée s\'éveille quelque part dans la roche. Commandez le bon rocher.', 'Quelque chose appelle depuis le tunnel. C\'est une tablette. Ou un problème.'],
+  fo_tablette: ['La tablette est à sa place. Un rocher plus gros vous attend. Félicitations, je crois.', 'Une tablette de plus sur l\'autel. La statue a souri. Elle n\'a pas de bouche.'],
+  fo_cinq: ['Les cinq tablettes sont réunies. À genoux, tout le monde, devant l\'autel.'],
+  fo_ere: ['Une nouvelle ère commence. Tout vaut le double. Tout est plus dur. C\'est la vie.'],
   fo_fosse: ['La trappe s\'ouvre. Lindomitus reprend ce rocher.', 'Au néant ! Les trésors restés dedans sont perdus.'],
   fo_fin: ['Le rocher est vidé. Je lâche le reste. Reculez.', 'Plus rien dedans. Attention à la chute.'],
   fo_attend: ['Le rocher attend à l\'entrée du tunnel. Un grutier au pupitre, sur le balcon.', 'Rocher arrivé. Quelqu\'un monte au pupitre, ou la pince se débrouille seule.'],
@@ -130,7 +138,7 @@ export class Voice {
         speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(txt);
         u.lang = 'fr-FR'; if (voice) u.voice = voice;
-        u.rate = 1.08; u.pitch = 0.82; u.volume = 1;
+        u.rate = 1.08; u.pitch = 0.82; u.volume = A.getSfxVolume();
         u.onend = done;
         setTimeout(() => { if (tok === this.token) speechSynthesis.speak(u); }, 160);
       } catch {}

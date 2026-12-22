@@ -20,6 +20,9 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { canvasTex } from './textures.js';
 import { PUPITRE, CATH } from './cathedral.js';
+import { UPG, FAM, TABS, ROMAIN, CEREMONIE, lvl, upPrice, upMax, upOuvert, upCondition, reprendre, pelleCap, cartCap, bourseCap, cartGain, scanR, grueV, ere, gainEre, rockPrice, rockOuvert, durete, gainRock, PEP_N, pepitesValent, DECHET, besoin, tabletteDans, sauver, VIE, COGNE, SOIN, REVIENT, vie, epuise } from './quete.js';
+import { creux } from './creux.js';
+import { objets, OUTILS, geosPepite, orMat } from './objets.js';
 import { buildFracture, fractureMaterial, refineChunk, glowInject, TEXW } from './fracture.js';
 const TEXH = 32, MAXP = TEXW * TEXH / 2; // jusqu'à 16 384 morceaux
 const SUB = 0.34; // taille d'un petit morceau (m)
@@ -27,18 +30,19 @@ const SUB = 0.34; // taille d'un petit morceau (m)
 // (au centre de la nef de la cathédrale de Lindomitus, voir cathedral.js)
 export const ROCK = { x: 0, z: 0, cy: 1.55 };
 export const COUNTER = { x: 0, z: -10.2 };
-export const CART = { x: 3.4, z: -11.4, out: -24, cap: 150 };
+export const CART = { x: 3.4, z: -11.4, out: -24 };
 const RELIQ = { x: 12, z: -18.4 }; // le chariot à débris : sur des rails qui filent dans une encoche du mur sud
 const CRANK = { x: 5.4, z: -10.6 };
-const SHOVEL_CAP = 15;
+const PAN = { w: 2.4, h: 2, y: 2.25, l0: 92, lh: 106 }; // les panneaux de la boutique : taille (m), puis début et hauteur d'une ligne (px)
 export const SHOP = [{ x: -5, z: 10 }, { x: 0, z: 10 }, { x: 5, z: 10 }, { x: -9.5, z: 10 }];
-export const CALL = [{ x: 35, z: -5.6 }, { x: 35, z: -7.6 }, { x: 35, z: -9.6 }, { x: 35, z: -11.6 }]; // près de l'entrée sombre du tunnel // boutons « acheter un rocher » (petit, moyen, géant, spécial)
-export const SIZES = [{ name: 'PETIT', s: 4.25 }, { name: 'MOYEN', s: 6.25 }, { name: 'GÉANT', s: 8.5 }, { name: 'SPÉCIAL', s: 6.25 }]; // ×5 (Thomas)
-// on achète les rochers : le petit est gratuit, le spécial contient un fossile rare
-export const PRICE = [0, 300, 1200, 4000];
+export const CALL = [-5.6, -7.2, -8.8, -10.4, -12].map((z) => ({ x: 35, z })); // près de l'entrée sombre du tunnel : boutons « acheter un rocher » (petit, moyen, géant, spécial, sacré)
+// l'autel des 5 tablettes : cinq stèles sur la première marche, aux pieds de la statue
+const STELES = [7, 3.5, 0, -3.5, -7].map((z) => ({ x: -27.4, y: 0.5, z }));
+export const SIZES = [{ name: 'PETIT', s: 4.25 }, { name: 'MOYEN', s: 6.25 }, { name: 'GÉANT', s: 8.5 }, { name: 'SPÉCIAL', s: 6.25 }, { name: 'SACRÉ', s: 8.5 }]; // ×5 (Thomas)
+// on achète les rochers (prix dans quete.js) : le petit est gratuit, le spécial et le sacré contiennent toujours une relique
 // les 4 structures géologiques (+ la dalle à plat) et celles que chaque rocher peut avoir
 export const STRUCTS = ['à plat', 'strates inclinées', 'strates verticales et faille', 'poches lenticulaires', 'pli en arche'];
-const STRUCT_OF = [[0, 1], [0, 1, 2], [1, 2, 3, 4], [3, 4]];
+const STRUCT_OF = [[0, 1], [0, 1, 2], [1, 2, 3, 4], [3, 4], [2, 3, 4]];
 const FS = 2.6; // les fossiles sont plus gros que nature, pour qu'on les voie dans un si gros rocher
 const CEIL = 13.8, CLAW_UP = 1.05; // la pince est 1,05 m au-dessus du centre du rocher
 const REACH = 2.7;
@@ -47,15 +51,6 @@ const TUN_X = 104, MOUTH = 46, LIFT = 1.3;
 const PIT_CX = (CATH.PIT.x0 + CATH.PIT.x1) / 2; // la fosse sans fond, près de l'idole (x du rail)
 const OPS = { x: PUPITRE.x, z: PUPITRE.z + 2.2 }; // là où se tient le grutier, derrière le pupitre
 const angTo = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
-
-export const UPG = [
-  { k: 'force', name: 'Marteau lourd', desc: '+25 % de force', base: 200, max: 5 },
-  { k: 'taille', name: 'Grosse tête', desc: 'cratères 15 % plus grands', base: 250, max: 5 },
-  { k: 'velours', name: 'Gants de velours', desc: 'fossiles 20 % moins abîmés', base: 150, max: 4 },
-  { k: 'scanner', name: 'Scanner', desc: 'outil 5 : sonar à artefacts', base: 400, max: 1 },
-];
-const SCAN_R = 3.2; // portée du scanner (m) : il faut faire le tour du rocher
-export const upPrice = (k, lvl) => Math.round(UPG[k].base * 2 ** lvl);
 
 // les trésors du rocher (DA « Gloire à Lindomitus ») : pas de fossiles terrestres, mais les restes de l'Ordre ancien
 // g = la couleur de lueur (la rareté) ; in = les matières où on les trouve
@@ -69,11 +64,10 @@ export const FOSSILS = [
   { name: 'Ampoule d\'âme', v: 750, r: 0.13, min: 3, w: 2, g: 0xffb030, in: [5, 4] },
   { name: 'Crâne-reliquaire', v: 1400, r: 0.24, min: 4, w: 1.5, g: 0xffd040, in: [2, 3, 4, 5, 6] },
   { name: 'Reliquaire de Lindomitus', v: 2000, r: 0.18, min: 5, w: 0.7, g: 0xffd040, in: [2, 3, 4, 5, 6] },
+  // les 5 tablettes sacrées : jamais tirées au sort (w = 0), voir genRock
+  ...TABS.map((T, tab) => ({ name: T.name, v: 0, r: 0.2, min: 99, w: 0, g: T.c, in: [], tab })),
 ];
-const GEMS = [
-  { name: 'Éclat de laiton', c: 0xd8a040, v: 6, w: 6, metal: 1 }, { name: 'Or', c: 0xffc21a, v: 14, w: 4, metal: 1 },
-  { name: 'Isotope vert', c: 0x40ff60, v: 25, w: 2 }, { name: 'Cristal violet', c: 0xb050ff, v: 30, w: 1.5 }, { name: 'Isotope cyan', c: 0x40e0ff, v: 40, w: 1 },
-];
+const TAB0 = 9; // le numéro de la première tablette dans FOSSILS
 
 // ---------- petits outils ----------
 function h3(x, y, z, s) {
@@ -141,11 +135,12 @@ function strata(R, x, y, z) {
 
 // ---------- le rocher (même calcul chez tout le monde) ----------
 // une grande dalle allongée, facettée (des plans), extrémités en biseau, des marches, deux failles diagonales
-export function genRock(seed, n, size = 1) {
+// o : tab = la tablette sacrée cachée dedans (-1 = aucune), lk = trésors en plus, re = l'ère du rocher
+export function genRock(seed, n, size = 1, { tab = -1, lk = 0, re = 1 } = {}) {
   const r = rnd(seed * 7919 + n * 104729 + size * 31);
   const S = SIZES[size].s * (0.95 + r() * 0.1), M = Math.min(60, Math.round(2 * S / 0.05)), h = 2 / M;
   const ax = 0.46 + r() * 0.05, ay = 0.48 + r() * 0.05, az = 0.93 + r() * 0.03;
-  const hm = 1 + 0.1 * (n - 1);
+  const hm = durete(n, size, re);
   const ns = Math.floor(r() * 1e6);
   const sup = (nx, ny, nz) => Math.hypot(ax * nx, ay * ny, az * nz);
   const planes = [];
@@ -173,11 +168,15 @@ export function genRock(seed, n, size = 1) {
     return d + (vnoise(x * 3 + 5, y * 3, z * 3, ns) - 0.5) * 0.03 + (vnoise(x * 9, y * 9, z * 9, ns + 1) - 0.5) * 0.012;
   };
   // fossiles : les os dans l'argile (en haut), les trilobites dans l'ardoise (en bas)
-  const nf = Math.min(7, [1, 2, 4, 3][size] + Math.floor(r() * 2) + Math.floor(n / 3));
+  const nf = Math.min(7, [1, 2, 4, 3, 5][size] + Math.floor(r() * 2) + Math.floor(n / 12)) + lk;
   const fos = [];
+  if (tab >= 0) { // la tablette : près du cœur
+    const t = TAB0 + tab, p = [(r() - 0.5) * ax * 0.5, (r() - 0.5) * ay * 0.4, (r() - 0.5) * az * 0.9];
+    fos.push({ t, p, rl: FOSSILS[t].r * FS / S, rot: [r() * 6.28, r() * 6.28, r() * 6.28], v: 0 });
+  }
   for (let k = 0; k < nf; k++) {
     const pool = FOSSILS.map((f, i) => ({ i, w: f.min <= n ? f.w : 0 }));
-    const t = size === 3 && k === 0 ? (r() < 0.5 ? 7 : 8) : pool[pickW(pool, r)].i, rl = FOSSILS[t].r * FS / S;
+    const t = size >= 3 && k === 0 ? (r() < 0.5 ? 7 : 8) : pool[pickW(pool, r)].i, rl = FOSSILS[t].r * FS / S;
     let best = null;
     for (let tries = 0; tries < 120 && !best; tries++) {
       const p = [(r() * 2 - 1) * ax * 0.8, (r() * 2 - 1) * ay * 0.8, (r() * 2 - 1) * az * 0.85];
@@ -188,16 +187,16 @@ export function genRock(seed, n, size = 1) {
     if (!best) continue;
     fos.push({ t, p: best, rl, rot: [r() * 6.28, r() * 6.28, r() * 6.28], v: FOSSILS[t].v });
   }
-  // pépites (dans le cœur surtout)
-  const gems = [];
-  const ng = Math.min(60, [16, 26, 40, 30][size] + 2 * n);
-  for (let k = 0, tries = 0; k < ng && tries < 600; tries++) {
+  // pépites d'or : de toutes les tailles, partout dans la pierre ; leur valeur suit leur taille
+  const gems = [], [g0, g1] = PEP_N[size], ng = g0 + Math.floor(r() * (g1 - g0 + 1));
+  for (let k = 0, tries = 0; k < ng && tries < 4000; tries++) {
     const p = [(r() * 2 - 1) * ax, (r() * 2 - 1) * ay, (r() * 2 - 1) * az];
     if (R.D(...p) < 0.04) continue;
-    gems.push({ t: pickW(GEMS, r), p, s: 0.028 + r() * 0.03, rot: r() * 6 }); k++;
+    gems.push({ p, s: 0.06 + 0.1 * r() ** 1.7, rot: r() * 6, k: Math.floor(r() * 3) }); k++;
   }
+  { const tot = pepitesValent(n, size, re) * (0.93 + r() * 0.14), w = gems.reduce((a, g) => a + g.s ** 2, 0); for (const g of gems) g.v = Math.max(1, Math.round(tot * g.s ** 2 / w)); }
   R.fos = fos; R.gems = gems;
-  R.nz = [[30, 40, 50, 40], [36, 46, 56, 46], [90, 120, 150, 120]].map((a) => a[size]); // gros blocs, redécoupés en petits morceaux quand on les touche
+  R.nz = [[30, 40, 50, 40, 50], [36, 46, 56, 46, 56], [90, 120, 150, 120, 150]].map((a) => a[size]); // gros blocs, redécoupés en petits morceaux quand on les touche
   return R;
 }
 
@@ -216,10 +215,12 @@ function rockFns(R) {
       if (pit < 0.22) c = c.map((v) => v * 0.55);
       for (const f of faults) {
         const dd = Math.abs(f[0] * x + f[1] * y + f[2] * z - f[3] + (vnoise(x * 8, y * 8, z * 8, ns + 12) - 0.5) * 0.03);
+        if (R.size === 4 && !inner) { if (dd < 0.03) c = [0.95, 0.6, 0.12]; continue; } // rocher sacré : de l'or coulé dans les failles
         if (dd < 0.01 && !inner) return GLOW(0.5, 0.11, 0.02); // la braise au fond de la faille
         if (dd < 0.045) c = [0.3, 0.12, 0.05].map((v) => v * (0.5 + 0.5 * dd / 0.045));
       }
     }
+    if (m === 0 && R.size === 4) c = c.map((v, i) => v * [1.5, 1.1, 0.7][i]); // et une croûte de vieux bronze
     if (m === 1) { const w = vnoise(x * 6, y * 6, z * 6, ns + 14); c = c.map((v) => v * (0.7 + 0.5 * w)); }
     if (m === 2) { // rouille : coulures sombres, taches orange vif
       const st = vnoise(x * 3, y * 26, z * 3, ns + 15); c = c.map((v) => v * (0.75 + 0.4 * st));
@@ -308,7 +309,8 @@ function fossilMesh(t) {
     for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.035, 8, 6), black, 0.11, 0.01, s * 0.05);
     for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.012, 0.025, 0.012), M({ color: 0xfff0c0 }), 0.15, -0.075, -0.05 + k * 0.02);
     gear(0.04, 0.02, 7, lit(0xffd040, 1.2), 0.1, 0.09, 0).rotation.y = Math.PI / 2;
-  } else { // reliquaire de Lindomitus : un petit coffre d'or, toit pointu, un masque, des pierres vertes
+  } else if (t >= TAB0) tablette(g, t - TAB0, add);
+  else { // reliquaire de Lindomitus : un petit coffre d'or, toit pointu, un masque, des pierres vertes
     add(new THREE.BoxGeometry(0.24, 0.16, 0.16), gold);
     const roof = add(new THREE.ConeGeometry(0.17, 0.14, 4), gold, 0, 0.15, 0); roof.rotation.y = Math.PI / 4; roof.scale.z = 0.7;
     add(new THREE.SphereGeometry(0.045, 10, 8, Math.PI / 2, Math.PI), M({ color: 0xffe080, metalness: 1, roughness: 0.15, emissive: glowC, emissiveIntensity: 0.6 }), 0.12, 0.01, 0).scale.set(0.6, 1.3, 1);
@@ -317,6 +319,29 @@ function fossilMesh(t) {
   g.traverse((o) => { if (o.material?.emissive) o.userData.e0 = [o.material.emissive.getHex(), o.material.emissiveIntensity]; });
   return g;
 }
+// une tablette sacrée : une dalle de pierre arrondie, bordée de fer, gravée d'un signe et d'écritures qui luisent
+function signe(g, k, x, y, s) {
+  const L = (...p) => { g.beginPath(); p.forEach(([a, b], i) => (i ? g.lineTo(x + a * s, y + b * s) : g.moveTo(x + a * s, y + b * s))); g.stroke(); };
+  const O = (a, b, r, d0 = 0, d1 = Math.PI * 2) => { g.beginPath(); g.arc(x + a * s, y + b * s, r * s, d0, d1); g.stroke(); };
+  if (k === 0) { L([-1, 0.7], [-0.6, -0.4], [0.1, -0.9], [0.8, -0.2], [1, 0.7], [-1, 0.7]); L([-0.6, -0.4], [0.1, 0.1], [0.8, -0.2]); L([0.1, 0.1], [0, 0.7]); } // la pierre
+  if (k === 1) for (const d of [-0.6, 0, 0.6]) { g.beginPath(); for (let i = 0; i <= 24; i++) g.lineTo(x + (i / 12 - 1) * s, y + (d + Math.sin(i / 24 * Math.PI * 4) * 0.2) * s); g.stroke(); } // l'eau
+  if (k === 2) { O(0, 0, 0.35); O(0, 0, 0.7); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; L([Math.cos(a) * 0.7, Math.sin(a) * 0.7], [Math.cos(a), Math.sin(a)]); } } // le fer
+  if (k === 3) { L([-0.6, 0.9], [-0.1, -0.2], [-0.1, -0.9]); L([0.6, 0.9], [0.1, -0.2], [0.1, -0.9]); O(0, -0.2, 0.95, -2.6, -0.55); } // les mains jointes
+  if (k === 4) { O(0, 0.75, 1.25, -2.5, -0.64); O(0, -0.75, 1.25, 0.64, 2.5); O(0, 0, 0.32); L([0, -0.9], [0, -0.6]); L([0, 0.6], [0, 0.9]); } // l'œil
+}
+const TAB_TEX = [];
+function tablette(g, k, add) {
+  const w = 0.17, h = 0.25, sh = new THREE.Shape(); sh.moveTo(-w, -h); sh.lineTo(w, -h); sh.lineTo(w, h - w); sh.absarc(0, h - w, w, 0, Math.PI, false); sh.closePath();
+  const pierre = new THREE.MeshStandardMaterial({ color: 0x4a4642, roughness: 0.85 });
+  add(new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1, curveSegments: 12 }), pierre, 0, 0, -0.025);
+  TAB_TEX[k] ||= canvasTex(256, 376, (c, W, H) => {
+    c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.strokeStyle = '#fff'; c.lineCap = 'round'; c.lineWidth = 9; signe(c, k, W / 2, 125, 62);
+    const r = rnd(77 + k * 13); c.lineWidth = 5; // les écritures : des traits serrés, illisibles
+    for (let y = 225; y < 350; y += 27) for (let x = 40; x < W - 40; x += 17) { const q = r(); if (q < 0.12) continue; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (q > 0.6 ? 9 : 0), y + (q > 0.3 ? 15 : 7)); if (q > 0.75) c.lineTo(x, y + 15); c.stroke(); }
+  });
+  const F = TABS[k], mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: F.c, emissiveMap: TAB_TEX[k], emissiveIntensity: 1.7, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
+  for (const s of [-1, 1]) { const p = add(new THREE.PlaneGeometry(0.3, 0.44), mat, 0, 0, s * 0.0385); if (s < 0) p.rotation.y = Math.PI; p.castShadow = false; } // gravée des deux côtés
+}
 // la lueur d'un trésor caché qui traverse la pierre (reliques surtout) : un halo additif
 let haloTex = null;
 function haloSprite(c, s) {
@@ -324,10 +349,7 @@ function haloSprite(c, s) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, opacity: 0.3 }));
   sp.scale.setScalar(s); sp.renderOrder = 5; return sp;
 }
-function gemMesh(t, s) {
-  const G = GEMS[t];
-  return new THREE.Mesh(new THREE.OctahedronGeometry(s, 0), new THREE.MeshStandardMaterial({ color: G.c, metalness: G.metal ? 0.9 : 0.2, roughness: G.metal ? 0.25 : 0.1, emissive: G.c, emissiveIntensity: G.metal ? 0.15 : 0.35 }));
-}
+const gemMesh = (k) => new THREE.Mesh(geosPepite()[k], orMat());
 
 // ---------- le mode (un par joueur ; l'hôte s'en sert aussi pour décider) ----------
 // la peinture de la statue : le corps en pierre, la tête (et le col) en or, les yeux bleus qui brillent.
@@ -379,6 +401,7 @@ export class FossilMode {
     this.buildChunks();
     this.buildHammer();
     this.buildTools();
+    this.buildObjets();
     this.makeHud();
     A.playMusic();
     this.loadIdol();
@@ -403,7 +426,7 @@ export class FossilMode {
     this.scene.remove(this.root);
     this.g.camera.remove(this.hammer); this.g.camera.remove(this.lance); this.g.camera.remove(this.bucketM); if (this.scanM) this.g.camera.remove(this.scanM);
     A.charge(0);
-    for (const id of ['fohud', 'fo-cross', 'fo-card', 'fo-tools']) document.getElementById(id)?.remove();
+    for (const id of ['fohud', 'fo-cross', 'fo-card', 'fo-tools', 'fo-stats', 'fo-conta']) document.getElementById(id)?.remove();
     document.getElementById('cross')?.classList.remove('hidden');
     for (const [, d] of this.g.dummies) { d.d.outil?.removeFromParent(); d.d.outil = null; d.d.outilK = -1; }
   }
@@ -435,31 +458,34 @@ export class FossilMode {
     const vs = new THREE.Mesh(new THREE.PlaneGeometry(4, 0.45), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 115, (g, w, h) => { g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.fillStyle = '#e3b544'; g.font = '700 70px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('RELIQUAIRE', w / 2, h / 2 + 3); }) }));
     vs.position.set(0, 3.65, -0.3); V.add(vs);
     this.shelf = new THREE.Group(); V.add(this.shelf); this.shelfN = 0;
-    // boutique : 3 socles avec un gros bouton
+    // boutique : 4 socles, un par famille d'améliorations ; on vise une ligne du panneau, E achète
     this.shopSigns = [];
     SHOP.forEach((s, k) => {
+      const col = new THREE.Color(FAM[k].c);
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 1.0, 8), M({ color: 0x3d3847, roughness: 0.85 })); base.position.set(s.x, 0.5, s.z); base.castShadow = true; R.add(base);
-      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.14, 24), M({ color: [0xb46cff, 0x4fe3ff, 0x7dff6a, 0xffb02a][k], emissive: [0x5a2a90, 0x14708a, 0x2a8a20, 0x8a5010][k] })); btn.position.set(s.x, 1.07, s.z); R.add(btn);
-      const c = document.createElement('canvas'); c.width = 512; c.height = 320;
-      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      const pn = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.0), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); pn.position.set(s.x, 2.2, s.z + 0.05); pn.rotation.y = Math.PI; R.add(pn);
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.2, 0.08), steel); post.position.set(s.x, 1.6, s.z + 0.1); R.add(post);
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.14, 24), M({ color: col, emissive: col, emissiveIntensity: 0.35 })); btn.position.set(s.x, 1.07, s.z); R.add(btn);
+      const c = document.createElement('canvas'); c.width = 768; c.height = 640;
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      const pn = new THREE.Mesh(new THREE.PlaneGeometry(PAN.w, PAN.h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); pn.position.set(s.x, PAN.y, s.z + 0.05); pn.rotation.y = Math.PI; R.add(pn);
+      for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.2, 0.08), steel); post.position.set(s.x + sx * (PAN.w / 2 - 0.1), 1.6, s.z + 0.1); R.add(post); }
       this.shopSigns.push({ c, tex, btn, key: '' });
     });
-    // console d'appel : 3 boutons pour faire venir un autre rocher (petit, moyen, géant)
-    this.callBtns = [];
+    // console d'appel : un bouton par taille de rocher (cadenassé tant que sa tablette n'est pas posée, voir drawCall)
+    this.callBtns = []; this.callSigns = [];
     CALL.forEach((c, k) => {
       const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.0, 0.8), M({ color: 0x2e2a35, roughness: 0.85 })); base.position.set(c.x, 0.5, c.z); base.castShadow = true; R.add(base);
-      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.18 + k * 0.05, 0.2 + k * 0.05, 0.12, 20), M({ color: k === 3 ? 0xb46cff : 0xd8a72a, emissive: k === 3 ? 0x401060 : 0x403010, metalness: 0.6, roughness: 0.35 })); btn.position.set(c.x, 1.06, c.z); R.add(btn);
-      const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.55), new THREE.MeshBasicMaterial({ map: canvasTex(512, 216, (g, w, h) => { g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8a6a2a'; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = '#e8d6a8'; g.textAlign = 'center'; g.font = '700 44px Georgia, serif'; g.fillText('ROCHER', w / 2, 56); g.fillStyle = '#e3b544'; g.font = '700 74px Georgia, serif'; g.fillText(SIZES[k].name, w / 2, 136); g.font = '700 50px Georgia, serif'; g.fillStyle = k ? '#ff8a6a' : '#7dff6a'; g.fillText(PRICE[k] ? `${PRICE[k]} $` : 'GRATUIT', w / 2, 198); }) }));
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.18 + k * 0.04, 0.2 + k * 0.04, 0.12, 20), M({ color: k >= 3 ? [0xb46cff, 0xfff0b0][k - 3] : 0xd8a72a, emissive: k >= 3 ? [0x401060, 0x806010][k - 3] : 0x403010, metalness: 0.6, roughness: 0.35 })); btn.position.set(c.x, 1.06, c.z); R.add(btn);
+      const cv = document.createElement('canvas'); cv.width = 512; cv.height = 216;
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; this.callSigns.push({ c: cv, tex, key: '' });
+      const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.55), new THREE.MeshBasicMaterial({ map: tex }));
       sg.position.set(c.x - 0.05, 1.75, c.z); sg.rotation.y = -Math.PI / 2; R.add(sg);
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.7, 0.06), M({ color: 0x3a3f48 })); post.position.set(c.x + 0.05, 1.3, c.z); R.add(post);
       this.callBtns.push(btn);
     });
     { // une lanterne et un panneau au-dessus des boutons d'achat
       const big = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.8), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 195, (g, w, h) => { g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8a6a2a'; g.lineWidth = 8; g.strokeRect(8, 8, w - 16, h - 16); g.fillStyle = '#e3b544'; g.font = '700 74px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('COMMANDER UN ROCHER', w / 2, h / 2 + 4); }) }));
-      big.position.set(CALL[0].x + 0.3, 3.1, (CALL[0].z + CALL[3].z) / 2); big.rotation.y = -Math.PI / 2; R.add(big);
-      const lt = new THREE.PointLight(0xffa050, 14, 9, 1.6); lt.position.set(CALL[0].x - 1.2, 3.2, (CALL[0].z + CALL[3].z) / 2); R.add(lt);
+      big.position.set(CALL[0].x + 0.3, 3.1, (CALL[0].z + CALL[4].z) / 2); big.rotation.y = -Math.PI / 2; R.add(big);
+      const lt = new THREE.PointLight(0xffa050, 14, 9, 1.6); lt.position.set(CALL[0].x - 1.2, 3.2, (CALL[0].z + CALL[4].z) / 2); R.add(lt);
     }
     // collisions (comptoir, vitrine, socles, rocher)
     this.colliders = [
@@ -468,39 +494,38 @@ export class FossilMode {
       ...CALL.map((s) => ({ x: s.x, y: 0.5, z: s.z, hx: 0.42, hy: 0.5, hz: 0.42, level: true })),
       { x: ROCK.x, y: ROCK.cy, z: ROCK.z, hx: 0.78, hy: 1.0, hz: 0.78, level: true, foRock: true },
       { x: CRANK.x, y: 0.6, z: CRANK.z, hx: 0.2, hy: 0.6, hz: 0.2 },
+      { x: CART.x, y: 0.6, z: CART.z, hx: 0.78, hy: 0.6, hz: 1, level: true, foCart: true },
+      ...STELES.map((s) => ({ x: s.x, y: s.y + 0.5, z: s.z, hx: 0.5, hy: 0.5, hz: 0.7, level: true })),
     ];
+    this.buildAutel();
     this.buildCart();
   }
-  // le chariot à débris, ses rails, l'encoche noire dans le mur sud et la manivelle
+  // le chariot à pépites, ses rails, l'encoche noire dans le mur sud et la manivelle
   buildCart() {
     const R = this.root, M = (o) => new THREE.MeshStandardMaterial({ roughness: 0.6, ...o });
     const iron = rouiller(M({ color: 0x3a3a40, metalness: 0.75, roughness: 0.45 })), rust = rouiller(M({ color: 0x5a3220, metalness: 0.5, roughness: 0.7 })), brass = M({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 }), wood = M({ color: 0x3a2616, roughness: 0.85 });
-    const W = -20, L = CART.z - W + 0.2;
-    for (const sx of [-0.55, 0.55]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, L), iron); r.position.set(CART.x + sx, 0.04, (CART.z + W) / 2 + 0.6); r.receiveShadow = true; R.add(r); }
-    for (let z = CART.z + 0.8; z > W; z -= 0.7) { const t = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.05, 0.22), wood); t.position.set(CART.x, 0.02, z); R.add(t); }
+    const W = -20, L = CART.z - W + 1.4;
+    for (const sx of [-0.55, 0.55]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, L), iron); r.position.set(CART.x + sx, 0.04, (CART.z + W) / 2 + 1.2); r.receiveShadow = true; R.add(r); }
+    for (let z = CART.z + 1.7; z > W; z -= 0.7) { const t = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.05, 0.22), wood); t.position.set(CART.x, 0.02, z); R.add(t); }
     // l'encoche : un trou noir voûté dans le mur, avec un encadrement de laiton
     const nw = 2.4, nh = 2.6, sh = new THREE.Shape(); sh.moveTo(-nw / 2, 0); sh.lineTo(nw / 2, 0); sh.lineTo(nw / 2, nh - nw / 2); sh.absarc(0, nh - nw / 2, nw / 2, 0, Math.PI, false); sh.closePath();
     const hole = new THREE.Mesh(new THREE.ShapeGeometry(sh, 16), new THREE.MeshBasicMaterial({ color: 0x000000 })); hole.position.set(CART.x, 0, W + 0.32); R.add(hole);
     const fr = new THREE.Mesh(new THREE.TubeGeometry((() => { const c = new THREE.CurvePath(); c.add(new THREE.LineCurve3(new THREE.Vector3(-nw / 2 - 0.1, 0, 0), new THREE.Vector3(-nw / 2 - 0.1, nh - nw / 2, 0))); c.add(new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, k) => { const a = Math.PI - (k / 12) * Math.PI; return new THREE.Vector3(Math.cos(a) * (nw / 2 + 0.1), nh - nw / 2 + Math.sin(a) * (nw / 2 + 0.1), 0); }))); c.add(new THREE.LineCurve3(new THREE.Vector3(nw / 2 + 0.1, nh - nw / 2, 0), new THREE.Vector3(nw / 2 + 0.1, 0, 0))); return c; })(), 60, 0.09, 6), brass);
     fr.position.set(CART.x, 0, W + 0.34); R.add(fr);
     const lamp = new THREE.PointLight(0xffa040, 10, 7, 1.6); lamp.position.set(CART.x, 3.2, W + 1.2); R.add(lamp);
-    const cl = new THREE.PointLight(0xffc070, 22, 8, 1.5); cl.position.set(CART.x + 1, 3.4, CART.z + 0.5); R.add(cl);
+    const cl = new THREE.PointLight(0xffc070, 22, 8, 1.5); cl.position.set(CART.x + 0.6, 3.2, CART.z + 3); R.add(cl);
     // la grande enseigne : c'est ICI qu'on vend les débris
-    const sg = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), new THREE.MeshBasicMaterial({ toneMapped: false, map: canvasTex(1024, 256, (g, w, h) => { g.fillStyle = '#1c1410'; g.fillRect(0, 0, w, h); g.strokeStyle = '#ffc21a'; g.lineWidth = 14; g.strokeRect(10, 10, w - 20, h - 20); g.fillStyle = '#ffd34a'; g.font = '900 96px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('VENTE · CHARIOT', w / 2, h / 2 - 22); g.font = '700 46px Arial'; g.fillStyle = '#f0e0c0'; g.fillText('verse tes débris à la pelle (outil 4)', w / 2, h / 2 + 62); }) }));
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), new THREE.MeshBasicMaterial({ toneMapped: false, map: canvasTex(1024, 256, (g, w, h) => { g.fillStyle = '#1c1410'; g.fillRect(0, 0, w, h); g.strokeStyle = '#ffc21a'; g.lineWidth = 14; g.strokeRect(10, 10, w - 20, h - 20); g.fillStyle = '#ffd34a'; g.font = '900 96px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('VENTE · CHARIOT', w / 2, h / 2 - 22); g.font = '700 46px Arial'; g.fillStyle = '#f0e0c0'; g.fillText('verse ici tes pépites d\'or (E)', w / 2, h / 2 + 62); }) }));
     sg.position.set(CART.x, 3.3, CART.z - 0.2); R.add(sg);
     for (const sx of [-1.75, 1.75]) { const pst = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.3, 0.1), iron); pst.position.set(CART.x + sx, 1.65, CART.z - 0.25); R.add(pst); }
     this.cartArrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.45, 4), new THREE.MeshBasicMaterial({ color: 0xffd34a, toneMapped: false })); this.cartArrow.rotation.x = Math.PI; this.cartArrow.position.set(CART.x, 2.35, CART.z); R.add(this.cartArrow);
+    this.pipe = new THREE.Group(); this.pipe.visible = false; R.add(this.pipe); // la goulotte : un tuyau qui descend le long du mur et crache des pépites dans le chariot
+    { const c = new THREE.CatmullRomCurve3([[2.6, 9, -19], [2.6, 5.4, -18.6], [2.5, 4.4, -14], [2.3, 3.3, -11.2], [1.5, 2.8, -10.9], [0.8, 2.4, -10.9]].map(([x, y, z]) => new THREE.Vector3(CART.x + x, y, z)));
+      const t = new THREE.Mesh(new THREE.TubeGeometry(c, 40, 0.2, 10), iron); t.castShadow = true; this.pipe.add(t);
+      for (const u of [0.25, 0.5, 0.75, 1]) { const p = c.getPointAt(u), o = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 16), brass); o.position.copy(p); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), c.getTangentAt(u)); this.pipe.add(o); } }
     // le chariot
     const cg = (this.cartG = new THREE.Group()); cg.position.set(CART.x, 0, CART.z); R.add(cg);
-    const bx = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true; cg.add(b); return b; };
-    bx(1.5, 0.08, 1.9, rust, 0, 0.45, 0);
-    for (const sx of [-1, 1]) bx(0.08, 0.75, 1.9, rust, sx * 0.71, 0.8, 0);
-    for (const sz of [-1, 1]) bx(1.5, 0.75, 0.08, rust, 0, 0.8, sz * 0.91);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) bx(0.1, 0.1, 0.1, brass, sx * 0.72, 1.2, sz * 0.92);
-    for (const sx of [-0.55, 0.55]) for (const sz of [-0.6, 0.6]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 14), iron); w.rotation.z = Math.PI / 2; w.position.set(sx, 0.22, sz); cg.add(w); }
-    this.cartFill = new THREE.Mesh(new THREE.BoxGeometry(1.32, 1, 1.74, 6, 1, 6), M({ color: 0x2a2420, roughness: 0.95, flatShading: true }));
-    { const p = this.cartFill.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setY(i, 0.5 + Math.random() * 0.25); this.cartFill.geometry.computeVertexNormals(); }
-    this.cartFill.position.y = 0.49; cg.add(this.cartFill);
+    this.cartMats = { iron, rust, brass }; this.cartLv = -1; this.drawCart(0);
     // la manivelle
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.1, 0.3), iron); post.position.set(CRANK.x, 0.55, CRANK.z); R.add(post);
     const wh = (this.crankW = new THREE.Group()); wh.position.set(CRANK.x - 0.2, 1.0, CRANK.z); R.add(wh);
@@ -509,16 +534,62 @@ export class FossilMode {
     const hdl = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.22, 8), wood); hdl.rotation.z = Math.PI / 2; hdl.position.set(-0.11, 0.38, 0); wh.add(hdl);
     this.cartZ = CART.z;
   }
+  // le chariot grandit à chaque niveau : plus large, plus haut, plus long, puis des ferrures de laiton
+  drawCart(lv) {
+    if (this.cartLv === lv) return; this.cartLv = lv;
+    const cg = this.cartG, { iron, rust, brass } = this.cartMats;
+    for (const o of [...cg.children]) { cg.remove(o); o.geometry.dispose(); }
+    const W = 1.5 + lv * 0.17, H = 0.75 + lv * 0.17, D = 1.9 + lv * 0.42, y0 = 0.45, r = 0.2 + lv * 0.012;
+    const bx = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true; cg.add(b); return b; };
+    bx(W, 0.08, D, rust, 0, y0, 0);
+    for (const sx of [-1, 1]) bx(0.08, H, D, rust, sx * (W / 2 - 0.04), y0 + H / 2, 0);
+    for (const sz of [-1, 1]) bx(W, H, 0.08, rust, 0, y0 + H / 2, sz * (D / 2 - 0.04));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) bx(0.1, 0.1, 0.1, brass, sx * (W / 2 - 0.03), y0 + H, sz * (D / 2 - 0.03));
+    for (let k = 0; k < lv; k++) { const z = lv === 1 ? 0 : (k / (lv - 1) - 0.5) * (D - 0.6); for (const sx of [-1, 1]) bx(0.05, H + 0.06, 0.12, lv > 2 ? brass : iron, sx * (W / 2 + 0.02), y0 + H / 2, z); } // une ferrure par niveau
+    if (lv > 1) { for (const sx of [-1, 1]) bx(0.12, 0.08, D + 0.06, lv > 3 ? brass : iron, sx * (W / 2 - 0.04), y0 + H + 0.02, 0); for (const sz of [-1, 1]) bx(W + 0.06, 0.08, 0.12, lv > 3 ? brass : iron, 0, y0 + H + 0.02, sz * (D / 2 - 0.04)); }
+    const nz = lv > 1 ? 3 : 2;
+    for (const sx of [-0.55, 0.55]) for (let k = 0; k < nz; k++) { const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.08, 14), iron); w.rotation.z = Math.PI / 2; w.position.set(sx, r + 0.02, (k / (nz - 1) - 0.5) * (D - 0.7)); cg.add(w); }
+    this.cartFill = new THREE.Mesh(new THREE.BoxGeometry(W - 0.18, 1, D - 0.16, 6, 1, 6), orMat());
+    { const p = this.cartFill.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setY(i, 0.5 + Math.random() * 0.25); this.cartFill.geometry.computeVertexNormals(); }
+    this.cartH = H; cg.add(this.cartFill);
+    const col = this.colliders.find((c) => c.foCart); col.hx = W / 2; col.hz = D / 2; col.hy = (y0 + H) / 2;
+  }
+  // ---------- l'autel des 5 tablettes ----------
+  buildAutel() {
+    const pierre = new THREE.MeshStandardMaterial({ color: 0x3b3733, roughness: 0.9 });
+    this.steles = STELES.map((s, k) => {
+      const g = new THREE.Group(); g.position.set(s.x, s.y, s.z); g.rotation.y = Math.PI / 2; this.root.add(g);
+      const bx = (w, h, d, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), pierre); b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true; g.add(b); };
+      bx(1.4, 0.22, 1, 0, 0.11, 0); bx(1.15, 0.6, 0.76, 0, 0.5, 0); bx(1.35, 0.16, 0.95, 0, 0.88, 0);
+      const num = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.42), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, color: 0x3a3630, map: canvasTex(256, 120, (c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '700 92px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(ROMAIN[k], w / 2, h / 2 + 4); }) })); num.position.set(0, 0.5, 0.385); g.add(num);
+      const tab = fossilMesh(TAB0 + k); tab.scale.setScalar(3.4); tab.position.set(0, 0.96 + 0.25 * 3.4, 0); tab.rotation.x = -0.06; tab.visible = false; g.add(tab);
+      const halo = haloSprite(TABS[k].c, 3.4); halo.material.depthTest = true; halo.position.set(0, 1.8, 0.1); halo.visible = false; g.add(halo);
+      return { num, tab, halo };
+    });
+  }
+  autelVisuals(fo) {
+    const q = fo.q || { k: 0 }, t = this.g.t, cer = (fo.cer || 0) / CEREMONIE;
+    this.steles.forEach((s, k) => {
+      const pose = k < q.k, cur = k === q.k, c = TABS[k].c;
+      s.tab.visible = pose; s.halo.visible = pose || (cur && !!q.r);
+      s.halo.material.opacity = (pose ? 0.2 + cer * 0.5 : 0.18) * (0.75 + 0.25 * Math.sin(t * 2 + k));
+      s.tab.position.y = 0.96 + 0.25 * 3.4 + cer * (0.6 + 0.1 * Math.sin(t * 5 + k)); // pendant la grande prière, elles s'élèvent
+      s.num.material.color.setHex(pose ? c : 0x4a4438); if (cur) s.num.material.color.setHex(c).multiplyScalar(q.r ? 0.6 + 0.4 * Math.sin(t * 4) : 0.35);
+    });
+  }
   cartVisuals(dt, fo) {
     if (!this.cartG) return;
+    if (!fo.ck) this.drawCart(lvl(fo, 'chariot'));
+    this.pipe.visible = lvl(fo, 'goulotte') > 0;
     const t = fo.ck ? (fo.ckt || 0) : 0;
     this.ckt = fo.ck ? (Math.abs((this.ckt || 0) - t) > 0.4 ? t : (this.ckt || 0) + dt) : 0;
     const e = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, k = this.ckt;
     const z = !fo.ck ? CART.z : k < 3 ? CART.z + (CART.out - CART.z) * e(k / 3) : CART.out + (CART.z - CART.out) * e((k - 3.4) / 3);
     this.cartG.position.z = z;
-    const fill = fo.ck && k > 3 ? 0 : (fo.cart || 0) / CART.cap; this.cartFill.visible = fill > 0.01; this.cartFill.scale.y = Math.max(0.02, fill); this.cartFill.position.y = 0.49 + 0.45 * fill - 0.5 * fill;
+    const fill = fo.ck && k > 3 ? 0 : Math.min(1, (fo.cart || 0) / cartCap(fo)), hf = fill * this.cartH * 0.95; this.cartFill.visible = fill > 0.01; this.cartFill.scale.y = Math.max(0.02, hf); this.cartFill.position.y = 0.49 + hf / 2;
+    { const c = this.colliders.find((o) => o.foCart); c.z = z; c.y = fo.ck ? -50 : c.hy; } // en route, il ne bloque personne
     if (fo.ck && k < 3) this.crankW.rotation.x -= dt * 6;
-    if (this.cartArrow) { this.cartArrow.position.y = 2.35 + Math.sin(this.g.t * 3) * 0.12; this.cartArrow.rotation.y += dt * 2; this.cartArrow.visible = !fo.ck; }
+    if (this.cartArrow) { this.cartArrow.position.y = 2.35 + Math.sin(this.g.t * 3) * 0.12 + this.cartLv * 0.06; this.cartArrow.rotation.y += dt * 2; this.cartArrow.visible = !fo.ck; }
     if (fo.ck && !this.ckSnd) { this.ckSnd = 1; A.crank(new THREE.Vector3(CRANK.x, 1, CRANK.z)); }
     if (!fo.ck) this.ckSnd = 0;
     // l'offrande acceptée : les yeux de la statue s'allument
@@ -684,11 +755,12 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
   }
 
   // nouveau rocher (graine + numéro + taille) : tout le monde calcule le même
-  setRock(seed, n, size = 1) {
-    const key = `${seed}|${n}|${size}`;
+  setRock(fo) {
+    const { seed, n, size = 1, tab = -1, lk = 0, re = 1 } = fo;
+    const key = `${seed}|${n}|${size}|${tab}|${lk}|${re}`;
     if (this.rk === key) return;
     this.rk = key;
-    const R = (this.R = genRock(seed, n, size));
+    const R = (this.R = genRock(seed, n, size, { tab, lk, re }));
     this.S = R.S; this.M = R.M;
     // le rocher : une seule forme lisse, découpée à l'intérieur en centaines de morceaux (fracture de Voronoï)
     const F = buildFracture(R, rockFns(R), rnd(seed * 13 + n * 7 + size));
@@ -713,7 +785,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     this.loc.add(this.rockMesh);
     this.buildJelly(R);
     this.wobbling = new Set();
-    for (const o of [...this.inner.children]) { this.inner.remove(o); o.traverse((m) => m.geometry?.dispose()); }
+    for (const o of [...this.inner.children]) { this.inner.remove(o); o.traverse((m) => { if (!geosPepite().includes(m.geometry)) m.geometry?.dispose(); }); }
     this.fos = R.fos.map((f, i) => {
       const m = fossilMesh(f.t); m.scale.setScalar(FS / R.S); m.position.set(...f.p); m.rotation.set(...f.rot);
       this.inner.add(m);
@@ -721,7 +793,8 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       const halo = haloSprite(FOSSILS[f.t].g, f.rl * (f.t >= 7 ? 9 : 5)); halo.position.set(...f.p); halo.material.opacity = f.t >= 7 ? 0.42 : 0.12; this.inner.add(halo);
       return { ...f, i, mesh: m, halo, exp: 0, seen: false, s: 0, hp: 100, fall: null, glow: 0 };
     });
-    this.gems = R.gems.map((gm) => { const m = gemMesh(gm.t, gm.s * 2.6 / R.S); m.position.set(...gm.p); m.rotation.set(gm.rot, gm.rot * 2, 0); this.inner.add(m); return { ...gm, mesh: m, out: false }; });
+    this.creuxInit(); this.bonPos = null;
+    this.gems = R.gems.map((gm) => { const m = gemMesh(gm.k); m.scale.setScalar(gm.s / R.S); m.position.set(...gm.p); m.rotation.set(gm.rot, gm.rot * 2, 0); this.inner.add(m); return { ...gm, mesh: m, out: false }; });
     this.expCache = this.fos.map(() => 0);
     this.rock.visible = true; this.rockGone = false;
   }
@@ -813,6 +886,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     }
     for (const i of out) this.setFrag(i);
     this.ftex.needsUpdate = true;
+    if (out.length) this.creuxMaj(out);
     return out;
   }
   // part d'un fossile qui est à l'air libre (0 à 1)
@@ -825,12 +899,12 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
   cellLocal(i) { return new THREE.Vector3(...this.fbyId[i].c); }
 
   // rayon depuis l'œil : où le marteau touche-t-il ?
-  aim(origin, dir) {
+  aim(origin, dir, reach = REACH) {
     if (!this.field || this.rockGone || this.phase !== 'jeu') return null;
     this.loc.updateWorldMatrix(true, false);
     const inv = this.loc.matrixWorld.clone().invert();
     const o = origin.clone().applyMatrix4(inv), d = dir.clone().transformDirection(inv);
-    const maxL = REACH / this.S, step = this.h * 0.4;
+    const maxL = reach / this.S, step = this.h * 0.4;
     for (let t = 0; t < maxL; t += step) {
       const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
       if (Math.abs(x) > 0.98 || Math.abs(y) > 0.98 || Math.abs(z) > 0.98) continue;
@@ -865,7 +939,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
   }
   chunk(pos, vel, size, color) {
     const i = this.cNext; this.cNext = (this.cNext + 1) % this.MAXC;
-    this.chunks[i] = { p: pos.clone(), v: vel.clone(), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)), w: new THREE.Vector3((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20), s: size, life: 400 + Math.random() * 60, rest: false, sc: new THREE.Vector3(size * (0.8 + Math.random() * 0.5), size * (0.6 + Math.random() * 0.5), size * (0.8 + Math.random() * 0.5)) };
+    this.chunks[i] = { p: pos.clone(), v: vel.clone(), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)), w: new THREE.Vector3((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20), s: size, life: 90 + Math.random() * 60, rest: false, sc: new THREE.Vector3(size * (0.8 + Math.random() * 0.5), size * (0.6 + Math.random() * 0.5), size * (0.8 + Math.random() * 0.5)) };
     this.cm.setColorAt(i, color); this.cm.instanceColor.needsUpdate = true;
     return this.chunks[i];
   }
@@ -917,7 +991,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     mesh.position.copy(p); mesh.quaternion.copy(q); mesh.scale.setScalar(this.S);
     this.root.add(mesh);
     const w = new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
-    this.debris.push({ mesh, v: vel.clone(), w, r: Math.max(0.03, fr.rad * this.S * 0.45), life: 400 + Math.random() * 60, rest: false });
+    this.debris.push({ mesh, v: vel.clone(), w, r: Math.max(0.03, fr.rad * this.S * 0.45), life: 90 + Math.random() * 60, rest: false });
     while (this.debris.length > 90) { const d = this.debris.shift(); this.root.remove(d.mesh); d.mesh.geometry.dispose(); }
   }
   updateDebris(dt, me) {
@@ -951,14 +1025,14 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     const slot = this.g.mySlot || 0, jet = lance(slot), L = (this.lance = jet.racine); this.lanceTip = jet.bout;
     L.position.set(0.26, -0.3, -0.45); L.rotation.set(0.04, 0.06, 0);
     // la pelle : on ramasse les morceaux par terre et on les verse dans le chariot
-    const B = (this.bucketM = pelle(slot).racine);
-    this.bucketFill = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), M({ color: 0x2a2420, roughness: 0.95, flatShading: true })); this.bucketFill.scale.set(1.1, 0.5, 1.1); this.bucketFill.position.set(0, 0.0, -0.48); B.add(this.bucketFill);
+    const pl = pelle(slot), B = (this.bucketM = pl.racine); this.lame = pl.lame;
+    this.bucketFill = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), M({ color: 0x2a2420, roughness: 0.95, flatShading: true })); this.bucketFill.scale.set(1.1, 0.5, 1.1); this.bucketFill.position.set(0, 0.0, -0.17); this.bucketFill.userData.debris = true; this.lame.add(this.bucketFill);
     B.position.set(0.26, -0.23, -0.5); B.rotation.set(-0.35, 0.05, 0);
     // le scanner : son écran change de couleur (scanUpdate)
     const SC = (this.scanM = scanner(slot, (this.scanScr = new THREE.MeshBasicMaterial({ color: 0x0a3a2a }))).racine);
     SC.position.set(0.24, -0.28, -0.45); SC.rotation.set(0.1, 0.05, 0);
     for (const o of [L, B, SC]) { o.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.renderOrder = 10; } }); o.visible = false; this.g.camera.add(o); }
-    this.tool = 1; this.bucket = 0; this.sprT = 0; this.scoopT = 0; this.praying = false; this.prayFx = 0;
+    this.bucket = 0; this.sprT = 0; this.scoopT = 0; this.praying = false; this.prayFx = 0;
   }
   setTool(k) {
     this.tool = k; this.hamUpg = ''; this.ham.st = 'rest';
@@ -968,12 +1042,14 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
   spray(dt, on) {
     const g = this.g;
     this.sprT -= dt;
+    this.lavT = (this.lavT || 0) - dt;
     if (!on) return;
     const cam = g.camera, dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), tip = this.lanceTip.getWorldPosition(new THREE.Vector3());
     for (let k = 0; k < 3; k++) g.fx.spawn(tip.clone(), { color: k ? 0xcfeeff : 0xffffff, size: 0.05 + Math.random() * 0.05, grow: 1.2, life: 0.45, opacity: 0.55, gravity: 3, additive: !k, vel: dir.clone().multiplyScalar(13 + Math.random() * 3).add(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8)) });
     this.lance.position.y = -0.3 + (Math.random() - 0.5) * 0.006; // ça vibre
     if (this.sprT > 0) return;
     this.sprT = 0.1; A.spray(tip);
+    { const m = this.viserMoine(cam.position, dir, 7.5); if (m) { const p = g.dummies.get(m.id).pos.clone(); p.y += 1.2; for (let k = 0; k < 4; k++) g.fx.spawn(p, { color: 0xcfeeff, size: 0.12, grow: 1, life: 0.4, opacity: 0.7, gravity: 6, vel: new THREE.Vector3((Math.random() - 0.5) * 4, 1 + Math.random() * 2, (Math.random() - 0.5) * 4) }); if (g.st.fo.co?.[m.id]) { g.net.act('flave', { qui: m.id }); return; } } } // on décontamine un autre moine
     const hit = this.aimJelly(cam.position.clone(), dir);
     if (!hit) return;
     const wp = this.toWorld(hit);
@@ -1049,7 +1125,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
   // le seau : on ramasse les morceaux tombés par terre, puis on les vend au comptoir
   // le scanner : un ping, une bulle qui s'étend, les artefacts à portée s'allument en points à travers la pierre
   scanUpdate(dt, click) {
-    const g = this.g;
+    const g = this.g, SCAN_R = scanR(g.st.fo);
     this.scanCd = Math.max(0, (this.scanCd || 0) - dt);
     if (this.scanScr) this.scanScr.color.setHex(this.scanCd > 0 ? 0x103a60 : (g.t % 1 < 0.5 ? 0x1aff8a : 0x0a7a40));
     // les points et la bulle
@@ -1063,7 +1139,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       if (u > life) { this.root.remove(d.m); d.m.material.dispose(); this.scanDots.splice(i, 1); }
     }
     if (!click || this.scanCd > 0) return;
-    this.scanCd = 1.2; A.sonar();
+    this.scanCd = 1.4 - 0.2 * lvl(g.st.fo, 'scanner'); A.sonar();
     const cam = g.camera, fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), o = cam.position.clone().addScaledVector(fwd, 0.6);
     this.scanDots = this.scanDots || [];
     const ring = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 12), new THREE.MeshBasicMaterial({ color: 0x3affb0, transparent: true, opacity: 0.35, wireframe: true, depthWrite: false })); ring.position.copy(o); this.root.add(ring); this.scanDots.push({ m: ring, t: 0, ring: true });
@@ -1081,45 +1157,10 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     }
     if (!n) g.hud.pop('Scanner : rien par ici… fais le tour du rocher', 0);
   }
-  nearCart() { const p = this.g.me.pos; return Math.hypot(p.x - CART.x, p.z - CART.z) < 2.6 && !this.g.st.fo?.ck; }
+  nearCart() { const p = this.g.me.pos; return Math.hypot(p.x - CART.x, p.z - CART.z) < 2.6 + 0.3 * lvl(this.g.st.fo, 'chariot') && !this.g.st.fo?.ck; }
   nearCrank() { const p = this.g.me.pos; return Math.hypot(p.x - CRANK.x, p.z - CRANK.z) < 1.8; }
-  scoop(dt, on) {
-    const g = this.g, me = g.me, CAP = SHOVEL_CAP;
-    const k = this.bucket / CAP; this.bucketFill.visible = k > 0.01; this.bucketFill.scale.set(0.5 + k * 0.7, 0.2 + k * 0.6, 0.5 + k * 0.7);
-    this.pourT = Math.max(0, (this.pourT || 0) - dt);
-    this.bucketM.rotation.x = -0.35 + (this.pourT > 0 ? -Math.sin((this.pourT / 0.5) * Math.PI) * 0.9 : on ? Math.sin(g.t * 14) * 0.12 : 0);
-    this.bucketM.rotation.z = this.pourT > 0 ? Math.sin((this.pourT / 0.5) * Math.PI) * 0.9 : 0;
-    if (!on) return;
-    // près du chariot : on verse la pelle dedans
-    if (this.nearCart()) { // à côté du chariot on ne ramasse rien : on verse (sinon la pelle se remplissait aussitôt avec les débris de la grille)
-      if (this.pourT > 0 || this.bucket <= 0) return;
-      const fo = g.st.fo || {}, room = CART.cap - (fo.cart || 0);
-      if (room <= 0) { if (!(this.fullT > 0)) { this.fullT = 2; A.nope(); g.hud.pop('Le chariot est plein : tourne la <b>manivelle</b> (E) pour l\'envoyer à Lindomitus', 0); } this.fullT -= dt; return; }
-      const v = Math.min(room, Math.round(this.bucket)); g.net.act('fpelle', { v }); this.bucket -= v; this.pourT = 0.5;
-      const c = new THREE.Vector3(CART.x, 1.2, CART.z); A.pebble(c, 0.08, 10); g.fx.dust(c, 1);
-      for (let j = 0; j < 10; j++) this.chunk(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.6, (Math.random() - 0.5) * 0.6)), new THREE.Vector3((Math.random() - 0.5), -1, (Math.random() - 0.5)), 0.06 + Math.random() * 0.05, new THREE.Color(0x2a2420));
-      return;
-    }
-    if (this.bucket >= CAP) { if (!(this.fullT > 0)) { this.fullT = 2; g.hud.pop('Pelle pleine ! Va la verser dans le <b>chariot</b> (clic gauche à côté)', 0); } this.fullT -= dt; return; }
-    this.scoopT -= dt; if (this.scoopT > 0) return; this.scoopT = 0.08;
-    const R2 = 2.2 * 2.2, m0 = new THREE.Matrix4().makeScale(0, 0, 0);
-    let got = 0;
-    for (let i = 0; i < this.chunks.length && got < 6 && this.bucket < CAP; i++) {
-      const c = this.chunks[i]; if (!c || !c.rest) continue;
-      const dx = c.p.x - me.pos.x, dz = c.p.z - me.pos.z; if (dx * dx + dz * dz > R2 || Math.abs(c.p.y - me.pos.y) > 1.5) continue;
-      this.chunks[i] = null; this.cm.setMatrixAt(i, m0); this.bucket += 1; got++;
-    }
-    if (got) this.cm.instanceMatrix.needsUpdate = true;
-    for (let k = this.debris.length - 1; k >= 0 && got < 8 && this.bucket < CAP; k--) {
-      const d = this.debris[k]; if (!d.rest) continue; const p = d.mesh.position;
-      const dx = p.x - me.pos.x, dz = p.z - me.pos.z; if (dx * dx + dz * dz > R2 || Math.abs(p.y - me.pos.y) > 1.5) continue;
-      this.root.remove(d.mesh); d.mesh.geometry.dispose(); this.debris.splice(k, 1); this.bucket = Math.min(CAP, this.bucket + 3); got++;
-    }
-    if (got) { A.pebble(me.pos, 0.06, 3 + got); g.fx.dust(me.pos.clone().setY(me.pos.y + 0.1), 1); }
-  }
   onSeau(m) {
-    if (m.cart) this.quake();
-    A.cash(false); this.moneyPop(m.cart ? `+${m.v} 💰 (chariot de débris)` : `+${m.v} 💰 (seau de ${String(m.name || '').replace(/[<>&]/g, '')})`, 0xd8c8a8);
+    A.cash(m.v > 500); this.moneyPop(`+${fmtM(m.v)} 💰 (${m.n} pépites)`);
   }
   // prier Lindomitus : à genoux, vue de l'extérieur
   setPray(on) {
@@ -1170,7 +1211,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     this.sync(fo);
     const real = dt;
     if (this.stop > 0) { this.stop -= real; dt *= 0.04; } // arrêt sur image
-    const H = this.ham; H.t += dt; H.cd -= dt;
+    const H = this.ham; { const v = 1 + 0.12 * lvl(fo, 'cadence'); H.t += dt * v; H.cd -= dt * v; } // l'huile sainte : on frappe plus vite
     this.comboT -= real; if (this.comboT <= 0) this.combo = 0;
     // au pupitre : ZQSD pilotent la pince, le mannequin ne bouge plus
     this.atP = fo.op === g.myId() && me.mode === 'foot';
@@ -1190,29 +1231,32 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       if (input.hornPressed && this.phase === 'livre') { if (Math.abs(fo.cx) < 2.5) g.net.act('fpose'); else { A.nope(); g.hud.big('Pas encore au-dessus de la grille', '#ff9a5a', 1.2, `encore ${Math.round(Math.abs(fo.cx))} m`); } }
       if (Math.hypot(me.pos.x - OPS.x, me.pos.z - OPS.z) > 3) g.net.act('fop', { on: 0 });
     }
-    // outils : 1 petit marteau, 2 grosse masse, 3 jet d'eau, 4 seau (Tab = suivant) ; G = prier
-    if (input.seatPressed != null && me.mode === 'foot' && !this.atP && !this.praying) {
-      const nT = (fo.up || [])[3] ? 5 : 4;
-      const k = input.seatPressed === 'next' ? (this.tool + 1) % nT : input.seatPressed;
-      if (k === 4 && nT < 5) { A.nope(); g.hud.big('Scanner pas encore acheté', '#ff9a5a', 1.6, 'Il se débloque à la boutique (socle orange)'); }
-      else if (k >= 0 && k < nT && k !== this.tool) this.setTool(k);
-      input.seatPressed = null;
-    }
+    // une seule chose en main : 1 à 5 choisissent un outil à la table, F le range ; G = prier
+    if (typeof input.seatPressed === 'number' && me.mode === 'foot' && !this.atP && !this.praying) this.choisir(input.seatPressed);
+    input.seatPressed = null;
+    this.scores(!!input.tabHeld);
+    if (input.lampPressed && me.mode === 'foot' && !this.atP && !this.carryingMine()) { input.lampPressed = false; this.poser(); }
     if (input.minePressed && me.mode === 'foot' && !this.atP) this.setPray(!this.praying);
     if (this.praying && me.mode !== 'foot') this.praying = false;
     if (this.praying) { input.mx = 0; input.mz = 0; input.jumpPressed = false; this.prayGlow(me.pos, real, 'me'); }
+    { const k = this.frein(); input.mx *= k; input.mz *= k; } this.gelee(real);
     const foot = me.mode === 'foot' && !this.carryingMine() && !this.atP && !this.praying;
-    this.hammer.visible = foot && this.tool < 2; this.lance.visible = foot && this.tool === 2; this.bucketM.visible = foot && this.tool === 3; this.scanM.visible = foot && this.tool === 4;
+    const frappe = this.tool === 0 || this.tool === 1; this.hammer.visible = foot && frappe; this.lance.visible = foot && this.tool === 2; this.bucketM.visible = foot && this.tool === 3; this.scanM.visible = foot && this.tool === 4;
     this.mart.petit.visible = this.tool !== 1; this.mart.masse.visible = this.tool === 1;
     if (this.tool === 1) this.hammer.scale.setScalar(0.95); else this.hammer.scale.setScalar(0.55);
     if (foot && this.tool === 2) this.spray(real, input.mouseL);
-    if (foot && this.tool === 3) this.scoop(real, input.mouseL);
+    if (foot && this.tool === 3) this.pelleter(real, input.mouseL);
     this.scanUpdate(real, foot && this.tool === 4 && input.mouseL);
     // viser
     const cam = g.camera, fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
     this.target = foot ? this.aim(cam.position.clone(), fwd) : null;
-    if (foot && this.phase === 'jeu' && this.tool < 2) {
-      if (H.st === 'rest' && H.cd <= 0 && input.mouseL) { // un clic = un coup (maintenir = on tape en continu)
+    this.cible = foot && frappe ? this.viserMoine(cam.position, fwd) : null;
+    if (this.cible && this.target && this.target.dist < this.cible.dist) this.cible = null; // la pierre est devant lui
+    const ko = epuise(fo, g.myId()); this.koT = (this.koT || 0) - real;
+    if (foot && ko && frappe && input.mouseL && this.koT <= 0) { this.koT = 2.5; A.nope(); g.hud.big('ÉPUISÉ', '#ff5a4a', 2, 'Tes coups ne font plus rien : prie (<b>G</b>) pour reprendre des forces'); }
+    this.objNear = foot ? this.viserObjet(cam.position, fwd) : null;
+    if (foot && frappe) {
+      if (H.st === 'rest' && H.cd <= 0 && input.mouseL && !ko) { // un clic = un coup (maintenir = on tape en continu)
         if (this.tool === 1) { H.st = 'wind'; H.t = 0; H.pw = 0.9; H.tool = 'h'; } // la grosse masse
         else { H.st = 'pick'; H.t = 0; H.tool = 'p'; H.hitDone = false; } // le petit marteau (précis, n'abîme pas les trésors)
       }
@@ -1231,19 +1275,61 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     return used;
   }
 
+  // le moine que je vise, à portée de marteau (une capsule de la taille d'un moine)
+  viserMoine(o, dir, R = 2.6) {
+    let best = null;
+    for (const [id, d] of this.g.dummies) {
+      if (!d.target || d.mode !== 'foot') continue;
+      for (let t = 0; t < R; t += 0.1) {
+        const x = o.x + dir.x * t - d.pos.x, y = o.y + dir.y * t - d.pos.y, z = o.z + dir.z * t - d.pos.z;
+        if (y < 0 || y > (d.pr ? 1.4 : 2) || x * x + z * z > 0.2) continue;
+        if (!best || t < best.dist) best = { id, dist: t }; break;
+      }
+    }
+    return best;
+  }
+  // un moine a pris un coup (tout le monde le voit)
+  onCogne(m) {
+    const g = this.g, moi = m.qui === g.myId(), D = g.dummies.get(m.qui), p = (moi ? g.me.pos : D?.pos)?.clone(); if (!p) return;
+    p.y += 1.2; A.thud(p); const gros = m.tool === 'h';
+    for (let k = 0; k < (gros ? 14 : 6); k++) g.fx.spawn(p, { color: k % 3 ? 0xd8c8a8 : 0xffd060, size: 0.12 + Math.random() * 0.14, grow: 0.6, life: 0.5, opacity: 0.8, gravity: 5, vel: new THREE.Vector3(m.dx * 3 + (Math.random() - 0.5) * 3, 1 + Math.random() * 2, m.dz * 3 + (Math.random() - 0.5) * 3) });
+    const A1 = g.dummies.get(m.par); if (A1) A1.foSwing = gros ? 0.32 : 0.18;
+    if (m.ko) { A.fail(); if (!moi) g.hud.pop(`<b>${String(m.nom).replace(/[<>&]/g, '')}</b> est épuisé !`, 0); }
+    if (!moi) return;
+    g.hud.hit(); g.shake = Math.max(g.shake, gros ? 0.6 : 0.3);
+    if (g.me.mode === 'foot') { const f = gros ? 11 : 5; g.me.vel.x += m.dx * f; g.me.vel.z += m.dz * f; if (gros && g.me.onGround) { g.me.vel.y = 3; g.me.onGround = false; } } // on recule
+    if (this.praying) this.setPray(false); // un coup interrompt la prière
+    if (m.ko) g.hud.big('ÉPUISÉ', '#ff5a4a', 4, 'Tes coups ne font plus rien : prie (<b>G</b>) pour reprendre des forces');
+  }
+  // la barre de vie au-dessus des autres moines (cachée quand ils vont bien)
+  barre(D, id) {
+    const fo = this.g.st.fo, v = vie(fo, id) / VIE;
+    if (!D.barre) {
+      const S = (c) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ color: c, depthTest: false })); s.center.set(0, 0.5); s.position.y = 2.12; s.renderOrder = 6; D.group.add(s); return s; };
+      D.barre = [S(0x200808), S(0x52ff6a)]; D.barre[1].renderOrder = 7;
+    }
+    const [f, b] = D.barre; f.visible = b.visible = v < 0.995; if (!f.visible) return;
+    f.center.x = 0.5; f.scale.set(0.8, 0.09, 1); b.scale.set(Math.max(0.001, 0.76 * v), 0.055, 1); b.center.x = 0.38 / (0.76 * Math.max(0.001 / 0.76, v)); // calée à gauche
+    b.material.color.setHex(epuise(fo, id) ? 0xff4030 : v < 0.5 ? 0xffb030 : 0x52ff6a);
+  }
+
   strike(pw, tool) {
     const g = this.g, T = this.target, H = this.ham, me = g.me;
+    if (this.cible) { // un autre moine est devant moi : c'est lui qui prend le coup
+      const d = new THREE.Vector3(0, 0, -1).applyQuaternion(g.camera.quaternion);
+      g.net.act('fcogne', { qui: this.cible.id, tool, dx: +d.x.toFixed(2), dz: +d.z.toFixed(2) }); this.stop = 0.04; H.cd = tool === 'p' ? 0.17 : 0.12; return;
+    }
     if (!T) { if (tool === 'h') A.swish(pw * 0.6); H.cd = 0.15; return; }
     if (this.jellyAt(T.p)) { // la gelée amortit le coup : il faut d'abord passer le jet d'eau
       const wp = this.toWorld(T.p); A.squelch(wp, tool === 'p' ? 0.5 : 1); H.cd = 0.25; this.flashK = 0;
       for (let k = 0; k < 8; k++) g.fx.spawn(wp, { color: k % 3 ? 0x5fc81e : 0xc4f57a, size: 0.08 + Math.random() * 0.1, grow: 0.3, life: 0.6, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3) });
       this.jellyU.uWob.value = Math.min(1.5, this.jellyU.uWob.value + 0.6);
-      if (!(this.jHintT > g.t)) { this.jHintT = g.t + 5; g.hud.pop('La gelée amortit le coup : passe d\'abord le <b>jet d\'eau</b> (touche <b>3</b>)', 0); }
+      if (!(this.jHintT > g.t)) { this.jHintT = g.t + 5; g.hud.pop('La gelée amortit le coup : passe d\'abord le <b>jet d\'eau</b>, il est sur la table des outils', 0); }
       return;
     }
     const up = (g.st.fo.up || [0, 0, 0]);
-    const rr = tool === 'p' ? 0.13 : (0.24 + 0.2 * pw) * (1 + 0.15 * up[1]);
-    const aa = tool === 'p' ? 2.4 : (1.3 + 2.4 * pw) * (1 + 0.25 * up[0]);
+    const rr = tool === 'p' ? 0.26 * (1 + 0.1 * up[1]) : (0.24 + 0.2 * pw) * (1 + 0.15 * up[1]);
+    const aa = tool === 'p' ? 2.4 * (1 + 0.15 * up[0]) : (1.3 + 2.4 * pw) * (1 + 0.25 * up[0]);
     const dirW = new THREE.Vector3(0, 0, -1).applyQuaternion(g.camera.quaternion);
     const u = `${g.myId()}-${++this.uid}`;
     const h = { u, rk: this.rk, x: +T.p.x.toFixed(3), y: +T.p.y.toFixed(3), z: +T.p.z.toFixed(3), r: +(rr / this.S).toFixed(4), am: +aa.toFixed(3), tool, pw: +pw.toFixed(2), dx: +dirW.x.toFixed(2), dy: +dirW.y.toFixed(2), dz: +dirW.z.toFixed(2), fos: T.fossil };
@@ -1258,7 +1344,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     if (h.rk !== this.rk || this.applied.has(h.u)) return false;
     this.applied.add(h.u);
     const crossed = this.carve(h.x, h.y, h.z, h.r, h.am);
-    this.log.push([h.u, h.x, h.y, h.z, h.r, h.am]);
+    this.log.push([h.u, h.x, h.y, h.z, h.r, h.am]); this.nCasse = crossed.length;
     this.expCache = this.fos.map((f) => (f.s === 0 ? this.exposure(f) : 1));
     this.jDirty = true;
     this.hitFx(h, crossed, mine);
@@ -1282,6 +1368,8 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       A.squelch(p, isPick ? 0.5 : 1);
       for (let k = 0; k < (isPick ? 4 : 12); k++) g.fx.spawn(p.clone().addScaledVector(nW, 0.15), { color: k % 3 ? 0x5fc81e : 0xa0ea4a, size: 0.08 + Math.random() * 0.12, grow: 0.3, life: 0.5 + Math.random() * 0.5, opacity: 0.85, additive: k % 3 === 0, gravity: 9, vel: nW.clone().multiplyScalar(1.5 + Math.random() * 3).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3)) });
     }
+    const gl = lvl(g.st.fo, 'goulotte'); // la goulotte crache une part des débris dans le chariot
+    if (gl && crossed.length && !g.st.fo.ck) for (let k = 0; k < 2 + gl; k++) g.fx.spawn(new THREE.Vector3(CART.x + 0.75, 2.35, CART.z + 0.5), { color: 0x4a4038, size: 0.1 + Math.random() * 0.1, grow: 0.1, life: 0.35, opacity: 1, gravity: 14, vel: new THREE.Vector3(-1 - Math.random(), -0.5, (Math.random() - 0.5) * 0.8) });
     if (!isPick && pw > 0.5) A.chain(this.base.position, pw);
     // éclats : de la couleur de ce qui vient de sauter (sinon de la surface touchée)
     const cols = crossed.length ? crossed : [ci];
@@ -1331,15 +1419,15 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
 
   // ---------- état envoyé par l'hôte ----------
   sync(fo) {
-    this.setRock(fo.seed, fo.n, fo.size ?? 1);
+    this.setRock(fo);
     // rattrapage (je viens d'arriver, ou un message s'est perdu) : on applique les coups qui manquent
     if (this.pendingLog) {
-      if (this.pendingLog.rk === this.rk) for (const e of this.pendingLog.h) if (!this.applied.has(e[0])) { this.applied.add(e[0]); this.carve(e[1], e[2], e[3], e[4], e[5]); this.log.push(e); }
+      if (this.pendingLog.rk === this.rk) for (const e of this.pendingLog.h) if (!this.applied.has(e[0])) { if (e[1] === 'c') { this.creuxTombe(e[0], e[2], false); continue; } this.applied.add(e[0]); this.carve(e[1], e[2], e[3], e[4], e[5]); this.log.push(e); }
       this.pendingLog = null; this.expCache = this.fos.map((f) => (f.s === 0 ? this.exposure(f) : 1));
     }
     if (this.phase !== fo.s) { this.onPhase(fo.s, this.phase); this.phase = fo.s; this.phT = 0; }
-    // pépites sorties
-    for (const i of fo.pp || []) if (!this.pp.has(i)) { this.pp.add(i); this.popGem(i, fo.ppBy?.[i] === this.g.myId()); }
+    this.mainSync(fo);
+    for (const i of fo.pp || []) if (!this.pp.has(i)) { this.pp.add(i); const gm = this.gems?.[i]; if (gm && !gm.out && !(fo.po || []).some((e) => e[5] === i)) { gm.out = true; gm.mesh.visible = false; if (this.phase === 'jeu') this.jaillit(this.toWorld(new THREE.Vector3(...gm.p))); } } // pépites sorties (celles par terre : voir objetsVisuels)
     // fossiles
     (fo.f || []).forEach((e, i) => {
       const f = this.fos?.[i]; if (!f) return;
@@ -1371,7 +1459,9 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       const wp = this.toWorld(new THREE.Vector3(...f.p));
       this.inner.remove(f.mesh); this.root.add(f.mesh); f.mesh.scale.setScalar(FS); f.mesh.position.copy(wp);
       f.fall = { t: 0, from: wp, vy: 1.5 };
-      A.freed(); g.hud.big('DÉTERRÉ !', '#ffd21a', 2.4, `${FOSSILS[f.t].name} · état ${Math.round(f.hp)} %<br><b>E</b> pour le ramasser, puis va l\'offrir à la statue de Lindomitus`);
+      A.freed();
+      if (f.t >= TAB0) { A.idolSing(); g.hud.big('TABLETTE SACRÉE !', '#' + new THREE.Color(FOSSILS[f.t].g).getHexString(), 5, `${FOSSILS[f.t].name}<br><b>E</b> pour la ramasser, puis va la poser sur l'autel, aux pieds de la statue`); }
+      else g.hud.big('DÉTERRÉ !', '#ffd21a', 2.4, `${FOSSILS[f.t].name} · état ${Math.round(f.hp)} %<br><b>E</b> pour le ramasser, puis va l\'offrir à la statue de Lindomitus`);
       for (let k = 0; k < 18; k++) g.fx.spawn(wp, { color: 0xffe080, size: 0.18, grow: 0.5, life: 0.8, opacity: 1, additive: true, gravity: 4, vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 4, (Math.random() - 0.5) * 4) });
     }
     if (s === 4) {
@@ -1379,21 +1469,11 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       const wp = f.mesh.parent === this.root ? f.mesh.position.clone() : this.toWorld(new THREE.Vector3(...f.p));
       f.mesh.visible = false; A.fossilBreak(wp);
       for (let k = 0; k < 30; k++) this.chunk(wp, new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4), 0.02 + Math.random() * 0.03, new THREE.Color(FOSSILS[f.t].g));
-      g.hud.big('TRÉSOR CASSÉ…', '#ff6a5a', 2.5, `${FOSSILS[f.t].name} : trop de coups de marteau. Près des trésors, utilise le <b>pic</b> (clic droit).`);
+      g.hud.big('TRÉSOR CASSÉ…', '#ff6a5a', 2.5, `${FOSSILS[f.t].name} : trop de coups de marteau. Près des trésors, utilise le <b>petit marteau</b>.`);
     }
     if (s === 3) f.mesh.visible = false;
     if (s === 5 && f.mesh.parent === this.root) f.mesh.visible = false; // perdu (rocher rappelé) : il part avec les débris
     if (s === 2 || s === 1) f.mesh.visible = true;
-  }
-  popGem(i, mine) {
-    const gm = this.gems?.[i]; if (!gm || gm.out) return;
-    gm.out = true;
-    const wp = this.toWorld(new THREE.Vector3(...gm.p));
-    this.inner.remove(gm.mesh); this.root.add(gm.mesh); gm.mesh.position.copy(wp); gm.mesh.scale.setScalar(this.S * 1.6);
-    gm.fly = { t: 0, v: new THREE.Vector3((Math.random() - 0.5) * 2.5, 3.5 + Math.random() * 1.5, (Math.random() - 0.5) * 2.5) };
-    A.gem(wp, gm.t);
-    for (let k = 0; k < 8; k++) this.g.fx.spawn(wp, { color: GEMS[gm.t].c, size: 0.12, grow: 0.4, life: 0.6, opacity: 1, additive: true, vel: new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 3, (Math.random() - 0.5) * 3) });
-    if (mine || this.g.solo) this.moneyPop(`+${GEMS[gm.t].v} ${GEMS[gm.t].name}`, GEMS[gm.t].c);
   }
   drawShelf(col) {
     for (const o of [...this.shelf.children]) { this.shelf.remove(o); }
@@ -1417,24 +1497,41 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       return true;
     }
     if (this.atP) { g.net.act('fop', { on: 0 }); return true; }
+    { const c = g.st.fo.co?.[id]; if (c && this.seul() && this.nearBassin()) { g.net.act('flave', { qui: id }); return true; } }
+    if (this.objNear) { this.prendre(this.objNear); return true; }
+    if (this.nearCart() && this.bourse()[0] && (g.st.fo.cart || 0) < cartCap(g.st.fo)) { g.net.act('fverse'); return true; }
     if (this.nearCrank()) {
       const fo = g.st.fo || {};
       if (fo.ck) { A.nope(); g.hud.big('Le chariot est déjà parti', '#ff9a5a', 1.2); }
-      else if ((fo.cart || 0) < CART.cap) { A.nope(); g.hud.big('Le chariot n\'est pas plein', '#ff9a5a', 1.6, `${Math.round(fo.cart || 0)} / ${CART.cap} : remplis-le à la pelle (outil 4)`); }
+      else if (!fo.cart) { A.nope(); g.hud.big('Le chariot est vide', '#ff9a5a', 1.6, 'Ramasse des pépites d\'or et verse-les dedans'); }
       else g.net.act('fmanivelle');
       return true;
     }
     if (this.nearPupitre()) { if (g.st.fo.op && g.st.fo.op !== id) { A.nope(); g.hud.big('Pupitre occupé', '#ff9a5a', 1.2); } else g.net.act('fop', { on: 1 }); return true; }
-    const fl = this.nearestFloor(); if (fl) { g.net.act('fgrab', { i: fl.i }); return true; }
-    const sh = this.nearShop(); if (sh >= 0) { g.net.act('fbuy', { k: sh }); return true; }
+    const sh = this.nearShop(); if (sh >= 0) { const k = this.shopLine(sh); if (g.st.fo.up[k] >= upMax(g.st.fo, k)) A.nope(); else g.net.act('fbuy', { k }); return true; }
     const cl = this.nearCall(); if (cl >= 0) { g.net.act('fcall', { k: cl }); return true; }
     return false;
   }
   nearPupitre() { const p = this.g.me.pos; return p.y > 2.6 && Math.hypot(p.x - OPS.x, p.z - OPS.z) < 2.2; }
   nearCall() { const p = this.g.me.pos; let b = -1, bd = 1.6; CALL.forEach((s, k) => { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < bd) { bd = d; b = k; } }); return b; }
-  nearStatue() { const p = this.g.me.pos; return p.x < -22 && p.x > -28.5 && Math.abs(p.z) < 10.5; }
+  nearStatue(p = this.g.me.pos) { return p.x < -20 && p.x > -28.5 && Math.abs(p.z) < 10.5; }
   nearCounter() { const p = this.g.me.pos; return Math.abs(p.x - COUNTER.x) < 2.8 && p.z > COUNTER.z && p.z - COUNTER.z < 2.2; }
-  nearShop() { const p = this.g.me.pos; let b = -1, bd = 1.7; SHOP.forEach((s, k) => { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < bd) { bd = d; b = k; } }); return b; }
+  nearShop() { const p = this.g.me.pos; let b = -1, bd = 2.2; SHOP.forEach((s, k) => { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < bd) { bd = d; b = k; } }); return b; }
+  // la ligne du panneau que je regarde (l'amélioration à acheter)
+  shopLine(sh) {
+    const cam = this.g.camera, d = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), U = FAM[sh].u;
+    const y = d.z > 0.1 ? cam.position.y + d.y / d.z * (SHOP[sh].z + 0.05 - cam.position.z) : 0; // hors du panneau : la ligne la plus proche
+    const px = (PAN.y + PAN.h / 2 - y) / PAN.h * 640;
+    return U[Math.max(0, Math.min(U.length - 1, Math.floor((px - PAN.l0) / PAN.lh)))];
+  }
+  // l'objet montré du doigt : ses formes à faire briller, son nom, où il est
+  objetPing(t, i) {
+    const M = (o) => { const L = []; o?.traverse((m) => { if (m.isMesh && m.visible && !m.userData.main && !m.parent?.userData.main) L.push(m); }); return L; };
+    if (t === 'tresor') { const f = this.fos?.[i]; if (!f) return null; return { meshes: M(f.mesh), nom: FOSSILS[f.t].name, h: 0.8, vu: () => f.mesh.visible, pos: () => (f.s > 2 ? null : f.mesh.getWorldPosition(new THREE.Vector3())) }; }
+    if (t === 'pepite') { const e = this.pepV.get(i); if (!e) return null; const m = new THREE.Mesh(geosPepite()[e.k]); return { meshes: [m], nom: 'Pépite d\'or', h: 0.35, vu: () => true, pos: () => { if (!this.pepV.has(i)) return null; m.position.copy(e.p); m.quaternion.copy(e.r); m.scale.setScalar(e.s * 1.15); m.updateMatrixWorld(true); return e.p; } }; }
+    if (t === 'outil') { const k = this.g.st.fo?.ou?.[i]?.[0], g = this.outM[i]?.g; if (k == null || !g) return null; return { meshes: M(g), nom: OUTILS[k], h: 0.5, vu: () => g.visible, pos: () => this.posOutil(i) }; }
+    return null;
+  }
   nearestFloor() { const p = this.g.me.pos; let b = null, bd = 1.9; for (const f of this.fos || []) { if (f.s !== 1) continue; const d = Math.hypot(p.x - f.x, p.z - f.z); if (d < bd) { bd = d; b = f; } } return b; }
 
   // ---------- visuels ----------
@@ -1449,7 +1546,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     const q = Math.max(-0.08, Math.min(0.08, w.sq * 0.02));
     this.loc.scale.set(this.S * (1 + q * 0.5), this.S * (1 - q), this.S * (1 + q * 0.5));
     this.flashK *= Math.exp(-real * 18); this.rockMat.emissiveIntensity = this.flashK;
-    this.syncJelly(fo0); this.updateJellyVis(dt, fo0); this.cartVisuals(real ?? dt, fo0);
+    this.objetsVisuels(real ?? dt, fo0); this.syncJelly(fo0); this.updateJellyVis(dt, fo0); this.cartVisuals(real ?? dt, fo0);
     this.majGouttes(dt);
     if (this.jellyU) { this.jellyU.uT.value += dt; this.jellyU.uWob.value = 0.3 + (this.jellyU.uWob.value - 0.3) * Math.exp(-dt * 2.5); }
     this.base.position.y = this.cy + this.clawUp;
@@ -1485,7 +1582,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     this.base.rotation.y = this.crV;
     const dv = vx - (this.vxPrev ?? vx); this.vxPrev = vx; if (Math.abs(dv) < 3) w.vz += dv * 0.35; // le bloc se balance quand la pince accélère ou freine
     const tro = g.arena?.cath?.trolley; if (tro) tro.position.x = this.base.position.x;
-    const col = this.colliders?.find((c) => c.foRock); if (col) { col.x = this.base.position.x; col.rotY = this.crV; col.y = this.cy + off; }
+    const col = this.colliders?.find((c) => c.foRock); if (col) { col.x = this.base.position.x; col.rotY = this.crV; col.y = this.phase === 'jeu' ? -90 : this.cy + off; } // pendant qu'on tape : voir bloque() dans creux.js
     if (this.phase === 'livre' || this.phase === 'desc') { this.rumbleT = (this.rumbleT || 0) - dt; if (this.rumbleT <= 0 && Math.abs(vx) > 0.5) { this.rumbleT = 0.5; A.winch(this.base.position, 0.6); } }
     for (const f of this.fingers) f.rotation.x = -0.15 - open * 0.75;
     const top = CEIL - 1.1 - this.base.position.y; this.cable.position.y = 0.62; this.cable.scale.y = Math.max(0.1, top - 0.62);
@@ -1500,12 +1597,6 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       }
     } else this.rock.position.y = -this.clawUp;
     if (this.phase === 'monte' || this.phase === 'vide') this.rock.visible = false;
-    // pépites qui volent
-    for (const gm of this.gems || []) {
-      if (!gm.fly) continue;
-      gm.fly.t += dt; gm.fly.v.y -= 9 * dt; gm.mesh.position.addScaledVector(gm.fly.v, dt); gm.mesh.rotation.y += dt * 12;
-      if (gm.fly.t > 0.55) { const s = Math.max(0, 1 - (gm.fly.t - 0.55) / 0.25); gm.mesh.scale.setScalar(this.S * 1.6 * s); if (s <= 0) { gm.fly = null; gm.mesh.visible = false; } }
-    }
     // fossiles : lueur quand ils apparaissent, chute, posés, portés
     const id = g.myId();
     for (const f of this.fos || []) {
@@ -1529,8 +1620,8 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       }
       if (f.s === 2) {
         if (f.mesh.parent !== this.root) { f.mesh.removeFromParent(); this.root.add(f.mesh); }
-        f.fall = null; f.mesh.scale.setScalar(FS * 0.7);
-        if (f.c === id) { f.mesh.position.copy(new THREE.Vector3(0.05, -0.32, -0.75).applyQuaternion(g.camera.quaternion).add(g.camera.position)); f.mesh.rotation.y += dt * 1.5; }
+        f.fall = null; const tb = f.t >= TAB0; f.mesh.scale.setScalar(FS * (tb ? 0.42 : 0.7));
+        if (f.c === id) { f.mesh.position.copy(new THREE.Vector3(0.05, tb ? -0.42 : -0.32, tb ? -0.95 : -0.75).applyQuaternion(g.camera.quaternion).add(g.camera.position)); if (tb) f.mesh.quaternion.copy(g.camera.quaternion); else f.mesh.rotation.y += dt * 1.5; }
         else { const d = g.dummies.get(f.c); if (d) { f.mesh.position.copy(new THREE.Vector3(0, 1.15, 0.45).applyQuaternion(d.d.group.quaternion).add(d.d.group.position)); } }
       }
     }
@@ -1540,19 +1631,19 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     const up = g.st.fo?.up || [0, 0, 0], uk = up.join(',');
     if (uk !== this.hamUpg) {
       this.hamUpg = uk;
-      for (const t of this.mart.tetes) t.scale.setScalar(1 + up[1] * 0.18);
-      this.hamHeadMat.color.setHex([0x9aa3ad, 0xb8c0c8, 0xd0a060, 0xe0b040, 0xffcf40, 0xffe070][up[0]] || 0xffe070);
-      this.hamHeadMat.emissive.copy(this.hamHeadMat.color); this.hamHeadMat.emissiveIntensity = 0.12 + 0.12 * up[0];
+      for (const t of this.mart.tetes) t.scale.setScalar(1 + up[1] * 0.15);
+      this.hamHeadMat.color.setHex([0x9aa3ad, 0xb8c0c8, 0xd0a060, 0xe0b040, 0xffcf40, 0xffe070, 0x9cff7a, 0x52ff6a, 0x40d8ff, 0xc060ff, 0xff7a2a][up[0]] || 0xffd040);
+      this.hamHeadMat.emissive.copy(this.hamHeadMat.color); this.hamHeadMat.emissiveIntensity = 0.12 + 0.12 * Math.min(8, up[0]);
     }
-    this.drawShop(up);
+    this.drawShop(fo0); this.drawCall(fo0); this.autelVisuals(fo0);
   }
   // les autres moines tiennent l'outil qu'ils ont choisi (après leur animation de marche)
   dummyPose(dt) {
     for (const [id, d] of this.g.dummies) {
       const D = d.d; if (!D.moine) continue;
-      const k = d.tl || 0;
+      const k = d.tl ?? -1;
       if (D.outilK !== k) { D.outilK = k; D.outil?.removeFromParent(); D.outil = this.outilPour(D, k); }
-      D.outil.visible = !d.pr;
+      if (D.outil) D.outil.visible = !d.pr && !(this.fos || []).some((f) => f.s === 2 && f.c === id); this.barre(D, id);
       if (d.pr) { this.prayGlow(D.group.position, dt, id); continue; }
       if (k >= 2) { // jet d'eau, pelle, scanner : tenus à deux mains devant soi
         D.armL.sh.rotation.set(-1.0, 0, -0.5); D.armR.sh.rotation.set(-0.55, 0, 0.12); D.armL.el.rotation.x = -0.35; D.armR.el.rotation.x = -0.95;
@@ -1564,6 +1655,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     }
   }
   outilPour(D, k) {
+    if (k < 0) return null;
     const o = k < 2 ? (k ? this.mart.masse : this.mart.petit).clone(true) : [this.lance, this.bucketM, this.scanM][k - 2].clone(true);
     o.visible = true; o.traverse((m) => { m.renderOrder = 0; if (m.isMesh) m.castShadow = true; if (m.userData.main) m.visible = false; });
     if (k < 2) { o.rotation.set(Math.PI / 2, 0, 0); o.position.set(0, -0.35, 0.05); D.armR.el.add(o); }
@@ -1586,7 +1678,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     }
     for (let k = 0; k < 14; k++) g.fx.spawn(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2)), { color: 0xd8c8a8, size: 1.2, grow: 3, life: 1.6 + Math.random(), opacity: 0.5, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 0.5 + Math.random(), (Math.random() - 0.5) * 3) });
     this.rock.visible = false; this.rockGone = true;
-    for (const gm of this.gems || []) if (!gm.out) { gm.out = true; gm.mesh.visible = false; }
+    for (const gm of this.gems || []) if (!gm.out) gm.mesh.visible = false; // l'hôte les pose par terre
   }
 
   // la vue : petit recul et zoom au moment du coup
@@ -1601,13 +1693,15 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     if (!document.getElementById('fo-style')) {
       const css = document.createElement('style'); css.id = 'fo-style';
       css.textContent = `#fohud{position:fixed;left:12px;top:12px;z-index:6;pointer-events:none;font:700 13px Arial,sans-serif;color:#eee;background:#0007;padding:10px 12px;border-radius:10px;min-width:220px;text-shadow:0 1px 2px #000}
-#fohud .money{font:900 30px Arial;color:#ffd21a}#fohud .fl{margin-top:6px;line-height:1.5}#fohud .fl span{display:block;white-space:nowrap}#fohud .up{margin-top:6px;opacity:.85;font-size:12px}
+#fohud .money{font:900 30px Arial;color:#ffd21a}#fohud .fl{margin-top:6px;line-height:1.5}#fohud .fl span{display:block;white-space:nowrap}#fohud .quest{margin-top:8px;padding-top:8px;border-top:1px solid #fff3;line-height:1.45;max-width:250px;font-weight:400}#fohud .quest>div:first-child{font-size:11px;letter-spacing:1px;color:#e3b544;font-weight:700}#fohud .pts{display:flex;gap:5px;margin:4px 0}#fohud .pts i{font:700 13px Georgia,serif;width:24px;text-align:center;background:#0008;border-radius:3px;padding:2px 0}#fohud .bar{height:5px;background:#0009;border-radius:3px;margin-top:5px;overflow:hidden}#fohud .bar u{display:block;height:100%}
 #fo-tools{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;pointer-events:none;display:flex;gap:6px;font:700 12px Arial,sans-serif}#fo-tools div{background:#000a;color:#bbb;padding:6px 10px;border-radius:8px;border:2px solid #333;white-space:nowrap}#fo-tools div.on{color:#ffd21a;border-color:#ffd21a;background:#2a2010cc}#fo-tools b{color:#fff;margin-right:4px}
 #fo-cross{position:fixed;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;z-index:6;pointer-events:none}
 #fo-cross svg{width:100%;height:100%}#fo-cross .cb{position:absolute;top:52px;left:50%;transform:translateX(-50%);font:900 italic 22px Arial;color:#ffd21a;text-shadow:0 2px 0 #000;white-space:nowrap}
 #fo-card{position:fixed;left:50%;top:16%;transform:translateX(-50%) rotate(-2deg);z-index:7;pointer-events:none;background:#f4ecd8;color:#2a2014;border:4px solid #2a2014;border-radius:8px;padding:14px 26px;font:700 18px Georgia,serif;text-align:center;box-shadow:0 10px 30px #0008;transition:opacity .4s}
 #fo-card h3{margin:0 0 4px;font:900 26px Georgia,serif}#fo-card .v{font:900 40px Arial;color:#0a7a2a}#fo-card .stamp{position:absolute;right:-18px;top:-16px;transform:rotate(14deg);border:4px solid #c01818;color:#c01818;font:900 24px Arial;padding:2px 10px;border-radius:6px;background:#f4ecd8cc}
 .fo-money{position:fixed;left:50%;top:44%;z-index:7;pointer-events:none;font:900 italic 24px Arial;text-shadow:0 2px 0 #000;animation:fomon 1.1s ease-out forwards;white-space:nowrap}
+#fo-stats{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:20;pointer-events:none;display:none;background:#14100cee;border:3px solid #ffc21a;border-radius:12px;padding:16px 26px;color:#eee;font:700 18px Arial,sans-serif;text-align:center}#fo-stats.on{display:block}#fo-stats h2{margin:0 0 10px;font:900 28px Georgia,serif;color:#ffd34a;letter-spacing:3px}#fo-stats td,#fo-stats th{padding:7px 18px;text-align:right;white-space:nowrap}#fo-stats td:first-child{text-align:left}#fo-stats tr.moi{background:#fff2}#fo-stats td.top{color:#ffd21a;font-size:21px}#fo-stats .tt{margin-top:12px;font-weight:400;font-size:15px;color:#e8d6a8}
+#fo-conta{position:fixed;inset:0;z-index:4;pointer-events:none;opacity:0;transition:opacity .5s;background:radial-gradient(ellipse at center,#5fc81e00 35%,#5fc81e55 75%,#3f9a10cc);animation:foconta 1.6s ease-in-out infinite alternate}#fo-conta.on{opacity:1}@keyframes foconta{from{filter:brightness(.8)}to{filter:brightness(1.25)}}
 @keyframes fomon{0%{transform:translate(-50%,0) scale(.6);opacity:0}15%{transform:translate(-50%,-14px) scale(1.15);opacity:1}100%{transform:translate(-50%,-90px) scale(1);opacity:0}}`;
       document.head.appendChild(css);
     }
@@ -1616,9 +1710,10 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     cr.innerHTML = '<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="3" fill="#fff" stroke="#000" stroke-width="1"/><circle class="ring" cx="23" cy="23" r="15" fill="none" stroke="#fff" stroke-width="2" opacity=".5"/><circle class="chg" cx="23" cy="23" r="19" fill="none" stroke="#ffd21a" stroke-width="4" stroke-dasharray="0 200" transform="rotate(-90 23 23)"/></svg><div class="cb"></div>';
     document.body.appendChild(cr);
     const tb = document.createElement('div'); tb.id = 'fo-tools'; document.body.appendChild(tb);
+    for (const id of ['fo-stats', 'fo-conta']) { const e = document.createElement('div'); e.id = id; document.body.appendChild(e); }
     const cd = document.createElement('div'); cd.id = 'fo-card'; cd.style.opacity = 0; document.body.appendChild(cd);
     document.getElementById('cross')?.classList.add('hidden');
-    this.g.hud.big('GLOIRE À LINDOMITUS', '#ffd21a', 6, 'Le rocher arrive du fond du tunnel : un grutier au <b>pupitre</b> (balcon) l\'amène sur la grille.<br><b>Clic gauche</b> = marteau · <b>clic droit</b> = pic précis<br>Offrez les trésors (<b>E</b>) à la statue · vendez les débris au <b>CHARIOT</b> (pelle, outil 4).');
+    this.g.hud.big('GLOIRE À LINDOMITUS', '#ffd21a', 6, 'Le rocher arrive du fond du tunnel : un grutier au <b>pupitre</b> (balcon) l\'amène sur la grille.<br><b>Clic gauche</b> = utiliser l\'outil · une seule chose en main, le reste est sur la <b>TABLE DES OUTILS</b><br>Lave la gelée verte <b>de loin</b> · offrez les trésors à la statue · vendez les <b>pépites d\'or</b> au CHARIOT · jetez les déchets dans la fosse.<br>Retrouvez les <b>5 tablettes sacrées</b> (quête en haut à gauche).');
   }
   moneyPop(txt, color = 0xffd21a) {
     const e = document.createElement('div'); e.className = 'fo-money';
@@ -1638,23 +1733,61 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     this.flare = 3.5; A.idolSing(); // les yeux de Lindomitus s'illuminent
     this.quake();
   }
+  // une tablette posée sur l'autel
+  onTab(m) {
+    const g = this.g, T = TABS[m.k], c = '#' + new THREE.Color(T.c).getHexString();
+    g.hud.big(`TABLETTE ${ROMAIN[m.k]} / V`, c, 8, `<b>${T.name}</b><br><i>${T.verset}</i><br>Offrande : <b>+${fmtM(m.don)} 💰</b>${m.e > 1 ? '' : ` · Débloqué : <b>${T.ouvre}</b>`}`);
+    this.gerbe(STELES[m.k], T.c, 50); this.flare = 6; A.idolSing(); A.cash(true); this.quake();
+  }
+  // la tâche est faite : la tablette s'éveille dans la roche
+  onEveil(m) {
+    const T = TABS[m.k]; A.reveal();
+    this.g.hud.big('UNE TABLETTE S\'ÉVEILLE', '#' + new THREE.Color(T.c).getHexString(), 6, `La <b>${T.name}</b> dort dans le prochain rocher <b>${SIZES[T.size].name}</b>.<br>Commande-le près du tunnel !`);
+  }
+  // les 5 tablettes et la grande prière : une nouvelle ère
+  onEre(m) {
+    const g = this.g;
+    g.hud.big(`ÈRE ${m.e}`, '#ffd21a', 11, `Lindomitus a entendu son nom. Les tablettes retournent dans la roche.<br><b>Tous les gains sont doublés</b>, mais la pierre est plus dure.<br>Tu gardes ton argent et tes améliorations, et de nouveaux niveaux sont ouverts.`);
+    STELES.forEach((s, k) => this.gerbe(s, TABS[k].c, 40)); this.flare = 11; A.idolSing(); A.cash(true); this.quake();
+    if (this.praying) this.setPray(false);
+  }
+  gerbe(s, color, n) { for (let k = 0; k < n; k++) this.g.fx.spawn(new THREE.Vector3(s.x + 0.4, s.y + 1.2 + Math.random(), s.z + (Math.random() - 0.5)), { color, size: 0.2 + Math.random() * 0.2, grow: 0.4, life: 1.5 + Math.random(), opacity: 1, additive: true, vel: new THREE.Vector3(Math.random() * 1.5, 2 + Math.random() * 5, (Math.random() - 0.5) * 2) }); }
+  // ma vie (cachée quand elle est pleine)
+  vieHtml(fo) {
+    const id = this.g.myId(), v = vie(fo, id), ko = epuise(fo, id); if (v >= VIE) return '';
+    return `<div style="margin-top:6px">${ko ? '<b style="color:#ff5a4a">ÉPUISÉ</b> · prie (G)' : 'Vie'} ${Math.ceil(v)} / ${VIE}<div class="bar"><u style="width:${Math.ceil(v)}%;background:${ko ? '#ff4030' : v < 50 ? '#ffb030' : '#52ff6a'}"></u></div></div>`;
+  }
+  // la quête en cours, en quelques lignes
+  questHtml(fo) {
+    const q = fo.q; if (!q) return '';
+    const css = (k) => '#' + new THREE.Color(TABS[k].c).getHexString();
+    const pts = TABS.map((T, k) => `<i style="color:${k < q.k ? css(k) : '#666'}${k === q.k ? ';outline:1px solid ' + css(k) : ''}">${ROMAIN[k]}</i>`).join('');
+    let t;
+    if (q.k >= 5) t = `<b>La grande prière</b><br>À genoux (G) devant l'autel, tous ensemble<div class="bar"><u style="width:${Math.round((fo.cer || 0) / CEREMONIE * 100)}%;background:#ffd040"></u></div>`;
+    else {
+      const T = TABS[q.k], nd = besoin(fo), c = Math.min(nd, Math.floor(q.c));
+      t = `<b style="color:${css(q.k)}">${T.name}</b><br>` + (!q.r ? `${T.t} : <b>${c} / ${nd}${T.unit ? ' ' + T.unit : ''}</b><div class="bar"><u style="width:${Math.round(q.c / nd * 100)}%;background:${css(q.k)}"></u></div>`
+        : fo.tab === q.k && !['monte', 'vide'].includes(fo.s) ? 'Elle est dans CE rocher : déterre-la et pose-la sur l\'autel' : `Commande un rocher <b>${SIZES[T.size].name}</b> : elle est dedans`);
+    }
+    return `<div class="quest"><div>QUÊTE DES 5 TABLETTES${ere(fo) > 1 ? ` · ÈRE ${ere(fo)}` : ''}</div><div class="pts">${pts}</div>${t}</div>`;
+  }
   hud(st) {
     const fo = st.fo, el = document.getElementById('fohud'); if (!el || !fo) return;
     const ico = (f) => f.s === 3 ? '💰' : f.s === 5 ? '—' : f.s === 4 ? '✖' : f.s === 2 ? '✋' : f.s === 1 ? '⬇' : f.seen ? '👁' : '❔';
     const fl = (this.fos || []).map((f) => `<span>${ico(f)} ${f.seen || f.s ? FOSSILS[f.t].name : 'Trésor caché'}${f.s === 0 && f.seen ? ` · ${Math.round(f.hp)} %` : ''}${f.s === 1 ? ' (par terre)' : ''}</span>`).join('');
-    const up = fo.up || [0, 0, 0];
-    const html = `<div>ROCHER N°${fo.n} · ${SIZES[fo.size ?? 0].name} · ${STRUCTS[this.R?.struct ?? 0]}</div><div class="money">${fmtM(fo.money)} 💰</div><div class="fl">${fl}</div><div class="up">🔨 Force ${up[0]} · Taille ${up[1]} · Velours ${up[2]}</div>`;
+    const dech = (fo.ta || []).reduce((a, t) => a + t[3], 0);
+    const html = `<div>ROCHER N°${fo.n} · ${SIZES[fo.size ?? 0].name} · ${STRUCTS[this.R?.struct ?? 0]}</div><div class="money">${fmtM(fo.money)} 💰</div><div class="fl">${fl}</div>${this.vieHtml(fo)}<div style="margin-top:6px">✨ Bourse : <b>${this.bourse()[0]} / ${bourseCap(fo)}</b> · Chariot : <b>${fo.cart || 0} / ${cartCap(fo)}</b>${dech > 40 ? `<br>🧹 Déchets au sol : <b style="color:${dech > 250 ? '#ff7a4a' : '#e8d6a8'}">${dech}</b>${dech > 250 ? ' · déblayez !' : ''}` : ''}</div>${this.questHtml(fo)}`;
     if (el._h !== html) { el.innerHTML = html; el._h = html; }
     // viseur : anneau quand le rocher est à portée, rouge sur un fossile, jauge de charge
-    const T = this.target, ring = document.querySelector('#fo-cross .ring'), chg = document.querySelector('#fo-cross .chg');
+    const T = this.cible ? { fossil: 0 } : this.target, ring = document.querySelector('#fo-cross .ring'), chg = document.querySelector('#fo-cross .chg');
     if (ring) { ring.setAttribute('stroke', T ? (T.fossil >= 0 ? '#ff4a3a' : '#ffffff') : '#ffffff'); ring.setAttribute('opacity', T ? 1 : 0.25); }
     if (chg) { const k = 0; chg.setAttribute('stroke-dasharray', `${(k * 119.4).toFixed(1)} 200`); chg.setAttribute('stroke', k >= 1 ? '#ff5a1a' : '#ffd21a'); }
     if (this.combo < 3) { const cb = document.querySelector('#fo-cross .cb'); if (cb && cb.textContent) cb.textContent = ''; }
     document.getElementById('fo-cross')?.classList.toggle('hidden', this.g.me.mode !== 'foot' || this.praying);
     const tb = document.getElementById('fo-tools');
     if (tb) {
-      const names = ['Petit marteau', 'Grosse masse', 'Jet d\'eau', `Pelle ${Math.round(this.bucket)}/${SHOVEL_CAP}`, ...((this.g.st.fo?.up || [])[3] ? ['Scanner'] : [])];
-      const th = this.atP || this.praying || this.g.me.mode !== 'foot' ? '' : names.map((n, k) => `<div class="${k === this.tool ? 'on' : ''}"><b>${k + 1}</b>${n}</div>`).join('');
+      const f = (this.fos || []).find((o) => o.s === 2 && o.c === this.g.myId()), en = f ? FOSSILS[f.t].name : this.tool < 0 ? 'rien' : OUTILS[this.tool] + (this.tool === 3 ? ` ${Math.round(this.bucket)}/${pelleCap(fo)}` : '');
+      const th = this.atP || this.praying || this.g.me.mode !== 'foot' ? '' : `<div class="on"><b>En main</b>${en}</div>${this.tool >= 0 && !f ? '<div><b>F</b>Ranger</div>' : ''}`;
       if (tb._h !== th) { tb.innerHTML = th; tb._h = th; }
     }
   }
@@ -1669,17 +1802,27 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     }
     if (this.nearPupitre()) return fo.op && fo.op !== id ? 'Pupitre occupé par un autre grutier' : '<b>E</b> : prendre les commandes de la pince';
     const carried = (this.fos || []).find((f) => f.s === 2 && f.c === id);
+    if (carried?.t >= TAB0) return this.nearStatue() ? `<b>E</b> : POSER la ${FOSSILS[carried.t].name} sur l'autel` : `Tu portes la <b>${FOSSILS[carried.t].name}</b> · va la poser sur l'<b>autel</b>, aux pieds de la statue (E = poser par terre)`;
     if (carried) return this.nearStatue() ? `<b>E</b> : OFFRIR ${FOSSILS[carried.t].name.toLowerCase()} à Lindomitus (état ${Math.round(carried.hp)} %)` : `Tu portes : <b>${FOSSILS[carried.t].name}</b> · va l'offrir à la <b>statue de Lindomitus</b> (E = poser)`;
-    const fl = this.nearestFloor(); if (fl) return `<b>E</b> : ramasser ${FOSSILS[fl.t].name.toLowerCase()}`;
-    if (this.praying) return 'Tu pries <b>Lindomitus</b>… · <b>G</b> : te relever';
-    if (this.nearCrank()) { const c = Math.round(fo.cart || 0); return fo.ck ? 'Le chariot part chez Lindomitus…' : c >= CART.cap ? '<b>E</b> : tourner la MANIVELLE et envoyer le chariot (<b>' + c + ' 💰</b>)' : `Manivelle du chariot · il faut d'abord le remplir (${c} / ${CART.cap})`; }
-    if (this.tool === 3) return this.bucket > 0 && this.nearCart() ? `<b>Clic gauche</b> : verser la pelle dans le chariot (${Math.round(fo.cart || 0)} / ${CART.cap})` : `Pelle : <b>${Math.round(this.bucket)} / ${SHOVEL_CAP}</b> · <b>clic gauche</b> près des morceaux par terre, puis verse-les dans le <b>chariot</b> (mur sud)`;
-    if (this.tool === 4) return 'Scanner : approche-toi de la paroi et <b>clic gauche</b> : les artefacts proches s\'allument à travers la pierre (portée ' + SCAN_R + ' m, fais le tour du rocher)';
+    { const f = this.objNear, fl = f?.t === 'tresor' ? this.fos[f.i] : null; if (fl) return `<b>E</b> : ramasser ${FOSSILS[fl.t].name.toLowerCase()}`; }
+    if (this.praying && fo.co?.[id]) return '<span class="warn">La prière ne peut rien tant que la gelée est sur toi</span> · <b>G</b> : te relever';
+    if (this.praying && vie(fo, id) < VIE) return 'Tu pries : tes forces reviennent… · <b>G</b> : te relever';
+    if (this.praying) return this.nearStatue() ? 'Tu pries <b>Lindomitus</b>… · <b>G</b> : te relever' : 'Tu pries <b>Lindomitus</b>, mais de loin : la quête demande de prier devant la statue · <b>G</b> : te relever';
+    { const p = this.objetsPrompt(fo); if (p) return p; }
+    if (this.nearCrank()) { const c = fo.cart || 0; return fo.ck ? 'Le chariot part chez Lindomitus…' : c ? '<b>E</b> : tourner la MANIVELLE et envoyer le chariot (<b>' + fmtM(cartGain(fo)) + ' 💰</b>)' : 'Manivelle du chariot · verse d\'abord des pépites d\'or dedans'; }
+    if (this.tool === 4) return 'Scanner : approche-toi de la paroi et <b>clic gauche</b> : les artefacts proches s\'allument à travers la pierre (portée ' + scanR(fo).toFixed(1).replace('.', ',') + ' m, fais le tour du rocher)';
     if (this.tool === 2 && this.phase !== 'monte') return 'Jet d\'eau : <b>clic gauche</b> maintenu sur la gelée verte pour la décoller';
     const sh = this.nearShop();
-    if (sh >= 0) { const lv = (this.g.st.fo.up || [0, 0, 0])[sh] || 0, U = UPG[sh]; return lv >= U.max ? `${U.name} : niveau max !` : `<b>E</b> : acheter <b>${U.name}</b> (${U.desc}) pour <b>${fmtM(upPrice(sh, lv))} 💰</b>`; }
-    const cl = this.nearCall(); if (cl >= 0) return (this.phase === 'vide' || this.phase === 'monte') && fo.next == null ? `<b>E</b> : commander un rocher <b>${SIZES[cl].name}</b> (${PRICE[cl] ? PRICE[cl] + ' 💰' : 'gratuit'}${cl === 3 ? ', fossile rare garanti' : ''})` : '<span class="warn">Un rocher est déjà en cours : finis-le, ou le grutier le jette dans la fosse près de la statue.</span>';
-    if (this.target?.fossil >= 0) return '<span class="warn">Attention, c\'est le fossile ! Le marteau l\'abîme, prends le <b>pic</b> (clic droit).</span>';
+    if (sh >= 0) {
+      const k = this.shopLine(sh), lv = fo.up[k] || 0, U = UPG[k];
+      if (!upOuvert(fo, k)) return `🔒 <b>${U.name}</b> : ${upCondition(k)}`;
+      return lv >= upMax(fo, k) ? `${U.name} : niveau max ! · regarde une autre ligne du panneau` : `<b>E</b> : acheter <b>${U.name}</b> niveau ${lv + 1} (${U.desc}) pour <b>${fmtM(upPrice(k, lv))} 💰</b> · regarde une autre ligne pour changer`;
+    }
+    const cl = this.nearCall(); if (cl >= 0 && !rockOuvert(fo, cl)) return `🔒 Rocher <b>${SIZES[cl].name}</b> : pose d'abord la tablette ${ROMAIN[cl - 1]} sur l'autel, aux pieds de la statue`;
+    if (cl >= 0) return (this.phase === 'vide' || this.phase === 'monte') && fo.next == null ? `<b>E</b> : commander un rocher <b>${SIZES[cl].name}</b> (${rockPrice(fo, cl) ? fmtM(rockPrice(fo, cl)) + ' 💰' : 'gratuit'}${cl >= 3 ? ', relique garantie' : ''}${tabletteDans(fo, cl) >= 0 ? ', <b>la tablette est dedans !</b>' : ''})` : '<span class="warn">Un rocher est déjà en cours : finis-le, ou le grutier le jette dans la fosse près de la statue.</span>';
+    if (this.nearStatue() && (fo.q?.k === 5 || (fo.q?.k === 3 && !fo.q.r))) return '<b>G</b> : t\'agenouiller et prier <b>Lindomitus</b>' + (fo.q.k === 5 ? ' (tous ensemble)' : '');
+    if (this.fos?.[this.target?.fossil]?.t >= TAB0) return 'La <b>tablette sacrée</b> ! Elle ne craint pas les coups : dégage la pierre autour.';
+    if (this.target?.fossil >= 0) return '<span class="warn">Attention, c\'est le fossile ! La masse l\'abîme, prends le <b>petit marteau</b>.</span>';
     if (this.phase === 'desc') return 'Le nouveau rocher arrive du fond du tunnel…';
     if (this.phase === 'livre') return fo.op ? 'Le grutier amène le rocher…' : 'Le rocher attend sous la pince : il faut un grutier au <b>pupitre</b> (balcon, grand escalier) pour l\'amener sur la grille';
     if (this.phase === 'monte') return fo.next != null ? 'La pince repart chercher le rocher commandé au fond du tunnel…' : 'La pince repart au fond du tunnel…';
@@ -1688,25 +1831,68 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     if (this.phase === 'trappe') return 'La trappe s\'ouvre : le rocher part dans le noir !';
     return '';
   }
-  drawShop(up) {
+  drawShop(fo) {
+    const near = this.nearShop();
     this.shopSigns.forEach((s, k) => {
-      const lv = up[k] || 0, U = UPG[k], key = `${lv}|${this.money >= upPrice(k, lv)}`;
+      const F = FAM[k], sel = near === k ? this.shopLine(k) : -1;
+      const L = F.u.map((u) => { const lv = fo.up?.[u] || 0, max = upMax(fo, u); return { u, lv, max, ok: upOuvert(fo, u), p: upPrice(u, lv), riche: this.money >= upPrice(u, lv) }; });
+      const key = sel + '|' + L.map((l) => `${l.lv},${l.max},${+l.ok},${+l.riche}`).join('|');
       if (s.key === key) return; s.key = key;
       const g = s.c.getContext('2d'), w = s.c.width, h = s.c.height;
-      g.fillStyle = '#1a1520'; g.fillRect(0, 0, w, h); g.strokeStyle = ['#b46cff', '#4fe3ff', '#7dff6a', '#ffb02a'][k]; g.lineWidth = 12; g.strokeRect(6, 6, w - 12, h - 12);
-      g.textAlign = 'center'; g.fillStyle = '#e8d6a8'; g.font = '700 48px Georgia, serif'; g.fillText(U.name.toUpperCase(), w / 2, 70);
-      g.font = '700 30px Arial'; g.fillStyle = '#bcd'; g.fillText(U.desc, w / 2, 120);
-      for (let i = 0; i < U.max; i++) { g.fillStyle = i < lv ? '#ffd21a' : '#334'; g.fillRect(w / 2 - U.max * 28 + i * 56 + 6, 150, 44, 30); }
-      g.font = '900 54px Arial'; g.fillStyle = lv >= U.max ? '#6ae04a' : this.money >= upPrice(k, lv) ? '#ffd21a' : '#ff6a5a';
-      g.fillText(lv >= U.max ? 'MAX' : `${fmtM(upPrice(k, lv))} 💰`, w / 2, 260);
+      g.fillStyle = '#1a1520'; g.fillRect(0, 0, w, h); g.strokeStyle = F.c; g.lineWidth = 12; g.strokeRect(6, 6, w - 12, h - 12);
+      g.textBaseline = 'alphabetic'; g.textAlign = 'center'; g.fillStyle = F.c; g.font = '700 52px Georgia, serif'; g.fillText(F.name, w / 2, 70);
+      L.forEach((l, i) => {
+        const U = UPG[l.u], y = PAN.l0 + i * PAN.lh;
+        if (l.u === sel) { g.fillStyle = '#3a2f18'; g.fillRect(18, y + 2, w - 36, PAN.lh - 6); g.strokeStyle = '#ffd21a'; g.lineWidth = 4; g.strokeRect(20, y + 4, w - 40, PAN.lh - 10); }
+        g.textAlign = 'left'; g.fillStyle = l.ok ? '#e8d6a8' : '#777'; g.font = '700 34px Georgia, serif'; g.fillText(U.name, 38, y + 38);
+        g.font = '700 24px Arial'; g.fillStyle = l.ok ? '#bcd' : '#666'; g.fillText(U.desc, 38, y + 68);
+        const bw = Math.min(40, 420 / l.max); for (let j = 0; j < l.max; j++) { g.fillStyle = j < l.lv ? '#ffd21a' : '#334'; g.fillRect(38 + j * bw, y + 80, bw - 6, 14); }
+        g.textAlign = 'right'; g.font = '900 42px Arial'; g.fillStyle = !l.ok ? '#888' : l.lv >= l.max ? '#6ae04a' : l.riche ? '#ffd21a' : '#ff6a5a';
+        g.fillText(!l.ok ? upCondition(l.u, true) : l.lv >= l.max ? 'MAX' : `${fmtM(l.p)} 💰`, w - 36, y + 64);
+      });
       s.tex.needsUpdate = true;
+    });
+  }
+  // les panneaux des boutons « commander un rocher » : prix, cadenas, tablette cachée dedans
+  drawCall(fo) {
+    this.callSigns.forEach((s, k) => {
+      const ok = rockOuvert(fo, k), p = rockPrice(fo, k), tb = tabletteDans(fo, k), key = `${+ok}|${p}|${tb}`;
+      if (s.key === key) return; s.key = key;
+      const g = s.c.getContext('2d'), w = s.c.width, h = s.c.height;
+      g.fillStyle = '#231e1c'; g.fillRect(0, 0, w, h); g.strokeStyle = tb >= 0 ? '#' + new THREE.Color(TABS[tb].c).getHexString() : '#8a6a2a'; g.lineWidth = tb >= 0 ? 16 : 8; g.strokeRect(6, 6, w - 12, h - 12);
+      g.textAlign = 'center'; g.fillStyle = ok ? '#e8d6a8' : '#777'; g.font = '700 44px Georgia, serif'; g.fillText(tb >= 0 ? `TABLETTE ${ROMAIN[tb]}` : 'ROCHER', w / 2, 56);
+      g.fillStyle = ok ? '#e3b544' : '#777'; g.font = '700 74px Georgia, serif'; g.fillText(SIZES[k].name, w / 2, 136);
+      g.font = '700 50px Georgia, serif'; g.fillStyle = !ok ? '#999' : p ? '#ff8a6a' : '#7dff6a'; g.fillText(!ok ? `🔒 Tablette ${ROMAIN[k - 1]}` : p ? `${fmtM(p)} 💰` : 'GRATUIT', w / 2, 198);
+      s.tex.needsUpdate = true;
+      this.callBtns[k].material.emissiveIntensity = ok ? 1 : 0;
     });
   }
 
   // ======================= l'hôte =======================
-  static init(seed) { return { s: 'desc', t: 0, n: 1, size: 0, seed, money: 0, up: [0, 0, 0, 0], f: null, pp: [], ppBy: {}, col: [], cx: 64, cr: Math.PI / 2, op: 0, idle: 0, jh: [] }; }
+  // sv : la partie sauvegardée à reprendre (ou rien)
+  static init(seed, sv = null) {
+    const fo = { s: 'desc', t: 0, n: 1, size: 0, seed, money: 0, up: UPG.map(() => 0), f: null, pp: [], col: [], cx: 64, cr: Math.PI / 2, op: 0, idle: 0, jh: [], cart: 0, cv: 0, era: 1, q: { k: 0, c: 0, r: 0 }, cer: 0 };
+    if (sv) Object.assign(fo, reprendre(sv));
+    return FossilMode.graver(fo);
+  }
+  // ce qui est fixé à l'arrivée d'un rocher : la tablette cachée, les trésors en plus, son ère
+  static graver(fo) { fo.tab = tabletteDans(fo, fo.size); fo.lk = lvl(fo, 'chance'); fo.re = ere(fo); return fo; }
+  // un pas de la quête en cours
+  quete(fo, quoi, n = 1) {
+    const q = fo.q, T = TABS[q.k]; if (!T || q.r || T.q !== quoi) return;
+    q.c = +(q.c + n).toFixed(2);
+    if (q.c >= besoin(fo)) { q.c = besoin(fo); q.r = 1; this.g.net.broadcast('feveil', { k: q.k }); this.g.sayAll('fo_eveil'); }
+  }
+  // combien de moines prient devant la statue, et combien sont là
+  prieurs() {
+    const g = this.g; let n = this.praying && this.nearStatue() ? 1 : 0;
+    if (g.solo) return { n, tous: n === 1 };
+    const on = g.net.roster.filter((p) => p.online !== false);
+    for (const p of on) { const d = p.id === g.myId() ? null : g.dummies.get(p.id); if (d?.pr && d.target && this.nearStatue(d.target)) n++; }
+    return { n, tous: n >= on.length };
+  }
   hostEnsure(fo) {
-    this.setRock(fo.seed, fo.n, fo.size ?? 1);
+    this.setRock(fo);
     if (!fo.f) fo.f = this.R.fos.map(() => [0, 100, 0, 0, 0]);
   }
   hostTick(fo, dt) {
@@ -1714,17 +1900,34 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     fo.t += dt;
     const g = this.g;
     if (fo.cx == null) { fo.cx = 0; fo.cr = 0; fo.op = 0; fo.idle = 0; }
+    this.hostObjets(fo, dt);
+    if (fo.jx && !fo.jxc) { fo.jxc = 1; this.quete(fo, 'gelee'); }
+    // la prière : la tâche de la tablette IV, puis la grande prière quand les 5 sont posées
+    if (fo.q.k === 3 && !fo.q.r) { const { n } = this.prieurs(); if (n) this.quete(fo, 'priere', n * dt); }
+    if (fo.q.k >= 5) {
+      const { tous } = this.prieurs(); fo.cer = +Math.max(0, (fo.cer || 0) + (tous ? dt : -dt * 2)).toFixed(3);
+      if (fo.cer >= CEREMONIE) { fo.cer = 0; fo.era = ere(fo) + 1; fo.q = { k: 0, c: 0, r: 0 }; g.net.broadcast('fere', { e: fo.era }); g.sayAll('fo_ere'); sauver(fo); }
+    }
+    // sauvegarde toutes les 4 s, chez celui qui a créé la partie
+    if (g.foSave && (this.svT = (this.svT || 0) - dt) <= 0) { this.svT = 4; sauver(fo); }
+    // la prière soigne
+    for (const id of Object.keys(fo.vie || {})) {
+      if (!(+id === g.myId() ? this.praying : g.dummies.get(+id)?.pr)) continue;
+      if (fo.co?.[id]) continue; // d'abord se faire laver
+      const v = fo.vie[id] + SOIN * dt; if (v >= VIE) delete fo.vie[id]; else fo.vie[id] = +v.toFixed(2);
+      if (v >= REVIENT && fo.ko?.[id]) delete fo.ko[id];
+    }
     // le grutier est-il toujours là ?
     if (fo.op && !g.solo && !g.net.roster.some((p) => p.id === fo.op && p.online !== false)) fo.op = 0;
     const C = this.ctl && performance.now() - this.ctl.at < 600 ? this.ctl : { mx: 0, mz: 0 };
     const opOn = !!fo.op;
     // le rocher sort du noir et vient jusqu'à l'entrée du tunnel
-    if (fo.s === 'desc') { fo.cx = Math.max(MOUTH, fo.cx - 9 * dt); if (fo.cx <= MOUTH) { fo.s = 'livre'; fo.t = 0; fo.idle = 0; g.sayAll('fo_attend'); } }
+    if (fo.s === 'desc') { fo.cx = Math.max(MOUTH, fo.cx - 9 * grueV(fo) * dt); if (fo.cx <= MOUTH) { fo.s = 'livre'; fo.t = 0; fo.idle = 0; g.sayAll('fo_attend'); } }
     // il attend le grutier ; personne au pupitre : la pince le livre toute seule
     if (fo.s === 'livre') {
       if (opOn) {
         fo.idle = 0; fo.auto = 0;
-        fo.cx = Math.max(-3, Math.min(MOUTH + 6, fo.cx - C.mz * 7 * dt)); // Z : vers la grille (vers -x)
+        fo.cx = Math.max(-3, Math.min(MOUTH + 6, fo.cx - C.mz * 7 * grueV(fo) * dt)); // Z : vers la grille (vers -x)
         fo.cr = (fo.cr - C.mx * 1.0 * dt) % (Math.PI * 2);
       } else {
         fo.idle += dt; // (Thomas : la pince ne livre jamais toute seule, il faut un grutier au pupitre)
@@ -1733,7 +1936,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     // le grutier a soulevé le rocher : il le promène sur le rail (vers la fosse, ou le repose sur la grille)
     if (fo.s === 'leve' && fo.t > 1.0) { fo.s = 'jette'; fo.t = 0; }
     if (fo.s === 'jette') {
-      if (opOn) { fo.cx = Math.max(PIT_CX - 2, Math.min(MOUTH, fo.cx - C.mz * 7 * dt)); fo.cr = (fo.cr - C.mx * 1.0 * dt) % (Math.PI * 2); }
+      if (opOn) { fo.cx = Math.max(PIT_CX - 2, Math.min(MOUTH, fo.cx - C.mz * 7 * grueV(fo) * dt)); fo.cr = (fo.cr - C.mx * 1.0 * dt) % (Math.PI * 2); }
       else if (fo.t > 20) { fo.s = 'pose'; fo.t = 0; } // plus de grutier : il revient tout seul sur la grille
     }
     // la trappe : la grille s'ouvre, la pince lâche, le rocher tombe dans le noir
@@ -1748,24 +1951,22 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     if (fo.s === 'jeu' && fo.f.length && fo.f.every((e) => e[0] >= 3 && e[0] !== 2)) { fo.s = 'ouvre'; fo.t = 0; g.sayAll('fo_fin'); }
     if (fo.s === 'ouvre' && fo.t > 1.0) {
       fo.s = 'chute'; fo.t = 0;
-      // les pépites restantes sont ramassées dans les débris
-      let bonus = 0; this.R.gems.forEach((gm, i) => { if (!fo.pp.includes(i)) bonus += GEMS[gm.t].v; });
-      if (bonus) { fo.money += bonus; fo.bonus = bonus; }
     }
+    if (fo.s === 'chute' && fo.t > 0.9 && !fo.ecr) { fo.ecr = 1; this.hostEcrase(fo); } // ses dernières pépites restent dans les débris
     if (fo.s === 'chute' && fo.t > 2.4) { fo.s = 'monte'; fo.t = 0; }
-    if (fo.s === 'monte' && fo.t > 1.0) fo.cx = Math.min(TUN_X, fo.cx + 20 * dt); // la pince vide repart chercher le suivant au fond du tunnel
+    if (fo.s === 'monte' && fo.t > 1.0) fo.cx = Math.min(TUN_X, fo.cx + 20 * grueV(fo) * dt); // la pince vide repart chercher le suivant au fond du tunnel
     if (fo.s === 'monte' && fo.cx >= TUN_X && fo.next == null) { fo.s = 'vide'; fo.t = 0; }
     if (fo.s === 'vide' && fo.next != null) { fo.s = 'monte'; fo.cx = TUN_X; }
     if (fo.s === 'monte' && fo.cx >= TUN_X && fo.next != null) {
       fo.cr = Math.PI / 2; // dans le tunnel le rocher passe dans le sens de la longueur
-      fo.n++; fo.seed = 1 + Math.floor(Math.random() * 1e9); fo.size = fo.next; fo.next = null; fo.s = 'desc'; fo.t = 0; fo.pp = []; fo.ppBy = {}; fo.f = null; fo.bonus = 0; fo.jh = []; fo.jx = 0;
+      fo.n++; fo.seed = 1 + Math.floor(Math.random() * 1e9); fo.size = fo.next; fo.next = null; fo.s = 'desc'; fo.t = 0; fo.pp = []; fo.f = null; fo.ecr = 0; fo.jh = []; fo.jx = 0; fo.jxc = 0; FossilMode.graver(fo);
       this.hostEnsure(fo);
       g.sayAll('fo_rocher', String(fo.n));
     }
     // le chariot envoyé : il part dans l'encoche, Lindomitus paie, il revient vide
     if (fo.ck) {
       fo.ckt = (fo.ckt || 0) + dt;
-      if (fo.ckt > 3 && !fo.ckp) { fo.ckp = 1; const v = Math.round(fo.cart || 0); fo.money += v; fo.cart = 0; g.net.broadcast('fseau', { v, cart: 1 }); }
+      if (fo.ckt > 3 && !fo.ckp) { fo.ckp = 1; const v = cartGain(fo), n = fo.cart; fo.money += v; fo.earned = (fo.earned || 0) + v; fo.cart = fo.cv = 0; g.net.broadcast('fseau', { v, n }); this.quete(fo, 'pepite', n); }
       if (fo.ckt > 6.5) { fo.ck = 0; fo.ckt = 0; fo.ckp = 0; }
     }
     // les fossiles par terre ne doivent pas se perdre (porteur parti)
@@ -1774,28 +1975,35 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
   // un coup reçu par l'hôte : il creuse (si ce n'est pas déjà fait), puis décide pépites / fossiles
   hostHit(m, fo) {
     this.hostEnsure(fo);
-    if (fo.s !== 'jeu' || m.rk !== this.rk) return;
+    if (fo.s !== 'jeu' || m.rk !== this.rk || epuise(fo, m.from)) return;
     const h = { ...m, from: m.from };
-    this.applyHit(h, false);
-    const g = this.g, pep = [], dmg = [];
-    // pépites découvertes
-    this.R.gems.forEach((gm, i) => {
-      if (fo.pp.includes(i)) return;
-      if (this.sample(gm.p[0], gm.p[1], gm.p[2]) < 0.05) { fo.pp.push(i); fo.ppBy[i] = m.from; fo.money += GEMS[gm.t].v; pep.push(i); }
-    });
+    this.nCasse ??= 0; this.applyHit(h, false);
+    const g = this.g, dmg = [];
+    if (this.nCasse) { this.score(fo, m.from).c += this.nCasse; const q = this.nCasse * DECHET, p = this.toWorld(new THREE.Vector3(m.x, m.y, m.z)); this.dechR = (this.dechR || 0) + q; if (this.dechR >= 3) { this.dechets(fo, ...this.dehors(p.x, p.z), this.dechR); this.dechR %= 1; } }
+    this.nCasse = 0;
+    this.hostPepites(fo);
     // fossiles : abîmés par le marteau, libérés quand assez dégagés
     const vel = 1 - 0.2 * (fo.up?.[2] || 0);
     this.fos.forEach((f, i) => {
       const e = fo.f[i]; if (e[0] !== 0) return;
       const exp = this.exposure(f);
       const d = Math.hypot(m.x - f.p[0], m.y - f.p[1], m.z - f.p[2]);
-      if (m.tool === 'h' && exp > 0.08 && (m.fos === i || d < m.r * 0.8 + f.rl * 0.6)) {
+      if (m.tool === 'h' && f.t < TAB0 && exp > 0.08 && (m.fos === i || d < m.r * 0.8 + f.rl * 0.6)) {
         const loss = Math.round((m.fos === i ? 20 : 6) * (0.3 + m.pw) * vel);
         e[1] = Math.max(0, e[1] - loss); dmg.push([i, e[1]]);
         if (e[1] <= 0) { e[0] = 4; g.sayAll('fo_casse'); return; }
         if (!(g.cool.foAbime > 0)) { g.cool.foAbime = 14; g.sayAll('fo_abime'); }
       }
-      if (exp >= 0.6) {
+    });
+    this.hostLibere(fo);
+    g.net.broadcast('fh', { ...h, dmg });
+  }
+  // les trésors assez dégagés se détachent
+  hostLibere(fo) {
+    const g = this.g;
+    this.fos.forEach((f, i) => {
+      const e = fo.f[i]; if (e[0] !== 0) return;
+      if (this.exposure(f) >= 0.5) {
         // libéré : il tombe à côté du rocher
         const wp = this.toWorld(new THREE.Vector3(...f.p));
         const dir = new THREE.Vector3(wp.x - ROCK.x, 0, wp.z - ROCK.z); if (dir.lengthSq() < 0.01) dir.set(Math.random() - 0.5, 0, Math.random() - 0.5); dir.normalize();
@@ -1807,21 +2015,35 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
         if (!(g.cool.foTrouve > 0)) { g.cool.foTrouve = 6; g.sayAll('fo_trouve'); }
       }
     });
-    g.net.broadcast('fh', { ...h, pep, dmg });
   }
   hostAct(m, fo) {
     const g = this.g, from = m.from || g.net.id || 1;
     this.hostEnsure(fo);
+    if (this.hostObjetsAct(m, fo, from)) return;
     const e = fo.f[m.i];
-    if (m.a === 'fgrab' && e && e[0] === 1 && !fo.f.some((o) => o[0] === 2 && o[4] === from)) { e[0] = 2; e[4] = from; }
+    if (m.a === 'fgrab' && e && e[0] === 1 && !fo.f.some((o) => o[0] === 2 && o[4] === from)) { e[0] = 2; e[4] = from; const p = this.ouEst(from); this.lacher(fo, from, ...(p ? this.dehors(p.x, p.z) : [])); } // une seule chose en main : l'outil reste par terre
     if (m.a === 'fdrop' && e && e[0] === 2 && e[4] === from) { e[0] = 1; e[4] = 0; e[2] = +m.x || ROCK.x; e[3] = +m.z || ROCK.z + 2; }
     if (m.a === 'fsell' && e && e[0] === 2 && e[4] === from) {
       const f = this.R.fos[m.i];
-      const value = Math.round(f.v * (e[1] / 100) * (1 + 0.15 * (fo.n - 1)));
+      if (f.t >= TAB0) { // une tablette sacrée : elle va sur l'autel
+        e[0] = 3; const k = f.t - TAB0, don = Math.round(TABS[k].don * gainEre(ere(fo)));
+        if (fo.q.k === k) { fo.q = { k: k + 1, c: 0, r: 0 }; fo.money += don; g.net.broadcast('ftab', { k, don, e: ere(fo) }); g.sayAll(k === 4 ? 'fo_cinq' : 'fo_tablette'); }
+        return;
+      }
+      const value = Math.round(f.v * (e[1] / 100) * gainRock(fo) * (1 + 0.2 * lvl(fo, 'offrande')));
+      this.quete(fo, 'offre'); if (f.t === 7 || f.t === 8) this.quete(fo, 'relique');
       e[0] = 3; fo.money += value; fo.col.push([f.t, e[1]]); if (fo.col.length > 60) fo.col.splice(0, fo.col.length - 60);
-      fo.earned = (fo.earned || 0) + value;
+      fo.earned = (fo.earned || 0) + value; this.score(fo, from).v += value;
       g.net.broadcast('fsold', { type: f.t, hp: e[1], value, n: fo.n, name: g.solo ? g.myName : g.nameOf(from) });
       g.sayAll(value >= 800 ? 'fo_jackpot' : 'fo_vendu');
+    }
+    if (m.a === 'fcogne') { // un moine en frappe un autre (celui qui est épuisé ne fait plus de dégâts)
+      const ou = (id) => (id === g.myId() ? g.me.pos : g.dummies.get(id)?.target), a = ou(from), b = ou(m.qui);
+      if (!a || !b || m.qui === from || epuise(fo, from) || a.distanceTo(b) > 4) return;
+      const tool = m.tool === 'h' ? 'h' : 'p', av = vie(fo, m.qui), v = Math.max(0, av - COGNE[tool]), ko = v <= 0 && !epuise(fo, m.qui);
+      (fo.vie ||= {})[m.qui] = +v.toFixed(2); if (v <= 0) (fo.ko ||= {})[m.qui] = 1;
+      g.net.broadcast('fcogne', { qui: m.qui, par: from, tool, dx: +m.dx || 0, dz: +m.dz || 0, ko: ko ? 1 : 0, nom: g.solo ? g.myName : g.nameOf(m.qui) });
+      return;
     }
     if (m.a === 'fop') { // prendre / lâcher les commandes du pupitre
       if (m.on && !fo.op) fo.op = from;
@@ -1836,7 +2058,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       fo.s = 'trappe'; fo.t = 0; g.sayAll('fo_fosse'); return;
     }
     if (m.a === 'fjet') { // un coup de jet d'eau : un trou dans la gelée (ou il s'agrandit)
-      const jh = fo.jh || (fo.jh = []), r = 0.6 / this.S, x = +m.x || 0, y = +m.y || 0, z = +m.z || 0;
+      const jh = fo.jh || (fo.jh = []), r = 0.6 * (1 + 0.25 * lvl(fo, 'jet')) / this.S, x = +m.x || 0, y = +m.y || 0, z = +m.z || 0;
       if (Math.abs(x) > 1.3 || Math.abs(y) > 1.3 || Math.abs(z) > 1.3) return;
       let best = -1, bd = 9; jh.forEach((h, i) => { const d = Math.hypot(h[0] - x, h[1] - y, h[2] - z) - h[3]; if (d < bd) { bd = d; best = i; } });
       if (best >= 0 && bd < -r * 0.4) jh[best][3] = +Math.min(r * 3.2, jh[best][3] + r * 0.12).toFixed(3);
@@ -1844,24 +2066,22 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       else if (best >= 0) jh[best][3] = +(jh[best][3] + r * 0.1).toFixed(3);
       return;
     }
-    if (m.a === 'fpelle') { const v = Math.max(0, Math.min(SHOVEL_CAP, m.v | 0)); if (!fo.ck) fo.cart = Math.min(CART.cap, (fo.cart || 0) + v); return; }
-    if (m.a === 'fmanivelle') { if (!fo.ck && (fo.cart || 0) >= CART.cap) { fo.ck = 1; fo.ckt = 0; fo.ckp = 0; } return; }
-    if (m.a === 'fseau') { const v = Math.max(0, Math.min(240, m.v | 0)); if (v) { fo.money += v; g.net.broadcast('fseau', { v, name: g.solo ? g.myName : g.nameOf(from) }); } return; }
+    if (m.a === 'fmanivelle') { if (!fo.ck && fo.cart > 0) { fo.ck = 1; fo.ckt = 0; fo.ckp = 0; } return; }
     if (m.a === 'fcall') {
-      const k = Math.max(0, Math.min(3, m.k | 0));
+      const k = Math.max(0, Math.min(SIZES.length - 1, m.k | 0));
+      if (!rockOuvert(fo, k)) { if (from === g.myId()) this.onCall({ k, ok: 0, lock: 1 }); else g.net.to(from, 'fcall', { k, ok: 0, lock: 1 }); return; }
       // un seul rocher à la fois : il faut d'abord finir celui-ci (ou le jeter dans la fosse)
       if ((fo.s !== 'vide' && fo.s !== 'monte') || fo.next != null) { if (from === g.myId()) this.onCall({ k, ok: 0, busy: 1 }); else g.net.to(from, 'fcall', { k, ok: 0, busy: 1 }); return; }
-      if (fo.money < PRICE[k]) { if (from === g.myId()) this.onCall({ k, ok: 0 }); else g.net.to(from, 'fcall', { k, ok: 0 }); return; }
-      fo.money -= PRICE[k];
+      if (fo.money < rockPrice(fo, k)) { if (from === g.myId()) this.onCall({ k, ok: 0 }); else g.net.to(from, 'fcall', { k, ok: 0 }); return; }
+      fo.money -= rockPrice(fo, k);
       fo.next = k;
       g.sayAll('fo_appel', SIZES[k].name.toLowerCase());
       g.net.broadcast('fcall', { k, ok: 1 });
     }
     if (m.a === 'fbuy') {
       const k = m.k | 0, lv = fo.up[k] || 0;
-      if (k >= 0 && k < UPG.length && lv < UPG[k].max && fo.money >= upPrice(k, lv)) { fo.money -= upPrice(k, lv); fo.up[k] = lv + 1; g.net.broadcast('fbuy', { k, ok: 1 }); g.sayAll('fo_achat'); }
-      else if (from === g.myId()) this.onBuy({ k, ok: 0 });
-      else g.net.to(from, 'fbuy', { k, ok: 0 });
+      if (k >= 0 && k < UPG.length && upOuvert(fo, k) && lv < upMax(fo, k) && fo.money >= upPrice(k, lv)) { fo.money -= upPrice(k, lv); fo.up[k] = lv + 1; g.net.broadcast('fbuy', { k, ok: 1 }); g.sayAll('fo_achat'); }
+      else { const lock = UPG[k] && !upOuvert(fo, k) ? 1 : 0; if (from === g.myId()) this.onBuy({ k, ok: 0, lock }); else g.net.to(from, 'fbuy', { k, ok: 0, lock }); }
     }
   }
   // messages pour tout le monde
@@ -1873,12 +2093,16 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     }
   }
   onCall(m) {
+    const fo = this.g.st.fo || {};
+    if (m.ok === 0 && m.lock) { A.nope(); this.g.hud.big('Rocher scellé', '#ff9a5a', 2.6, `Pose la tablette ${ROMAIN[m.k - 1]} sur l'autel pour le débloquer`); return; }
     if (m.ok === 0 && m.busy) { A.nope(); this.g.hud.big('Un rocher est déjà là', '#ff9a5a', 2.2, 'Finis-le, ou le grutier le jette dans la fosse près de la statue'); return; }
-    if (m.ok === 0) { A.nope(); this.g.hud.big('Pas assez d\'argent', '#ff6a5a', 1.6, `Ce rocher coûte ${PRICE[m.k]} 💰`); return; }
-    if (PRICE[m.k]) this.g.hud.big(`Rocher ${SIZES[m.k].name} acheté !`, '#ffd21a', 2);
+    if (m.ok === 0) { A.nope(); this.g.hud.big('Pas assez d\'argent', '#ff6a5a', 1.6, `Ce rocher coûte ${fmtM(rockPrice(fo, m.k))} 💰`); return; }
+    if (m.k) this.g.hud.big(`Rocher ${SIZES[m.k].name} acheté !`, '#ffd21a', 2);
     A.buy(); this.callBtns?.[m.k]?.position.setY(1.0); setTimeout(() => this.callBtns?.[m.k]?.position.setY(1.06), 250); }
   onBuy(m) {
-    if (m.ok) { A.buy(); this.g.hud.big(`${UPG[m.k].name} !`, '#6ae04a', 2, UPG[m.k].desc); for (let k = 0; k < 20; k++) this.g.fx.spawn(new THREE.Vector3(SHOP[m.k].x, 1.3, SHOP[m.k].z), { color: 0x6ae04a, size: 0.2, grow: 0.5, life: 0.8, opacity: 1, additive: true, gravity: 5, vel: new THREE.Vector3((Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4) }); }
-    else { A.nope(); this.g.hud.big('Pas assez d\'argent', '#ff6a5a', 1.6); }
+    const S = SHOP[Math.max(0, FAM.findIndex((F) => F.u.includes(m.k)))];
+    if (m.ok) { A.buy(); this.g.hud.big(`${UPG[m.k].name} !`, '#6ae04a', 2, UPG[m.k].desc); for (let k = 0; k < 20; k++) this.g.fx.spawn(new THREE.Vector3(S.x, 1.3, S.z), { color: 0x6ae04a, size: 0.2, grow: 0.5, life: 0.8, opacity: 1, additive: true, gravity: 5, vel: new THREE.Vector3((Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4) }); }
+    else { A.nope(); this.g.hud.big(m.lock ? 'Amélioration scellée' : 'Pas assez d\'argent', '#ff6a5a', 1.6, m.lock ? upCondition(m.k) : ''); }
   }
 }
+Object.assign(FossilMode.prototype, creux, objets);

@@ -16,13 +16,16 @@ import { Fx } from './fx.js';
 import { Physics, VEH } from './physics.js';
 import { Player } from './player.js';
 import { Voice, randLine } from './voice.js';
-import { LEVELS, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NAMES, circuitBoxes, inHole, overHole, inZone } from './levels.js';
+import { LEVELS, stuntCars, PANNES, ENGINS, levelProps, spawnPoint, RESET_BUTTON, UNLOCK_NAMES, circuitBoxes, inHole, overHole, inZone } from './levels.js';
 import { PROPS, makePropMesh } from './props.js';
 import { makeRocket } from './items3d.js';
 import * as A from './audio.js';
 import { tankLevel, Police, PoliceView, decodePolice, WAVES, maxAlive, TANK_SEATS, SHELL_V, G as GRAV } from './tank.js';
 import { champsLayout } from './champs.js';
 import { FossilMode } from './fossil.js';
+import { Reperes } from './repere.js';
+import { OUTILS } from './objets.js';
+import { lireSauvegarde } from './quete.js';
 
 const SNAP_DT = 1 / 30;
 const INTERP = 0.085; // retard d'affichage chez les invités (s)
@@ -52,7 +55,7 @@ export class Game {
     this.voice = new Voice(hud);
     this.me = new Player();
     this.mySlot = solo ? 0 : net.slot;
-    this.cars = []; this.props = []; this.lamps = [];
+    this.cars = []; this.props = []; this.lamps = []; this.reperes = new Reperes(this);
     this.dummies = new Map();
     this.myDummy = new Dummy(this.scene, this.mySlot, myName);
     this.myDummy.group.visible = false;
@@ -69,6 +72,7 @@ export class Game {
     if (this.isHost) this.becomeHost(null);
     this.respawn();
     this.bindNet();
+    if (!this.isHost) this.net.act('sync');
     { const lb = document.querySelector('#sub b'); if (lb) lb.textContent = gm === 'cascade' ? 'LA RÉAL' : gm === 'tank' ? 'RADIO' : 'É.V.A.'; }
     if (gm === 'tank') this.makeTankHud();
     if (this.isHost) { this.sayAll(gm === 'cascade' ? 'bienvenue' : gm + '_intro'); if (solo && gm === 'cascade') this.hostLoad(startLv); }
@@ -84,13 +88,23 @@ export class Game {
     n.on('eject', (m) => { if ((m.ids || []).includes(this.myId())) this.ejected = { car: m.car, v: new THREE.Vector3(m.vx, m.vy, m.vz) }; });
     n.on('boom', (m) => this.onBoom(m));
     n.on('photoimg', (m) => this.onPhotoImg(m));
+    n.on('replay', (m) => { this.replay = (m.frames || []).slice(0, 60); this.hud.replay(this.replay); if (this.st.s === 'result') this.hud.result(this.st, this.lvl(this.st), this.lastPhoto, LEVELS.length); });
     n.on('fh', (m) => this.fossil?.onFh(m));
     n.on('fsold', (m) => this.fossil?.card(m));
     n.on('fbuy', (m) => this.fossil?.onBuy(m));
     n.on('fcall', (m) => this.fossil?.onCall(m));
+    n.on('fcogne', (m) => this.fossil?.onCogne(m));
+    n.on('ftab', (m) => this.fossil?.onTab(m));
+    n.on('feveil', (m) => this.fossil?.onEveil(m));
+    n.on('fere', (m) => this.fossil?.onEre(m));
     n.on('fseau', (m) => this.fossil?.onSeau(m));
-    n.on('need-sync', () => { this.foSyncT = 0; });
+    n.on('fflotte', (m) => { const F = this.fossil; if (F && m.rk === F.rk) F.creuxTombe(m.u, m.runs); });
+    n.on('fretour', (m) => this.fossil && this.hud.pop(`${OUTILS[m.k]} : de retour sur la table des outils`, 0));
+    n.on('repere', (m) => this.reperes.ajouter(m));
+    n.on('need-sync', () => { this.foSyncT = 0; this.keyT = 99; }); // un joueur arrive : image complète tout de suite
+    n.on('roster', () => { this.keyT = 99; });
     n.on('shot', (m) => { if ((m.ids || []).includes(this.myId()) && this.me.mode === 'foot') { this.hud.big('TOUCHÉ !', '#ff4040', 2, 'La police t\'a eu. Reste dans le char !'); this.hud.hit(); this.shake = 1; A.fail(); this.respawn(); } });
+    n.on('clap', (m) => { const d = m.from === this.myId() ? this.me.pos : this.dummies.get(m.from)?.pos; A.clap(d || this.camera.position); this.hud.big('🎬 CLAP !', '#fff', 1); });
     n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
     n.on('host', (id) => { if (id === n.id && !this.isHost && !this.solo) this.becomeHost(this.lastSnap); });
     n.on('left', (id) => { const d = this.dummies.get(id); if (d) { d.d.dispose(); this.dummies.delete(id); } });
@@ -103,10 +117,11 @@ export class Game {
       if (this._lk !== key) { this._lk = key; this._lc = gm === 'fossile' ? { name: GM_NAMES.fossile, arena: 'cathedrale', fossile: true, cars: [], boxes: [], cones: [], propList: [], lamps: [] } : gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : gm === 'tank' ? tankLevel(st) : charsLevel(st); }
       return this._lc;
     }
-    if (this._lk !== st.lv) {
+    const lk = `${st.lv}|${st.nc || 1}`;
+    if (this._lk !== lk) {
       const L = LEVELS[st.lv] || LEVELS[0];
-      this._lk = st.lv;
-      this._lc = { ...L, arena: 'aero', boxes: [...circuitBoxes(), ...(L.boxes || [])], cones: [], cars: [...L.cars, ...ENGINS], propList: levelProps(st.lv) };
+      this._lk = lk;
+      this._lc = { ...L, arena: 'aero', boxes: [...circuitBoxes(), ...(L.boxes || [])], cones: [], cars: [...stuntCars(L, st.nc || 1), ...ENGINS], propList: levelProps(st.lv) };
     }
     return this._lc;
   }
@@ -128,7 +143,8 @@ export class Game {
       this.phys.score = this.hs.score || 0;
       Object.assign(this.phys.stats, this.hs.stats || {});
       const gm = this.hs.gm || 'cascade';
-      this.phys.take = this.hs.s === 'take'; this.phys.lockStunt = gm === 'cascade' ? this.hs.s !== 'take' : !(this.hs.s === 'jeu' || this.hs.s === 'course');
+      this.phys.take = this.hs.s === 'take'; this.phys.lockStunt = gm === 'cascade' ? !(this.hs.s === 'take' || this.hs.s === 'prep') : !(this.hs.s === 'jeu' || this.hs.s === 'course');
+      this.phys.rehearse = gm === 'cascade' && this.hs.s === 'prep';
       if (gm === 'cascade' && this.hs.s !== 'prep' && this.hs.s !== 'attente') this.phys.lockProps();
       if (gm !== 'cascade') {
         for (const c of this.phys.cars) if (c.body.position.y < -30) this.phys.retire(c); // voitures déjà comptées
@@ -138,7 +154,7 @@ export class Game {
     } else {
       this.hs = { ...this.st, ev: [], lamps: [] };
       if (this.hs.gm === 'tank') this.hs.tk = this.tankInit();
-      if (this.hs.gm === 'fossile') { this.hs.fo = FossilMode.init(1 + Math.floor(Math.random() * 1e9)); this.hs.s = 'jeu'; }
+      if (this.hs.gm === 'fossile') { this.hs.fo = FossilMode.init(1 + Math.floor(Math.random() * 1e9), lireSauvegarde()); this.foSave = true; this.hs.s = 'jeu'; }
       this.phys.loadLevel(this.lvl(this.hs));
       this.phys.lockStunt = true;
       if ((this.hs.gm || 'cascade') !== 'cascade') this.modeSetup();
@@ -168,6 +184,7 @@ export class Game {
       return;
     }
     switch (m.a) {
+      case 'repere': { const { x, y, z, o, i, n, sl } = m; this.net.broadcast('repere', { x, y, z, o, i, n, sl, par: from }); break; }
       case 'drive':
         if (car?.spec.ecole && !this.solo) {
           // auto-école (double volant) : le conducteur a les pédales, le passager avant a le volant (et un frein)
@@ -192,6 +209,7 @@ export class Game {
         if (cur === 0) car.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
         if (cur === 2) this.mgWant = false; if (cur === 3) this.repWant = false;
       } break;
+      case 'sync': this.keyT = 99; break; // un joueur vient d'entrer dans la partie : image complète tout de suite
       case 'hook': if (car?.kind === 'grue' && car.seats[0] === from && car.mode) P.toggleHook(car); break;
       case 'mode':
         if (car?.kind === 'grue' && car.seats[0] === from) {
@@ -214,6 +232,7 @@ export class Game {
       case 'exit':
         for (const c of P.cars) {
           const i = c.seats.indexOf(from); if (i < 0) continue;
+          if (gm === 'cascade' && hs.s === 'prep' && i === 0 && c.spec.stunt) this.endRehearsal(); // fin de l'essai à blanc : tout revient en place
           c.seats[i] = 0;
           if (i === 0) c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
           if (c.spec.tank && i === 2) this.mgWant = false;
@@ -224,7 +243,22 @@ export class Game {
         if (car && canPush) P.push({ car: m.car, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz });
         else if (m.prop != null && canPush) P.push({ prop: m.prop, from, px: m.px, pz: m.pz, dx: m.dx, dz: m.dz });
         break;
-      case 'grab': if (prepping) P.grabProp(m.i, from); break;
+      case 'grab': {
+        const isCamProp = P.props[m.i]?.type === 'trepied';
+        if (isCamProp && gm === 'cascade' && hs.cam && from !== hs.cam) break; // l'appareil photo est au caméraman
+        if (prepping || (isCamProp && gm === 'cascade')) P.grabProp(m.i, from);
+        break;
+      }
+      case 'clap': // le clap claque : « Action ! »
+        if (gm === 'cascade' && hs.s === 'prep' && P.props.some((q) => q.type === 'clap' && q.holder === from)) { this.net.broadcast('clap', { from }); this.hostAction(); }
+        break;
+      case 'pyro': // l'artificier allume tous les feux d'artifice posés (une fois par prise)
+        if (gm === 'cascade' && hs.s === 'take' && !hs.fire) { hs.fire = { t: +hs.tl.toFixed(2) }; this.sayAll('pyro'); }
+        break;
+      case 'spot': // nuit : le joueur de la régie pointe les projecteurs
+        if (m.on === 0) { if (hs.spot?.by === from) hs.spot = { ...hs.spot, by: 0 }; }
+        else if (!hs.spot?.by || hs.spot.by === from) hs.spot = { by: from, x: +(+m.x || 0).toFixed(1), z: +(+m.z || 0).toFixed(1) };
+        break;
       case 'drop': P.dropProp(from); break;
       case 'rot': if (prepping) P.rotateProp(m.i, from); break;
       case 'flip':
@@ -233,7 +267,7 @@ export class Game {
       case 'start':
         if (gm !== 'cascade') { this.modeStart(); break; }
         if (hs.s === 'attente') this.hostLoad(hs.lv || 0);
-        else if (hs.s === 'prep') this.hostAction();
+        else if (hs.s === 'prep' && (this.solo && IS_MOBILE)) this.hostAction(); // sur téléphone en solo, le bouton reste possible
         else if (hs.s === 'take' && hs.tl > 1.5) this.cut = true; // « Coupez ! » à la main
         break;
       case 'reset':
@@ -242,9 +276,9 @@ export class Game {
         break;
       case 'photo':
         if (hs.s === 'take' && !hs.photo) {
-          hs.photo = { mult: Math.max(0.5, Math.min(6, +m.mult || 1)), tags: (m.tags || []).slice(0, 8).map((t) => [esc(t[0]).slice(0, 40), +t[1] || 0]), name: esc(m.name || '').slice(0, 16), auto: !!m.auto };
-          hs.stT = 2.5;
-          this.sayAll(hs.photo.mult <= 0.6 ? 'rate' : 'photo');
+          hs.photo = { pts: Math.max(0, Math.min(20000, Math.round(+m.pts || 0))), tags: (m.tags || []).slice(0, 9).map((t) => [esc(t[0]).slice(0, 40), Math.round(+t[1] || 0)]), name: esc(m.name || '').slice(0, 16), auto: !!m.auto, photo_all: !!m.all, photo_air: !!m.allAir };
+          if (hs.ended) hs.stT = Math.max(hs.stT, 2.5);
+          this.sayAll(hs.photo.pts < 100 ? 'rate' : 'photo');
         }
         break;
       case 'lamp': {
@@ -563,14 +597,19 @@ export class Game {
   hostLoad(lv, isReset = false) {
     const P = this.phys, hs = this.hs;
     hs.lv = lv; hs.gen++;
+    // autant de voitures de cascade que de joueurs moins le photographe (1 à 3) ; sans conducteur, un robot fonce tout droit
+    hs.nc = this.solo ? 1 : Math.max(1, Math.min(3, this.net.roster.filter((q) => q.online !== false).length - 1));
     const L = this.lvl(hs);
     P.loadLevel(L);
-    P.take = false; P.lockStunt = true;
+    P.take = false; P.lockStunt = false; P.rehearse = true; this.rehSave = null; // préparation : essai à blanc permis
     hs.att = (hs.att || 0) + 1;
     hs.s = 'prep'; hs.stT = 0; hs.tl = 0;
     hs.cam = this.pickCam(hs.att);
-    hs.score = 0; hs.ev = []; hs.photo = null; hs.res = null; hs.stats = { ...P.stats };
+    hs.score = 0; hs.ev = []; hs.photo = null; hs.res = null; hs.stats = { ...P.stats }; hs.spot = null; hs.ended = false; hs.fire = null;
     hs.lamps = (L.lamps || []).map(([x, z]) => [x, 0, z, 0]);
+    // le caméraman a l'appareil photo en main dès la préparation
+    if (hs.cam) { const ti = P.props.findIndex((q) => q.type === 'trepied'); if (ti >= 0) P.grabProp(ti, hs.cam); }
+    this.cand = null; this.replayBuf = [];
     this.sayAll(isReset ? 'reset' : 'l' + lv);
     this.cool.prep = 7;
   }
@@ -579,6 +618,8 @@ export class Game {
   hostAction() {
     const hs = this.hs, P = this.phys;
     hs.s = 'count'; hs.stT = 3;
+    this.endRehearsal();
+    P.lockStunt = true; P.rehearse = false;
     P.lockProps();
     for (const c of P.cars) {
       // pendant la prise, les engins restent garés
@@ -586,6 +627,24 @@ export class Game {
     }
     hs.lamps.forEach((l) => { l[3] = 0; });
     this.sayAll('action');
+  }
+
+  // essai à blanc : on retient la place des petits objets dès que la voiture de cascade roule, puis on remet tout
+  watchRehearsal() {
+    const P = this.phys;
+    if (this.rehSave || !P.rehearse) return;
+    if (!P.cars.some((c) => c.spec.stunt && c.body.velocity.length() > 1.5)) return;
+    this.rehSave = P.props.map((pr) => (pr.body && !pr.P.big && !pr.holder ? { p: pr.body.position.clone(), q: pr.body.quaternion.clone() } : null));
+  }
+  endRehearsal() {
+    const P = this.phys; if (!P) return;
+    for (const c of P.cars) if (c.spec.stunt) P.resetCar(c);
+    if (this.rehSave) P.props.forEach((pr, i) => {
+      const s = this.rehSave[i]; if (!s || pr.holder || !pr.body) return;
+      pr.body.position.copy(s.p); pr.body.quaternion.copy(s.q); pr.body.velocity.set(0, 0, 0); pr.body.angularVelocity.set(0, 0, 0);
+      pr.hit = false;
+    });
+    this.rehSave = null;
   }
 
   hostUpdate(dt) {
@@ -599,6 +658,7 @@ export class Game {
       st.stT -= dt;
       if (st.s === 'prep' && this.cool.prep < 0 && !this.saidPrep) { this.saidPrep = true; this.sayAll('prep'); }
       if (st.s !== 'prep') this.saidPrep = false;
+      if (st.s === 'prep') this.watchRehearsal();
       if (st.s === 'count' && st.stT <= 0) {
         st.s = 'take'; st.tl = 0; this.calm = 0; this.cut = false;
         P.take = true; P.lockStunt = false; P.resetStats();
@@ -606,6 +666,8 @@ export class Game {
       }
       if (st.s === 'take') {
         st.tl += dt; // temps écoulé (pas affiché)
+        // en solo, les feux d'artifice partent tout seuls quand la voiture passe à côté
+        if (this.solo && !st.fire) for (const pr of P.props) if (pr.type === 'pyro' && !pr.holder && pr.body && P.cars.some((c) => c.spec.stunt && c.body.position.distanceTo(pr.body.position) < 9)) { st.fire = { t: +st.tl.toFixed(2) }; break; }
         // la prise s'arrête quand toutes les voitures se sont arrêtées un moment
         const moving = P.cars.some((c) => c.kind === 'car' && !c.dead && (c.seats[0] || c.robot) && c.body.velocity.length() > 1.5);
         this.calm = moving ? 0 : this.calm + dt;
@@ -613,7 +675,7 @@ export class Game {
         // exploits : points et petits textes
         for (const e of P.events) {
           st.evId = (st.evId || 0) + 1;
-          st.ev.push([st.evId, e.txt, e.pts]);
+          st.ev.push([st.evId, e.txt, e.pts, e.x, e.y, e.z]);
           if (e.txt === 'TONNEAU' || e.txt === 'SALTO') { this.slowT = 0.6; if (!(this.cool.tonneau > 0)) { this.cool.tonneau = 8; this.sayAll('tonneau'); } }
           if (e.txt === 'DANS LE TROU' && !(this.cool.trou > 0)) { this.cool.trou = 8; this.sayAll('trou'); this.slowT = 0.8; }
           if (e.txt.includes('ÉJECTÉ') && !(this.cool.ej > 0)) { this.cool.ej = 8; this.sayAll('ejecte'); this.slowT = 0.7; }
@@ -621,21 +683,15 @@ export class Game {
         if (st.ev.length > 10) st.ev.splice(0, st.ev.length - 10);
         P.events = [];
         st.score = P.score; st.stats = { ...P.stats };
-        // photo pas prise à temps : la caméra sur pied déclenche toute seule
-        if (st.ended && !st.photo && !this.autoShot && st.cam) {
-          // un joueur tient l'appareil : pas de photo automatique, il fallait viser et cliquer !
-          this.autoShot = true;
-          st.photo = { mult: 1, tags: [['Pas de photo prise !', 0]], name: esc(this.nameOf(st.cam)).slice(0, 16), auto: true };
-          this.sayAll('rate');
-        }
+        // fin de la prise sans photo : si l'appareil a été posé sur son pied, il a gardé sa meilleure photo
         if (st.ended && !st.photo && !this.autoShot) {
           this.autoShot = true;
-          // la meilleure image vue par la caméra sur pied pendant la prise, sinon une photo tout de suite
           const c = this.cand;
-          if (c) { this.net.broadcast('photoimg', { img: c.img, name: 'Caméra sur pied (auto)' }); this.net.act('photo', { mult: c.mult, tags: c.tags, name: 'Caméra sur pied (auto)', auto: true }); }
+          if (c) { this.net.broadcast('photoimg', { img: c.img, name: 'Appareil posé (auto)' }); this.net.act('photo', { pts: c.pts, tags: c.tags, name: 'Appareil posé (auto)', auto: true, all: c.all, allAir: c.allAir }); }
+          else if (this.camHolder()) { st.photo = { pts: 0, tags: [['Pas de photo prise !', 0]], name: esc(this.nameOf(this.camHolder())).slice(0, 16), auto: true }; this.sayAll('rate'); }
           else this.takePhoto(true);
         }
-        if (st.ended && st.stT <= -2 && !st.photo) st.photo = { mult: 1, tags: [['Photo automatique', 0]], name: 'Caméra sur pied', auto: true };
+        if (st.ended && st.stT <= -2 && !st.photo) st.photo = { pts: 0, tags: [['Pas de photo', 0]], name: 'Appareil posé', auto: true };
         if (st.photo && st.ended && st.stT <= 0) this.hostResult();
       } else { P.events = []; this.autoShot = false; }
     } else this.modeTick(dt);
@@ -668,6 +724,7 @@ export class Game {
     if (this.snapT <= 0 && this.net.online) {
       this.snapT = SNAP_DT;
       const msg = { t: 's', ...snap, cars: this.deltaCars(snap.cars, st.gen), T: performance.now() };
+      if (st.fo) msg.st = { ...msg.st, fo: this.alleger(st.fo) };
       if (this.police && (this.polN = (this.polN || 0) + 1) % 3 === 0) msg.pol = this.police.encode(); // la police : 10 fois par seconde
       // rocher à fossiles : de temps en temps (et quand quelqu'un arrive), la liste des coups du rocher en cours
       if (this.fossil && st.gm === 'fossile') { this.foSyncT = (this.foSyncT ?? 0) - SNAP_DT; if (this.foSyncT <= 0) { this.foSyncT = 2.5; msg.fh = { rk: this.fossil.rk, h: this.fossil.log }; } }
@@ -679,10 +736,12 @@ export class Game {
   hostResult() {
     const st = this.hs, L = this.lvl(st), P = this.phys;
     const g = L.goal, val = P.stats[g.k] || 0;
-    const goalOk = val >= g.n;
-    const total = Math.round(P.score * st.photo.mult);
-    const ok = goalOk && total >= L.target;
-    st.res = { pts: P.score, mult: st.photo.mult, total, target: L.target, goalOk, val: Math.round(val), ok, unlock: ok ? L.unlock || null : null };
+    const goalOk = g.k.startsWith('photo') ? !!st.photo[g.k] : val >= g.n;
+    // seuls comptent les points de la photo ; le défi est une suggestion qui rapporte +25 %
+    const bonus = goalOk ? Math.round(st.photo.pts * 0.25) : 0;
+    const total = st.photo.pts + bonus;
+    const ok = total >= L.target;
+    st.res = { pts: st.photo.pts, bonus, total, target: L.target, goalOk, val: Math.round(val), ok, unlock: ok ? L.unlock || null : null };
     st.s = 'result'; st.stT = RESULT_TIME;
     P.take = false; P.lockStunt = true; st.ended = false;
     this.sayAll(ok ? 'reussi' : 'rejete');
@@ -703,7 +762,14 @@ export class Game {
     });
     return out;
   }
+  // Lindomitus : les longues listes (pépites, tas, trous…) ne partent que si elles ont changé, et une fois par seconde pour les nouveaux venus
+  alleger(fo) {
+    const L = (this.foEnv ||= { t: 0, v: {} }), tout = ++L.t % 30 === 0, out = { ...fo }, idem = [];
+    for (const k of ['po', 'ta', 'ou', 'jh', 'pp', 'col', 'sc']) { const v = JSON.stringify(fo[k] ?? null); if (!tout && L.v[k] === v) { delete out[k]; idem.push(k); } L.v[k] = v; }
+    out.idem = idem; return out;
+  }
   receiveSnap(m) {
+    if (m.st?.fo?.idem) { const p = (this.foRec ||= {}); for (const k of m.st.fo.idem) m.st.fo[k] = p[k]; for (const k of ['po', 'ta', 'ou', 'jh', 'pp', 'col', 'sc']) p[k] = m.st.fo[k]; delete m.st.fo.idem; }
     if (m.fh) { if (this.fossil) this.fossil.pendingLog = m.fh; else this.fossilPending = m.fh; }
     if (m.pol) { this.ensurePolView(); this.polView.push(decodePolice(m.pol), performance.now() / 1000); }
     if (m.cars) {
@@ -758,14 +824,16 @@ export class Game {
     (snap.props || []).forEach((s, i) => {
       const g = this.props[i]; if (!g) return;
       g.position.set(s[0], s[1], s[2]); g.quaternion.set(s[3], s[4], s[5], s[6]);
-      g.userData.holder = s[7] || 0; g.visible = !s[8]; g.userData.kmh = s[9] || 0;
+      g.userData.holder = s[7] || 0; g.visible = !s[8] && !(g.userData.holder && g.userData.type === 'trepied'); g.userData.kmh = s[9] || 0;
     });
-    // nouveaux exploits : petits textes à l'écran
-    for (const [id, txt, pts] of st.ev || []) {
+    // nouveaux exploits : petits textes à l'écran (et on retient où ils ont eu lieu : la photo ne compte que ce qu'elle montre)
+    for (const [id, txt, pts, x, y, z] of st.ev || []) {
       if (id <= this.seenEv) continue;
       this.seenEv = id;
       this.hud.pop(txt, pts);
+      if (y != null && y > -50) (this.recentEv ||= []).push({ t: this.t, txt, pts, p: new THREE.Vector3(x, y, z) });
     }
+    if (this.recentEv?.length) this.recentEv = this.recentEv.filter((e) => this.t - e.t < 1.6);
     if (fresh) this.detectImpacts();
     this.syncSeat();
   }
@@ -904,11 +972,11 @@ export class Game {
     const me = this.myId();
     this.hud.result(null);
     if (s === 'prep') {
-      const camTxt = st.cam ? (st.cam === me ? 'C\'est TOI qui tiens l\'appareil photo : ne monte pas en voiture. Pendant la prise, vise et clique (clic droit = zoom). Une seule photo, et sans photo pas de bonus !' : `Caméraman : ${esc(this.nameOf(st.cam))}`) : 'Photo : la caméra sur pied. Porte-la (F) là où ça va casser, puis F en voiture pour déclencher (sinon elle choisit seule).';
-      this.hud.big(`Niveau ${st.lv + 1} : ${L.name}`, '#ffc61a', 5, `${L.brief}<br><b>Défi :</b> ${L.goal.t} · <b>Objectif :</b> ${L.target} pts<br>${camTxt}`);
+      const camTxt = st.cam ? (st.cam === me ? '📷 C\'est TOI le photographe. <b>Clic gauche</b> = photo, <b>clic droit</b> = zoom, <b>F</b> = poser / reprendre l\'appareil. Entraîne-toi maintenant (photos d\'essai illimitées) : pendant la prise, UNE seule photo !' : `📷 Photographe : ${esc(this.nameOf(st.cam))}`) : '📷 L\'appareil photo : porte-le (F) près de l\'endroit où ça va casser. Posé, il photographie tout seul pendant la prise (ou F en voiture pour déclencher). Tu peux aussi le garder en main et photographier la voiture robot.';
+      this.hud.big(`Niveau ${st.lv + 1} : ${L.name}`, '#ffc61a', 8, `${L.brief}<br><b>Objectif :</b> ${L.target} pts sur la PHOTO (seul ce qu'elle montre compte)<br><b>Défi suggéré</b> (+25 %) : ${L.goal.t}${L.dark ? '<br>🔦 Nuit : un joueur va à la <b>régie</b> (pupitre au pied de la tour) et pilote les projecteurs.' : ''}<br>${camTxt}<br>🚗 <b>Essai à blanc</b> : conduisez la voiture de cascade, elle ne s'abîme pas (on sort : tout revient en place). 🎆 Feux d'artifice au dépôt : posez-les (F), l'artificier les allume avec <b>G</b> au moment de la photo.<br>🎬 Quand tout est prêt : ramassez le <b>clap</b> (au dépôt, à côté de l'appareil photo) et cliquez pour le faire claquer. Action !`);
       A.alarm();
     }
-    if (s === 'take') { this.photoDone = false; this.cand = null; }
+    if (s === 'take') { this.replaySent = false; this.photoDone = false; this.cand = null; this.replayBuf = []; this.replay = null; this.hud.replay(null); }
     this.hud.toggle('polaroid', false);
     if (s === 'result') {
       this.hud.big('COUPEZ !', '#ff5050', 1.2);
@@ -944,6 +1012,7 @@ export class Game {
       return c;
     });
     this.lastVel = [];
+    this.buildSpotRig(L);
     for (const g of this.props) this.scene.remove(g);
     this.props = L.propList.map((sp) => {
       const g = makePropMesh(sp.type);
@@ -1034,6 +1103,23 @@ export class Game {
     this.prevSeat = seat;
   }
 
+  // l'objet touché par un ping (tous les modes) : voiture, engin, accessoire ou joueur
+  objetTouche(o) {
+    for (let x = o; x; x = x.parent) {
+      const c = this.cars.findIndex((k) => k.group === x); if (c >= 0) return { o: 'voiture', i: c };
+      const p = this.props.indexOf(x); if (p >= 0) return { o: 'accessoire', i: p };
+      for (const [id, d] of this.dummies) if (d.d.group === x) return { o: 'joueur', i: id };
+    }
+    return null;
+  }
+  objetPing(t, i) {
+    if (t === 'joueur' && i === this.myId()) return { meshes: [], nom: 'TOI !', h: 2.2, vu: () => false, pos: () => this.me.pos.clone() };
+    const c = t === 'voiture' ? this.cars[i] : null, pr = t === 'accessoire' ? this.props[i] : null, d = t === 'joueur' ? this.dummies.get(i) : null, g = c?.group || pr || d?.d.group; if (!g) return null;
+    const meshes = []; g.traverseVisible((m) => { if (m.isMesh && !m.isInstancedMesh && !m.isSkinnedMesh && ![].concat(m.material)[0]?.transparent) meshes.push(m); });
+    const nom = c ? (c.kind === 'car' ? c.spec.name || (c.spec.tank ? 'Char' : c.spec.cible ? 'Voiture cible' : 'Voiture') : ENGIN_NAME[c.kind]) : pr ? PROPS[pr.userData.type]?.name || 'Accessoire' : d.n;
+    return { meshes: meshes.slice(0, 60), nom: nom[0].toUpperCase() + nom.slice(1), h: c ? 1.9 : d ? 2.2 : 1.3, vu: () => g.visible && !!g.parent, pos: () => (g.parent ? g.getWorldPosition(new THREE.Vector3()) : null) };
+  }
+
   // ---------- boucle ----------
   update(dt, input) {
     this.t += dt;
@@ -1044,20 +1130,24 @@ export class Game {
     // zone interdite (Crash-Trou coop) : le laser brûle le mannequin à pied, il revient au départ
     { const Lz = this.lvl(st).zone; if (Lz && me.mode === 'foot' && inZone(Lz, me.pos.x, me.pos.z)) { this.hud.big('BRÛLÉ PAR LE LASER', '#ff4040', 1.5, 'Zone interdite aux mannequins'); A.fail?.(); this.respawn(); } }
     const prepping = gmode === 'cascade' ? st.s === 'prep' || st.s === 'attente' : (gmode === 'trou' || gmode === 'coop') ? true : st.s === 'pose' || st.s === 'attente';
-    const isCam = st.cam === id;
+    const holdCam = gmode === 'cascade' && this.holdsCam();
+    if (input.pingPressed) this.reperes.montrer();
+    this.reperes.update(dt);
     if (gmode === 'fossile' && this.fossil && this.fossil.update(dt, input)) input.enterPressed = false;
     // E : bouton rouge, ou monter / descendre
     if (input.enterPressed) {
-      if (me.mode === 'seat') this.net.act('exit');
+      if (this.spotCtl) { this.spotCtl = false; this.net.act('spot', { on: 0 }); }
+      else if (me.mode === 'seat') this.net.act('exit');
       else if (me.mode === 'foot') {
-        if (this.nearReset()) this.net.act('reset');
+        if (this.nearDesk()) { if (this.st.spot?.by && this.st.spot.by !== id) this.hud.big('La régie est occupée', '#ff7a6a', 1.2); else { this.spotCtl = true; this.hud.big('RÉGIE DES PROJECTEURS', '#7fd4ff', 2.5, 'Vise avec la souris : les projecteurs suivent. Éclaire la voiture, sinon la photo ne voit rien ! <b>E</b> pour quitter.'); } }
+        else if (this.nearReset()) this.net.act('reset');
         else { const n = this.nearestCar(); if (n) this.net.act('enter', { car: n.id }); }
       }
     }
     // F : porter / poser (lampe ou petit accessoire) ; en voiture (sans caméraman) : photo avec la caméra sur pied
     if (input.lampPressed) {
       if (me.mode === 'foot') this.carryPress(prepping);
-      else if (me.mode === 'seat' && st.s === 'take' && !st.cam && !st.photo && !this.photoDone) this.takePhoto(true);
+      else if (me.mode === 'seat' && st.s === 'take' && !this.camHolder() && !st.photo && !this.photoDone) this.takePhoto(true);
     }
     // R à pied : tourner l'accessoire porté (ou le gros accessoire le plus proche)
     if (input.flipPressed && me.mode === 'foot' && prepping) {
@@ -1065,19 +1155,34 @@ export class Game {
       if (held >= 0) this.net.act('rot', { i: held });
       else { const b = this.nearestBig(); if (b >= 0) this.net.act('rot', { i: b }); }
     }
-    // le caméraman : clic gauche = photo (une seule par prise), clic droit = zoom
-    this.camZoom = isCam && me.mode !== 'seat' && input.mouseR && (st.s === 'take' || st.s === 'count');
-    if (isCam && me.mode !== 'seat' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(false);
-    if (!st.cam && me.mode === 'foot' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(true);
+    // le clap en main : clic = « Action ! »
+    const heldI = this.heldProp();
+    if (gmode === 'cascade' && heldI >= 0 && this.props[heldI].userData.type === 'clap' && input.hornPressed && me.mode === 'foot') { if (st.s === 'prep') this.net.act('clap'); }
+    // l'appareil en main : clic gauche = photo (essais illimités en préparation, UNE seule pendant la prise), clic droit = zoom
+    this.camZoom = holdCam && input.mouseR;
+    if (holdCam && input.hornPressed) {
+      if (st.s === 'prep' || st.s === 'attente') this.takePhoto(false, true);
+      else if (st.s === 'count') this.hud.big('Attends « Action ! »', '#ffc61a', 1);
+      else if (st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(false);
+    }
+    if (gmode === 'cascade' && !this.camHolder() && me.mode === 'foot' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(true);
+    if (input.startPressed && gmode === 'cascade' && st.s === 'prep' && !(this.solo && IS_MOBILE)) this.hud.big('🎬 Il faut le CLAP', '#ffc61a', 2.5, 'Pour lancer la prise : ramasse le clap (F, près de l\'appareil photo au dépôt) puis clique pour le faire claquer.');
     if (input.startPressed && this.isHost && (st.s === 'attente' || st.s === 'prep' || ((st.gm || 'cascade') !== 'cascade' && (st.s === 'pose' || st.s === 'fin' || (st.gm === 'coop' && st.s === 'jeu'))))) this.net.act('start');
     if (input.chasePressed) this.chase = !this.chase;
+    // G : allumer les feux d'artifice (pendant la prise, une seule fois)
+    if (gmode === 'cascade' && input.minePressed) { if (st.s === 'take' && !st.fire) this.net.act('pyro'); else if (st.s !== 'take') this.hud.big('Les feux d\'artifice s\'allument pendant la prise', '#ffc61a', 1.4); }
+    if (this.spotCtl && (me.mode !== 'foot' || !this.spotRig)) this.spotCtl = false;
+    this.updateSpotRig(dt, input);
+    // fin de la prise : celui qui filmait envoie le clip à tout le monde (à revoir sur l'écran des points)
+    if (gmode === 'cascade' && st.s === 'take' && st.ended && !this.replaySent && this.amRecorder()) { this.replaySent = true; this.sendReplay(); }
     // conduite
     if (me.mode === 'seat') {
       const c = this.cars[me.seat.car];
       me.yaw = input.yaw; me.pitch = input.pitch;
       if (c?.spec?.tank) this.tankControls(dt, input, c, me.seat.idx);
       else input.yaw = Math.max(Math.PI - 2.3, Math.min(Math.PI + 2.3, input.yaw));
-      if (c && me.seat.idx === 0) {
+      // auto-école : le passager avant tient le volant, il envoie aussi ses commandes
+      if (c && (me.seat.idx === 0 || (me.seat.idx === 1 && c.spec?.ecole && !this.solo))) {
         const engin = c.kind !== 'car';
         const d = {
           th: input.mz, st: -input.mx, br: input.brake && !(c.kind === 'grue' && c.mode) ? 1 : 0,
@@ -1102,6 +1207,7 @@ export class Game {
       me.yaw = input.yaw; me.pitch = input.pitch;
       this.mgSent = this.repSent = false;
       if (this.camZoom) { input.mz *= 0.4; input.mx *= 0.4; }
+      if (this.spotCtl) { input.mz = 0; input.mx = 0; input.jumpPressed = false; input.sprint = false; } // à la régie, on ne bouge plus
       me.update(dt, input, {
         colliders: this.arena.colliders, cars: this.cars, walk: this.arena.walk,
         props: this.walkProps(),
@@ -1111,6 +1217,7 @@ export class Game {
         onPit: () => { this.respawn(); if (!(this.cool.tombe > 0)) { this.cool.tombe = 15; this.net.broadcast('say', { k: 'tombe', i: randLine('tombe'), n: this.myName }); } },
         onStep: () => A.step(), onJump: () => A.jump(), onLand: (v) => { A.thud(me.pos); this.shake = Math.max(this.shake, Math.min(0.6, v / 25)); },
       });
+      if (gmode === 'fossile') this.fossil?.bloque(me);
     }
     if (!this.isHost) for (const k in this.cool) this.cool[k] -= dt;
     // envoyer ma position
@@ -1118,7 +1225,7 @@ export class Game {
     if (this.pT <= 0 && this.net.online) {
       this.pT = 1 / 15;
       const p = me.pos;
-      this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName, pr: this.fossil?.praying ? 1 : 0, tl: this.fossil?.tool ?? 0 });
+      this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName, pr: this.fossil?.praying ? 1 : 0, tl: this.fossil?.tool ?? -1 });
     }
     this.updateVisuals(dt);
     this.updateHud(dt);
@@ -1300,6 +1407,14 @@ export class Game {
       this.net.act('lamp', { i: lampMine, x: f.x, y: this.me.pos.y, z: f.z }); return;
     }
     if (this.heldProp() >= 0) { this.net.act('drop'); return; }
+    { // l'appareil photo se reprend à tout moment
+      const ci = this.camIdx(), g = this.props[ci];
+      if (g && g.visible && !g.userData.holder && Math.hypot(g.position.x - this.me.pos.x, g.position.z - this.me.pos.z) < 2.4) {
+        if (st.cam && st.cam !== id) this.hud.big('C\'est l\'appareil du caméraman', '#ff7a6a', 1.5);
+        else this.net.act('grab', { i: ci });
+        return;
+      }
+    }
     if (!prepping) { const l = this.nearestLamp(); if (l >= 0) this.net.act('lamp', { i: l }); return; }
     const sm = this.nearestSmall(), l = this.nearestLamp();
     if (l >= 0 && (sm < 0)) { this.net.act('lamp', { i: l }); return; }
@@ -1307,15 +1422,62 @@ export class Game {
     if (this.nearestBig() >= 0) { this.hud.big('Trop lourd !', '#ff7a6a', 1.8, 'Les structures sont soudées au sol : seule la grue peut les déplacer.'); }
   }
 
+  // ---------- nuit : la tour à projecteurs et sa régie ----------
+  buildSpotRig(L) {
+    if (this.spotRig) { this.scene.remove(this.spotRig.g); this.arena.colliders = this.arena.colliders.filter((c) => !c.spotRig); this.spotRig = null; }
+    this.spotCtl = false;
+    if (!L.dark || L.arena !== 'aero') return;
+    const g = new THREE.Group(), X = 0, Z = 48, H = 18;
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3a3f48, metalness: 0.6, roughness: 0.5 });
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.25, H, 0.25), steel); leg.position.set(X + dx * 1.2, H / 2, Z + dz * 1.2); g.add(leg); }
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.3, 3.4), steel); deck.position.set(X, H, Z); g.add(deck);
+    const heads = [], lights = [];
+    for (const dx of [-0.9, 0.9]) {
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.9, 16), new THREE.MeshStandardMaterial({ color: 0x222, emissive: 0xfff2c0, emissiveIntensity: 2 }));
+      head.position.set(X + dx, H + 0.8, Z); g.add(head); heads.push(head);
+      const L1 = new THREE.SpotLight(0xfff4d8, 9000, 170, 0.2, 0.45, 1.3);
+      L1.position.copy(head.position); g.add(L1, L1.target); L1.target.position.set(X, 0, 74); lights.push(L1);
+    }
+    // le pupitre de la régie, au pied de la tour
+    const desk = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 0.7), new THREE.MeshStandardMaterial({ color: 0x23262c }));
+    desk.position.set(X, 0.5, Z - 3); g.add(desk);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.5), new THREE.MeshBasicMaterial({ color: 0x40ff90 }));
+    scr.position.set(X, 1.05, Z - 3.36); scr.rotation.x = -0.5; scr.rotation.y = Math.PI; g.add(scr);
+    this.scene.add(g);
+    this.arena.colliders.push({ x: X, y: H / 2, z: Z, hx: 1.4, hy: H / 2, hz: 1.4, spotRig: true }, { x: X, y: 0.5, z: Z - 3, hx: 0.7, hy: 0.5, hz: 0.35, spotRig: true });
+    this.spotRig = { g, lights, heads, on: true, eye: new THREE.Vector3(X, H + 3.6, Z - 2.6), desk: new THREE.Vector3(X, 0, Z - 3.9), aim: new THREE.Vector3(X, 0, 74) };
+  }
+  nearDesk() { const r = this.spotRig; return r && this.me.mode === 'foot' && Math.hypot(this.me.pos.x - r.desk.x, this.me.pos.z - r.desk.z) < 2.2; }
+  updateSpotRig(dt, input) {
+    const r = this.spotRig; if (!r) return;
+    const st = this.st, sp = st.spot;
+    let want = null;
+    if (this.spotCtl) {
+      // ce que je vise depuis le haut de la tour
+      const f = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      if (f.y < -0.02) want = r.eye.clone().addScaledVector(f, Math.min(260, -r.eye.y / f.y));
+      this.spotT = (this.spotT || 0) - dt;
+      if (want && this.spotT <= 0) { this.spotT = 0.1; this.net.act('spot', { x: want.x, z: want.z }); }
+    } else if (sp?.by) want = new THREE.Vector3(sp.x, 0, sp.z);
+    else if (this.solo) { const c = this.cars.find((q) => q.spec?.stunt); if (c) want = c.pos.clone().setY(0); } // en solo, les projecteurs suivent la voiture tout seuls
+    else if (sp) want = new THREE.Vector3(sp.x, 0, sp.z);
+    if (want) r.aim.lerp(want, Math.min(1, dt * (this.spotCtl ? 12 : 4)));
+    for (const L of r.lights) { L.target.position.copy(r.aim); L.target.updateMatrixWorld(); }
+    for (const h of r.heads) h.lookAt(r.aim);
+  }
   nearReset() { return Math.hypot(this.me.pos.x - RESET_BUTTON.x, this.me.pos.z - RESET_BUTTON.z) < 2.3; }
 
-  nearestCar() {
+  // la voiture la plus proche où je peux monter (other : celle de l'autre équipe, pour le dire au joueur)
+  nearestCar(other = false) {
     let best = null, bd = 4.2;
     const st = this.st, isCam = st.cam === this.myId() && (st.s === 'count' || st.s === 'take');
     if (isCam) return null;
+    const myT = this.teamOf(this.myId());
     for (const c of this.cars) {
       if (c.upright() < 0.3) continue;
-      if (c.kind !== 'car' && !(st.s === 'prep' || st.s === 'attente')) continue;
+      // les engins sont rangés pendant la prise (seulement en mode Cascades)
+      if (c.kind !== 'car' && (st.gm || 'cascade') === 'cascade' && !(st.s === 'prep' || st.s === 'attente')) continue;
+      if (c.spec?.team != null && (c.spec.team !== myT) !== other) continue;
       const d = Math.hypot(c.pos.x - this.me.pos.x, c.pos.z - this.me.pos.z) - (c.spec?.tank ? 3 : c.V.hz - 2);
       if (d < bd && Math.abs(c.pos.y - this.me.pos.y) < 2.8 && (c.seats || []).some((x) => !x)) { bd = d; best = c; }
     }
@@ -1345,51 +1507,86 @@ export class Game {
     if (m.from === this.net.id) return;
     let d = this.dummies.get(m.from);
     if (!d) { d = { d: this.perso(null, m.slot ?? 0, m.n || 'Joueur'), n: m.n || 'Joueur', slot: m.slot ?? 0, pos: new THREE.Vector3(m.x, m.y, m.z), yaw: m.yaw }; this.dummies.set(m.from, d); }
-    d.target = new THREE.Vector3(m.x, m.y, m.z); d.tyaw = m.yaw; d.mode = m.m; d.sp = m.sp; d.slot = m.slot ?? 0; d.pr = m.pr ? 1 : 0; d.tl = m.tl | 0;
+    d.target = new THREE.Vector3(m.x, m.y, m.z); d.tyaw = m.yaw; d.mode = m.m; d.sp = m.sp; d.slot = m.slot ?? 0; d.pr = m.pr ? 1 : 0; d.tl = m.tl ?? -1;
   }
 
-  // ---------- la photo ----------
-  // tripod = photo prise par la caméra sur pied (solo, ou fin du temps) ; sinon par le caméraman (ma vue)
-  takePhoto(tripod) {
-    this.photoDone = true;
-    this.pendingPhoto = { tripod };
+  // ---------- l'appareil photo (un seul) ----------
+  // le caméraman le porte (clic = photo) ; posé sur son pied, il photographie tout seul pendant la prise
+  camIdx() { return (this.st.gm || 'cascade') === 'cascade' ? this.lvl(this.st).propList.findIndex((p) => p.type === 'trepied') : -1; }
+  camHolder() { const i = this.camIdx(); return i >= 0 ? this.props[i]?.userData.holder || 0 : 0; }
+  holdsCam() { return this.camHolder() === this.myId() && this.me.mode === 'foot'; }
+  // celui qui filme le clip de la prise : le porteur de l'appareil, sinon l'hôte (appareil posé)
+  amRecorder() { const h = this.camHolder(); return h ? h === this.myId() : this.isHost; }
+  // practice = essai pendant la préparation (ne compte pas) ; tripod = l'appareil posé sur son pied
+  takePhoto(tripod, practice = false) {
+    if (!practice) this.photoDone = true;
+    this.pendingPhoto = { tripod, practice };
   }
-  // ce que voit la photo : plus il y a de spectacle dans le cadre, plus le multiplicateur est gros
+  // est-ce éclairé ? (nuit : lampes portées et projecteurs de la régie ; sinon toujours)
+  lit(p) {
+    if (!this.lvl(this.st).dark) return true;
+    for (const g of this.lamps) if (g.position.distanceTo(p) < 13) return true;
+    const pa = this.pyroAge(); if (pa >= 0 && pa < 5) for (const g of this.pyroList()) if (g.position.distanceTo(p) < 14) return true;
+    const sp = this.spotRig;
+    if (sp?.on) for (const L of sp.lights) {
+      const d = p.clone().sub(L.position), len = d.length();
+      if (len < L.distance && d.normalize().dot(L.target.position.clone().sub(L.position).normalize()) > Math.cos(L.angle * 1.05)) return true;
+    }
+    return false;
+  }
+  // ce que montre la photo, en points : seulement ce qui est dans le cadre (et éclairé)
   photoScore(cam) {
     cam.updateMatrixWorld(); cam.updateProjectionMatrix();
     const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const eye = cam.getWorldPosition(new THREE.Vector3());
-    const vis = (p, r) => fr.intersectsSphere(new THREE.Sphere(p, r)) && p.distanceTo(eye) < 260;
-    const tags = []; let mult = 1, n = 0, close = false, air = 0, roof = 0, wreck = 0;
+    const vis = (p, r) => fr.intersectsSphere(new THREE.Sphere(p, r)) && p.distanceTo(eye) < 170 && this.lit(p);
+    const tags = []; let pts = 0, n = 0, close = false, air = 0, roof = 0, wreck = 0, fast = 0, sN = 0, sV = 0, sAir = 0;
+    for (const c of this.cars) if (c.spec?.stunt && c.pos.y > -5) { sN++; if (vis(c.pos, 1.6)) { sV++; if (c.pos.y > 1.6) sAir++; } }
+    const add = (t, v) => { v = Math.round(v); if (!v) return; tags.push([t, v]); pts += v; };
     for (const c of this.cars) {
-      if (c.kind !== 'car' || !vis(c.pos, 1.6)) continue;
+      if (c.kind !== 'car' || c.pos.y < -5 || !vis(c.pos, 1.6)) continue;
       n++;
-      if (c.pos.distanceTo(eye) < 16) close = true;
+      if (c.pos.distanceTo(eye) < 18) close = true;
       if (c.pos.y > 1.6) air++;
       if (c.upright() < -0.3) roof++;
       if (c.dmg && c.dmg.reduce((a, b) => a + b, 0) > 1.2) wreck++;
+      if (c.vel.length() > 22) fast++;
     }
-    if (!n) return { mult: 0.5, tags: [['Aucune voiture dans le cadre !', -0.5]] };
-    const add = (t, v) => { tags.push([t, v]); mult += v; };
-    add(n > 1 ? `${n} voitures dans le cadre` : 'Voiture dans le cadre', +(0.25 * n).toFixed(2));
-    if (close) add('Gros plan', 0.3);
-    if (air) add(air > 1 ? `${air} voitures en l'air` : 'Voiture en l\'air', 0.7 * air);
-    if (roof) add('Sur le toit', 0.5 * roof);
-    if (wreck) add('Épave', 0.3 * wreck);
     let fly = 0;
     for (const d of this.dummies.values()) if (d.mode === 'fly' && vis(d.pos.clone().setY(d.pos.y + 1), 1)) fly++;
     if (this.me.mode === 'fly' && cam !== this.camera && vis(this.me.pos.clone().setY(this.me.pos.y + 1), 1)) fly++;
-    if (fly) add('Cascadeur qui vole', 0.8 * fly);
-    if (this.booms.some((b) => this.t - b.t < 1.6 && vis(b.p, 3))) add('Explosion', 1);
+    const boom = this.booms.some((b) => this.t - b.t < 1.2 && vis(b.p, 3));
+    const pa = this.pyroAge(), pyroOn = pa >= 0 && pa < 5;
+    const nPyro = pyroOn ? this.pyroList().filter((g) => vis(g.position.clone().setY(g.position.y + 2), 2.5)).length : 0;
+    const nBurst = (this.bursts || []).filter((b) => this.t - b.t < 1.2 && fr.intersectsSphere(new THREE.Sphere(b.p, 4))).length;
+    if (!n && !fly && !boom && !nPyro && !nBurst) return { pts: 0, tags: [[this.lvl(this.st).dark ? 'Rien d\'éclairé dans le cadre !' : 'Aucune voiture dans le cadre !', 0]] };
+    if (n) add(n > 1 ? `${n} voitures dans le cadre` : 'Voiture dans le cadre', 40 * Math.min(4, n));
+    const all = sN > 1 && sV === sN, allAir = sN > 0 && sAir === sN;
+    if (all) add(`Les ${sN} voitures de cascade ensemble`, 150 * sN);
+    if (fast) add('Voiture lancée à fond', 60 * fast);
+    if (air) add(air > 1 ? `${air} voitures en l'air` : 'Voiture en l\'air', 250 * air);
+    if (roof) add('Sur le toit', 150 * roof);
+    if (wreck) add('Épave', 80 * wreck);
+    if (fly) add('Cascadeur qui vole', 350 * fly);
+    if (boom) add('Explosion', 400);
+    if (nPyro) add(nPyro > 1 ? `${nPyro} feux d'artifice` : 'Feu d\'artifice', 60 * Math.min(4, nPyro));
+    if (nBurst) add('Bouquet dans le ciel', 50 * Math.min(3, nBurst));
     const L = this.lvl(this.st);
     const flying = this.props.filter((g, i) => L.propList[i]?.type === 'carton' && g.visible && g.position.y > 1.3 && vis(g.position, 0.5)).length;
-    if (flying >= 3) add('Cartons qui volent', 0.4);
-    return { mult: Math.min(6, Math.round(mult * 100) / 100), tags };
+    if (flying >= 2) add(`${flying} cartons qui volent`, 25 * Math.min(16, flying));
+    // les exploits qui viennent d'avoir lieu DANS le cadre (un tonneau hors champ ne compte pas)
+    let hidden = 0;
+    for (const e of this.recentEv || []) {
+      if (this.t - e.t > 1.5 || e.txt === 'CARTON') continue;
+      if (vis(e.p, 2)) add(e.txt, e.pts); else hidden++;
+    }
+    if (close && pts > 0) add('Gros plan', pts * 0.2);
+    if (hidden) tags.push([`${hidden} exploit${hidden > 1 ? 's' : ''} hors du cadre`, 0]);
+    return { pts: Math.round(pts), tags: tags.slice(0, 9), all: sN === 1 ? sV === 1 : all, allAir: allAir && sV === sN };
   }
-  // la caméra sur pied vise la voiture de cascade la plus intéressante
+  // l'appareil posé sur son pied vise tout seul la voiture de cascade la plus intéressante
   setupTripod() {
-    const L = this.lvl(this.st);
-    const i = L.propList.findIndex((p) => p.type === 'trepied');
+    const i = this.camIdx();
     const g = this.props[i];
     const pos = g ? g.position.clone().add(new THREE.Vector3(0, 0.9, 0)) : new THREE.Vector3(60, 5, -20);
     let target = null, best = -1;
@@ -1412,6 +1609,26 @@ export class Game {
     const g = this.snapCanvas.getContext('2d');
     g.drawImage(src, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, 640, 360);
     return this.snapCanvas.toDataURL('image/jpeg', 0.72);
+  }
+  // une petite image pour le clip de la prise (depuis l'écran, ou rendue en petit depuis l'appareil posé)
+  replayFrame(cam) {
+    const r = this.renderer, src = r.domElement, W = 256, H = 144;
+    const c = (this.repCanvas ||= Object.assign(document.createElement('canvas'), { width: W, height: H })), g = c.getContext('2d');
+    if (cam) {
+      const pr = r.getPixelRatio(), size = r.getSize(new THREE.Vector2());
+      r.setScissorTest(true); r.setViewport(0, 0, W / pr, H / pr); r.setScissor(0, 0, W / pr, H / pr);
+      r.render(this.scene, cam);
+      g.drawImage(src, 0, src.height - H, W, H, 0, 0, W, H);
+      r.setScissorTest(false); r.setViewport(0, 0, size.x, size.y);
+    } else {
+      const sw = src.width, sh = Math.min(src.height, sw * 9 / 16), ww = sh * 16 / 9;
+      g.drawImage(src, (src.width - ww) / 2, (src.height - sh) / 2, ww, sh, 0, 0, W, H);
+    }
+    return c.toDataURL('image/jpeg', 0.6);
+  }
+  sendReplay() {
+    const f = (this.replayBuf || []).map((x) => x.img);
+    if (f.length > 3) this.net.broadcast('replay', { frames: f });
   }
   onPhotoImg(m) {
     this.lastPhoto = m.img;
@@ -1445,6 +1662,8 @@ export class Game {
       }
     }
     if (this.st.gm === 'tank') this.tankVisuals(dt);
+    this.updatePyro(dt);
+    this.updateArrows();
     const seatOf = (id) => { for (const c of this.cars) { const i = (c.seats || []).indexOf(id); if (i >= 0) return { c, i }; } return null; };
     for (const [id, d] of this.dummies) {
       d.d = this.perso(d.d, d.slot || 0, d.n);
@@ -1459,7 +1678,7 @@ export class Game {
       let dy = (d.tyaw ?? 0) - d.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); d.yaw += dy * Math.min(1, dt * 12);
       d.d.group.position.copy(d.pos);
       d.d.group.quaternion.setFromEuler(new THREE.Euler(0, d.yaw + Math.PI, 0));
-      d.d.setCam(id === this.st.cam && (this.st.gm || 'cascade') === 'cascade');
+      d.d.setCam((this.st.gm || 'cascade') === 'cascade' && id === this.camHolder());
       d.d.pose(d.pr ? 'pray' : d.mode === 'fly' ? 'fly' : 'walk', dt, d.sp || 0);
     }
     if (this.fossil && this.st.gm === 'fossile') this.fossil.dummyPose(dt);
@@ -1489,6 +1708,68 @@ export class Game {
     this.arena.focus = this.camera.position;
     this.scene.userData.bufH = this.renderer.domElement.height; this.arena.cathSound = A.cathDrip;
     this.arena.update(dt, t, this.cars.map((c) => c.pos), this.voice.speaking, this.camera);
+  }
+
+  // feux d'artifice allumés par l'artificier : fontaines d'étincelles et bouquets dans le ciel pendant 5 s
+  pyroAge() { const st = this.st, f = st.fire; return f && (st.gm || 'cascade') === 'cascade' && (st.s === 'take' || st.s === 'result') ? (st.tl || 0) - f.t : -1; }
+  pyroList() { const L = this.lvl(this.st); return this.props.filter((g, i) => L.propList[i]?.type === 'pyro' && g.visible); }
+  updatePyro(dt) {
+    const age = this.pyroAge(), on = age >= 0 && age < 5;
+    this.pyroLights ||= [];
+    const list = on ? this.pyroList().slice(0, 4) : [];
+    list.forEach((g, i) => {
+      let L = this.pyroLights[i];
+      if (!L) { L = new THREE.PointLight(0xffb040, 0, 26, 1.5); this.scene.add(L); this.pyroLights[i] = L; }
+      L.position.copy(g.position).add(new THREE.Vector3(0, 1.5, 0)); L.intensity = 60 + Math.random() * 60;
+      L.color.setHSL((this.t * 0.7 + i * 0.25) % 1, 1, 0.6);
+      const top = g.position.clone().add(new THREE.Vector3(0, 0.6, 0));
+      for (let k = 0; k < 3; k++) this.fx.spawn(top, { color: [0xffe070, 0xff6a20, 0xffffff][k], size: 0.35, grow: 0.5, life: 0.9, opacity: 1, additive: true, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 9 + Math.random() * 5, (Math.random() - 0.5) * 3) });
+      g.userData.burstT = (g.userData.burstT ?? (i * 0.3)) - dt;
+      if (g.userData.burstT <= 0) {
+        g.userData.burstT = 0.9 + Math.random() * 0.5;
+        const p = g.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, 14 + Math.random() * 8, (Math.random() - 0.5) * 6));
+        const col = [0xff3040, 0x40ff80, 0x4080ff, 0xffd020, 0xff40ff][Math.floor(Math.random() * 5)];
+        for (let k = 0; k < 40; k++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(7 + Math.random() * 3); this.fx.spawn(p, { color: col, size: 0.7, grow: 0.3, life: 1.3, opacity: 1, additive: !!this.lvl(this.st).dark, gravity: 3, vel: v }); }
+        (this.bursts ||= []).push({ p, t: this.t });
+        A.gunshot(p, 30);
+      }
+    });
+    for (let i = list.length; i < this.pyroLights.length; i++) this.pyroLights[i].intensity = 0;
+    if (this.bursts) this.bursts = this.bursts.filter((b) => this.t - b.t < 1.4);
+  }
+
+  // grosses flèches au-dessus des voitures de mon équipe (courses, Crash-Trou coop) : on voit tout de suite lesquelles sont à nous
+  updateArrows() {
+    const st = this.st, gm = st.gm || 'cascade';
+    const on = gm === 'trou' || gm === 'chars' || gm === 'coop';
+    this.arrows ||= [];
+    const myT = this.teamOf(this.myId()), mine = this.me.mode === 'seat' ? this.me.seat?.car : -1;
+    const eye = this.camera.position, t = this.t;
+    let k = 0;
+    if (on) for (const c of this.cars) {
+      if (c.kind !== 'car' || c.pos.y < -5) continue;
+      const team = c.spec?.team;
+      if (gm === 'coop' ? !c.spec?.coop : team !== myT) continue;
+      if (c.id === mine) continue;
+      let a = this.arrows[k];
+      if (!a) {
+        a = new THREE.Group();
+        const m = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.92, toneMapped: false });
+        const head = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.1, 4), m); head.rotation.x = Math.PI; head.position.y = 0.55;
+        const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.1, 0.42), m); shaft.position.y = 1.6;
+        const edge = new THREE.Mesh(new THREE.ConeGeometry(0.92, 1.35, 4), new THREE.MeshBasicMaterial({ color: 0x111111, depthTest: false, transparent: true, opacity: 0.6 })); edge.rotation.x = Math.PI; edge.position.y = 0.6;
+        a.add(edge, head, shaft); a.traverse((o) => { o.renderOrder = 20; });
+        a.userData.m = m; this.scene.add(a); this.arrows[k] = a;
+      }
+      a.visible = true;
+      a.userData.m.color.setHex(gm === 'coop' ? 0xffd21a : TEAMS[team].hex);
+      const d = eye.distanceTo(c.pos), sc = Math.max(1, Math.min(4, d / 22));
+      a.scale.setScalar(sc);
+      a.position.set(c.pos.x, c.pos.y + (c.V?.top || 1.1) + 2.4 + Math.sin(t * 4 + c.id) * 0.25 * sc, c.pos.z);
+      a.rotation.y = t * 1.5;
+      k++;
+    }
+    for (let i = k; i < this.arrows.length; i++) this.arrows[i].visible = false;
   }
 
   updateLamps(t) {
@@ -1546,6 +1827,12 @@ export class Game {
       }
       fov = 75 + Math.min(18, Math.abs(c.speed) * 0.4);
       if (tankAim) fov = this.camZoom ? 22 : 72;
+    } else if (this.spotCtl && this.spotRig) {
+      // à la régie : on voit depuis le haut de la tour, les projecteurs suivent le regard
+      cam.position.copy(this.spotRig.eye);
+      cam.quaternion.setFromEuler(new THREE.Euler(me.pitch, me.yaw, 0, 'YXZ'));
+      this.camPos.copy(cam.position);
+      fov = 60;
     } else if (this.fossil?.praying && me.mode === 'foot') {
       // à genoux : la caméra passe derrière, un peu au-dessus (on tourne autour avec la souris)
       const want = new THREE.Vector3(Math.sin(me.yaw) * 3.4, 2.3, Math.cos(me.yaw) * 3.4).add(me.pos);
@@ -1594,25 +1881,27 @@ export class Game {
     });
     hud.wait(st.s === 'attente', this.isHost ? (IS_MOBILE ? 'Appuie sur <b>Commencer le tournage</b>.' : 'Appuie sur <b>Entrée</b> pour commencer le tournage (ou <b>F5</b> pour choisir le niveau).') : 'L\'hôte va lancer le tournage…', this.isHost, this.solo ? '' : this.net.code);
     }
-    // viseur du caméraman
-    hud.viewfinder(isCam && me.mode !== 'seat' && (st.s === 'take' || st.s === 'count'), this.camZoom, !!st.photo || this.photoDone);
-    this.handCam.visible = isCam && me.mode === 'foot' && !this.camZoom;
+    // viseur de l'appareil photo (dès la préparation, pour s'entraîner)
+    const holdCam = (st.gm || 'cascade') === 'cascade' && this.holdsCam();
+    hud.viewfinder(holdCam, this.camZoom, st.s === 'take' && (!!st.photo || this.photoDone), st.s === 'prep' || st.s === 'attente');
+    this.handCam.visible = holdCam && !this.camZoom;
     const held = this.heldProp();
     const carryingLamp = (st.lamps || []).some((l) => l[3] === id);
     if (me.mode === 'seat') {
       const c = this.cars[me.seat.car];
       const drv = me.seat.idx === 0;
-      hud.prompt(c.spec?.team != null && drv && (st.s === 'attente' || st.s === 'pose' || st.s === 'count') ? 'Voiture bloquée jusqu\'au départ (l\'hôte appuie sur <b>Entrée</b>)' : st.s === 'prep' && c.spec?.stunt && drv ? 'Voiture bloquée jusqu\'à « Action ! » (l\'hôte appuie sur <b>Entrée</b>)' : '');
+      hud.prompt(c.spec?.team != null && drv && (st.s === 'attente' || st.s === 'pose' || st.s === 'count') ? 'Voiture bloquée jusqu\'au départ (l\'hôte appuie sur <b>Entrée</b>)' : st.s === 'prep' && c.spec?.stunt && drv ? '<b>ESSAI À BLANC</b> : entraîne-toi, la voiture ne s\'abîme pas. <b>E</b> (sortir) = tout revient en place. Prêts ? Un joueur fait claquer le <b>clap</b> pour lancer la vraie prise' : '');
       let ctl;
       if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
-      else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket || c.spec.type === 'fusee' ? [['Maj', 'up', `Réacteur (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ...(c.spec.type === 'kangourou' ? [['Maj', 'jump', 'SAUT !']] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !st.cam && !st.photo ? [['F', 'camera', 'PHOTO (caméra sur pied)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket || c.spec.type === 'fusee' ? [['Maj', 'up', `Réacteur (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ...(c.spec.type === 'kangourou' ? [['Maj', 'jump', 'SAUT !']] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !this.camHolder() && !st.photo ? [['F', 'camera', 'PHOTO (appareil posé)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches (soulève un tremplin)'], ['Clic D', 'down', 'Descendre (le pose)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher (se soude au sol)' : 'Accrocher'], ...(c.attached ? [['R', 'rotate', 'Tourner la charge']] : []), ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       if (c.spec?.tank) ctl = this.tankCtl(me.seat.idx, st);
-      if (IS_MOBILE && this.isHost && st.s === 'prep' && drv) ctl.push(['Entrée', 'camera', 'ACTION !']);
+      if (IS_MOBILE && this.solo && st.s === 'prep' && drv) ctl.push(['Entrée', 'camera', 'ACTION !']);
       if (this.isHost && (st.gm || 'cascade') !== 'cascade') { const k = this.modeEnterLabel(st); if (k) ctl.push(['Entrée', 'camera', k]); }
       if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);
+      ctl.push(['Molette', 'camera', 'Montrer (ping)']);
       hud.controls(ctl);
       hud.speed(c.kind === 'car' ? Math.abs(c?.speed || 0) * 3.6 : null, c?.pannes.length ? c.pannes.map((p) => `⚠ ${PANNES[p] || p}`).join('<br>') : '', c.kind === 'car' ? c.gear : null, c.kind === 'car' ? c.rpm : 0);
     } else {
@@ -1620,28 +1909,34 @@ export class Game {
       const gmode = st.gm || 'cascade';
       const prepping = gmode === 'cascade' ? st.s === 'prep' || st.s === 'attente' : (gmode === 'trou' || gmode === 'coop') ? true : st.s === 'pose' || st.s === 'attente';
       let p = '';
-      if (me.mode === 'foot' && this.nearReset()) p = '<b>E</b> : bouton rouge (recommencer le niveau)';
-      else if (held >= 0) p = `Tu portes : <b>${PROPS[this.props[held].userData.type].name}</b> · <b>F</b> poser · <b>R</b> tourner`;
+      if (this.spotCtl) p = '🔦 <b>RÉGIE</b> : vise avec la souris pour éclairer la voiture · <b>E</b> quitter';
+      else if (this.nearDesk()) p = st.spot?.by && st.spot.by !== id ? `Régie occupée par ${esc(this.nameOf(st.spot.by))}` : '<b>E</b> : piloter les projecteurs (régie)';
+      else if (me.mode === 'foot' && this.nearReset()) p = '<b>E</b> : bouton rouge (recommencer le niveau)';
+      else if (held >= 0) p = `Tu portes : <b>${PROPS[this.props[held].userData.type].name}</b> · <b>F</b> poser · <b>R</b> tourner${this.props[held].userData.type === 'clap' && st.s === 'prep' ? ' · <b>Clic</b> : CLAP, ACTION !' : ''}`;
       else if (me.pushing > 0 && this.pushProp && !this.solo) p = 'Pousser un gros accessoire : il faut être au moins <b>2</b> (ou le chariot élévateur)';
+      else if (!n && me.mode === 'foot' && this.nearestCar(true)) { const o = this.nearestCar(true).spec.team, my = this.teamOf(this.myId()); p = `Voiture de l'équipe <b style="color:${TEAMS[o].css}">${TEAMS[o].name}</b> : prends une voiture <b style="color:${TEAMS[my].css}">${TEAMS[my].name}</b> (flèches au-dessus)`; }
       else if (n) p = `<b>E</b> : monter (${n.kind === 'car' ? (n.spec?.cible ? 'voiture cible' : !n.seats[0] ? 'conducteur' : 'passager') : ENGIN_NAME[n.kind]})`;
       else if (prepping && this.nearestSmall() >= 0) p = `<b>F</b> : porter ${PROPS[this.props[this.nearestSmall()].userData.type].name.toLowerCase()}`;
       else if (prepping && this.nearestBig() >= 0) p = `${PROPS[this.props[this.nearestBig()].userData.type].name} : soudé au sol, à déplacer avec la <b>grue</b>`;
-      else if (!prepping && !isCam && st.s === 'take' && !st.cam && !st.photo) p = '<b>Clic</b> : prendre la photo (caméra sur pied)';
+      else if (gmode === 'cascade' && !holdCam && me.mode === 'foot' && this.camIdx() >= 0 && !this.camHolder() && this.props[this.camIdx()] && this.props[this.camIdx()].position.distanceTo(me.pos) < 3 && (!st.cam || st.cam === id)) p = '<b>F</b> : reprendre l\'appareil photo';
+      else if (gmode === 'cascade' && !prepping && !holdCam && st.s === 'take' && !this.camHolder() && !st.photo) p = '<b>Clic</b> : déclencher l\'appareil posé';
       hud.prompt(p);
       const ctl = [['ZQSD', 'walk', 'Marcher'], ['Maj', 'run', 'Sprinter'], ['Espace', 'jump', 'Sauter'], ['E', 'door', 'Monter']];
       if (prepping && this.props.length) ctl.push(['F', 'lamp', held >= 0 ? 'Poser' : 'Porter un accessoire'], ...(held >= 0 ? [['R', 'rotate', 'Tourner l\'accessoire']] : []));
       if ((L.lamps || []).length) ctl.push(['F', 'lamp', carryingLamp ? 'Poser la lampe' : 'Prendre une lampe']);
-      if (isCam && (st.s === 'take' || st.s === 'count')) ctl.push(['Clic D', 'camera', 'Zoom'], ['Clic G', 'camera', 'PHOTO (une seule !)']);
-      if (this.isHost && st.s === 'prep') ctl.push(['Entrée', 'camera', 'ACTION ! (lancer la prise)']);
+      if (holdCam) ctl.push(['Clic G', 'camera', st.s === 'take' ? (st.photo || this.photoDone ? 'Photo prise ✔' : 'PHOTO (une seule !)') : 'Photo d\'essai (illimité)'], ['Clic D', 'camera', 'Zoom'], ['F', 'lamp', 'Poser l\'appareil (il photographie seul)']);
+      if (gmode === 'cascade' && st.s === 'prep') ctl.push(held >= 0 && this.props[held].userData.type === 'clap' ? ['Clic G', 'camera', '🎬 CLAP ! (lancer la prise)'] : ['F', 'camera', 'Le CLAP (au dépôt) lance la prise']);
       if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);
-      if (!isCam && st.s === 'take' && !st.cam && !st.photo && !this.photoDone) ctl.push(['Clic G', 'camera', 'PHOTO (caméra sur pied)']);
+      if (gmode === 'cascade' && (st.s === 'take' || prepping) && this.pyroList().length) ctl.push(['G', 'up', st.fire ? 'Feux d\'artifice allumés ✔' : st.s === 'take' ? 'ALLUMER LES FEUX D\'ARTIFICE' : 'Feux d\'artifice (pose-les avec F, G pendant la prise)']);
+      if (gmode === 'cascade' && !holdCam && st.s === 'take' && !this.camHolder() && !st.photo && !this.photoDone) ctl.push(['Clic G', 'camera', 'PHOTO (appareil posé)']);
       if (IS_MOBILE && this.isHost && gmode === 'cascade') ctl.push(['F5', 'flip', 'Niveaux']);
       if (this.isHost && gmode !== 'cascade') { const k = this.modeEnterLabel(st); if (k) ctl.push(['Entrée', 'camera', k]); }
       if (gmode === 'fossile' && this.fossil) {
         hud.prompt(this.fossil.prompt());
         ctl.length = 0;
-        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Utiliser l\'outil'], ['E', 'door', 'Ramasser · vendre · acheter · pupitre de la pince'], ['Tab', 'next', 'Outil suivant (1 petit marteau · 2 masse · 3 jet d\'eau · 4 pelle · 5 scanner)'], ['G', 'pray', 'Prier (à genoux)']);
+        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Utiliser l\'outil'], ['E', 'door', 'Prendre · verser · acheter · pupitre'], ['F', 'lamp', 'Poser l\'outil (sur la table ou par terre)'], ['G', 'pray', 'Prier'], ['Tab', 'next', 'Scores']);
       }
+      ctl.push(['Molette', 'camera', 'Montrer (ping)'], ...(IS_MOBILE ? [] : [['M', 'music', 'Volume du son']]));
       hud.controls(ctl);
       hud.speed(null);
     }
@@ -1652,29 +1947,45 @@ export class Game {
   }
 
   render() {
-    this.renderer.render(this.scene, this.camera);
-    // l'hôte garde la meilleure image de la caméra sur pied (photo automatique si personne ne déclenche)
-    const st = this.st;
-    if (this.isHost && st.s === 'take' && !st.photo && !st.cam && this.t - (this.candT || 0) > 0.3) {
+    const st = this.st, casc = (st.gm || 'cascade') === 'cascade';
+    // appareil posé : l'hôte garde sa meilleure photo de la prise (et filme le clip depuis lui)
+    const onStand = casc && st.s === 'take' && !this.camHolder() && this.camIdx() >= 0;
+    let standCam = null;
+    if (this.isHost && onStand && !st.photo && this.t - (this.candT || 0) > 0.3) {
       this.candT = this.t;
-      const cam = this.setupTripod(), sc = this.photoScore(cam);
-      if (sc.mult > (this.cand?.mult || 0) + 0.25) {
-        this.renderer.render(this.scene, cam);
-        this.cand = { img: this.capture(), mult: sc.mult, tags: [...sc.tags] };
-        this.renderer.render(this.scene, this.camera);
+      standCam = this.setupTripod();
+      const sc = this.photoScore(standCam);
+      if (sc.pts > (this.cand?.pts || 0) + 30) {
+        this.renderer.render(this.scene, standCam);
+        this.cand = { img: this.capture(), pts: sc.pts, tags: [...sc.tags], all: sc.all, allAir: sc.allAir };
       }
     }
+    // le clip de la prise (4 images par seconde, les 12 dernières secondes)
+    const rec = casc && st.s === 'take' && !this.replaySent && this.amRecorder();
+    if (rec && this.t - (this.repT || 0) > 0.25) {
+      this.repT = this.t;
+      const img = this.camHolder() ? null : this.replayFrame(standCam || this.setupTripod());
+      (this.replayBuf ||= []).push({ img, wait: !img });
+      if (this.replayBuf.length > 48) this.replayBuf.shift();
+    }
+    this.renderer.render(this.scene, this.camera);
+    if (this.replayBuf?.length && this.replayBuf[this.replayBuf.length - 1].wait) { const f = this.replayBuf[this.replayBuf.length - 1]; f.img = this.replayFrame(null); f.wait = false; }
     const ph = this.pendingPhoto;
     if (!ph) return;
     this.pendingPhoto = null;
     let cam = this.camera;
     if (ph.tripod) { cam = this.setupTripod(); this.renderer.render(this.scene, cam); }
-    const { mult, tags } = this.photoScore(cam);
+    const { pts, tags, all, allAir } = this.photoScore(cam);
     const img = this.capture();
     if (ph.tripod) this.renderer.render(this.scene, this.camera);
-    const name = ph.tripod ? 'Caméra sur pied' : this.myName;
+    if (ph.practice) { // photo d'essai : seulement pour moi, elle ne compte pas
+      A.flashPop(); this.hud.flash(0.6);
+      this.hud.polaroid(img, `ESSAI : ${pts} pts`, tags);
+      return;
+    }
+    const name = ph.tripod ? 'Appareil posé' : this.myName;
     this.net.broadcast('photoimg', { img, name });
-    this.net.act('photo', { mult, tags, name, auto: ph.tripod });
+    this.net.act('photo', { pts, tags, name, auto: ph.tripod, all, allAir });
   }
   resize() { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); }
 }

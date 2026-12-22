@@ -18,6 +18,7 @@
     <div id="lobby-home">
       <label class="name">Ton nom <input id="pname" maxlength="16" placeholder="Cascadeur"></label>
       <div class="gmode"><span>Mode :</span><button data-gm="fossile">🦴 Rocher à fossiles <small>NOUVEAU</small></button><button data-gm="cascade">🎬 Cascades</button><button data-gm="trou">🕳️ Course au trou</button><button data-gm="chars">🏁 Course de chars</button><button data-gm="coop">🤝 Crash-Trou coop</button><button data-gm="tank">🚔 Tank contre la police</button></div>
+      <p id="partie" class="small hidden"></p>
       <div class="btns">
         <button id="solo">Jouer seul</button>
         <button id="testmode">Choisir le niveau</button>
@@ -73,6 +74,8 @@
     <div id="vignette"></div>
     <div id="flash"></div>
     <div id="click-to-play" class="hidden">Clique pour jouer</div>
+    <button id="son-btn" class="hidden" title="Volume du son">🎵</button>
+    <div id="son" class="hidden"><div id="son-mus"><label for="son-vol">🎵 Musique <b id="son-val"></b></label><input id="son-vol" type="range" min="0" max="100" step="5"></div><label for="bruit-vol">🔊 Bruitages et voix <b id="bruit-val"></b></label><input id="bruit-vol" type="range" min="0" max="100" step="5"><small>M : ouvrir ou fermer</small></div>
     <div id="lvmenu" class="hidden"><div class="box"><h2>Choisir un niveau</h2><div id="lvmenu-list" class="lvgrid"></div><p class="small">F5 ou Échap pour fermer</p><button id="lvmenu-close">Fermer</button></div></div>
   </div>
 
