@@ -20,6 +20,7 @@ export const PROPS = {
     name: 'Tremplin vrille', big: true, mass: 380, hx: 2.2, hz: 3.25, top: 2.4, min: 80,
     pts: [[-2.2, 0, -3.25], [2.2, 0, -3.25], [-2.2, 0, 3.25], [2.2, 0, 3.25], [2.2, 2.4, 3.25], [-2.2, 0.15, 3.25]],
   },
+  bloc: { name: 'Bloc de béton', big: true, mass: 900, W: 2.4, prof: [[-1.2, 0], [1.2, 0], [1.2, 1.2], [-1.2, 1.2]], hx: 1.2, hz: 1.2, top: 1.2 },
   carton: { name: 'Carton', mass: 8, box: [0.4, 0.4, 0.4], hx: 0.4, hz: 0.4, top: 0.8 },
   baril: { name: 'Baril explosif', mass: 30, box: [0.3, 0.45, 0.3], hx: 0.3, hz: 0.3, top: 0.9 },
   trepied: { name: 'Caméra sur pied', mass: 15, box: [0.35, 0.85, 0.35], hx: 0.35, hz: 0.35, top: 1.7 },
@@ -84,7 +85,13 @@ function mats() {
 export function makePropMesh(type) {
   const P = PROPS[type], m = mats();
   const g = new THREE.Group();
-  if (P.prof) {
+  if (type === 'bloc') {
+    // bloc de béton à emboîter : cube gris avec des plots dessus (on empile les structures dessus avec la grue)
+    const conc = mat({ color: 0x9a9890, roughness: 0.95 });
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 2.4).translate(0, 0.6, 0), conc));
+    for (const x of [-0.6, 0.6]) for (const z of [-0.6, 0.6]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.1, 14), conc); st.position.set(x, 1.25, z); g.add(st); }
+    const band = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.18, 2.42), m.hazard); band.position.y = 0.12; g.add(band);
+  } else if (P.prof) {
     // tremplin : planches sur le dessus, bandes de danger sur les côtés
     const shape = new THREE.Shape(P.prof.map(([z, y]) => new THREE.Vector2(z, y)));
     const geo = new THREE.ExtrudeGeometry(shape, { depth: P.W, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(P.W / 2, 0, 0);

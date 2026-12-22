@@ -205,3 +205,10 @@ body.mobile #hud #result .box { max-height: 92vh; overflow: auto; }
 .gmode span { opacity: .8; margin-right: 4px; }
 .gmode button { opacity: .55; font-size: .9em; padding: 7px 12px; }
 .gmode button.on { opacity: 1; outline: 3px solid #ffd21a; }
+
+#viewfinder.practice .c { border-color: #7fd4ff; }
+#viewfinder.practice .rec { color: #7fd4ff; animation: none; }
+#polaroid .ptags { margin: 4px 0 0; padding: 0 0 0 14px; font-size: 12px; text-align: left; }
+#result .replay { position: relative; margin-top: 8px; }
+#result .replay img { width: 100%; display: block; border: 3px solid #222; }
+#result .replay span { position: absolute; left: 6px; top: 4px; color: #fff; font-weight: 900; font-size: 12px; text-shadow: 0 1px 3px #000; }

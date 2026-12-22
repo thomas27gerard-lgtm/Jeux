@@ -425,7 +425,8 @@ export class Arena {
       this.colliders.push({ x, y: 0.9, z, hx: 0.35, hy: 0.9, hz: 0.35 });
       this.cams.push({ g, yaw, pitch, rec, aimYaw: 0, aimPitch: 0 });
     };
-    for (const [x, z] of [[H.hx + 1.5, -H.hz - 1.5], [H.hx + 1.5, H.hz + 1.5], [-H.hx - 1.5, -H.hz - 1.5], [-H.hx - 1.5, H.hz + 1.5], [-H.hx - 3, 0], ...(ARENA.mode === 'aero' ? [[30, -16], [30, 16]] : [])]) camRig(H.x + x, H.z + z);
+    // Cascades : plus de caméras fixes (il n'y a que l'appareil photo du caméraman)
+    if (ARENA.mode !== 'aero') for (const [x, z] of [[H.hx + 1.5, -H.hz - 1.5], [H.hx + 1.5, H.hz + 1.5], [-H.hx - 1.5, -H.hz - 1.5], [-H.hx - 1.5, H.hz + 1.5], [-H.hx - 3, 0]]) camRig(H.x + x, H.z + z);
   }
 
   // écran géant : numéro d'essai, chrono, voitures
