@@ -3,12 +3,14 @@
 // Déroulement d'un niveau : 'prep' (on installe le décor) -> 'count' (Moteur… Action !) -> 'take' (la prise)
 // -> 'result' (la photo et les points) -> niveau suivant (réussi) ou on recommence (raté).
 import * as THREE from 'three';
+import { reflets } from './matieres.js';
 import { IS_MOBILE } from './touch.js';
 import { GM_NAMES, TEAMS, CHARS_LAPS, CHARS_WIN, CHAR_PROPS, trouLevel, charsLevel, charsAI, charsGift, ringAngle, lapsOf, charsType, coopLevel, COOP_LEVELS } from './modes.js';
 import { Arena } from './arena.js';
 import { CarMesh } from './carmesh.js';
 import { EnginMesh } from './enginmesh.js';
 import { Dummy, makeHandCam } from './dummy.js';
+import { Moine } from './moine.js';
 import { CAR_TYPES, typeOrder } from './cartypes.js';
 import { Fx } from './fx.js';
 import { Physics, VEH } from './physics.js';
@@ -44,6 +46,7 @@ export class Game {
     // l'appareil photo du caméraman, tenu en main (vue subjective)
     this.handCam = makeHandCam(); this.handCam.position.set(0.3, -0.27, -0.55); this.handCam.rotation.set(0.05, -0.12, 0); this.handCam.visible = false;
     this.camera.add(this.handCam);
+    if (gm === 'fossile' || !solo) reflets(renderer); // avant le décor : les métaux de la cathédrale en ont besoin
     this.arena = new Arena(this.scene);
     this.fx = new Fx(this.scene);
     this.voice = new Voice(hud);
@@ -85,6 +88,7 @@ export class Game {
     n.on('fsold', (m) => this.fossil?.card(m));
     n.on('fbuy', (m) => this.fossil?.onBuy(m));
     n.on('fcall', (m) => this.fossil?.onCall(m));
+    n.on('fseau', (m) => this.fossil?.onSeau(m));
     n.on('need-sync', () => { this.foSyncT = 0; });
     n.on('shot', (m) => { if ((m.ids || []).includes(this.myId()) && this.me.mode === 'foot') { this.hud.big('TOUCHÉ !', '#ff4040', 2, 'La police t\'a eu. Reste dans le char !'); this.hud.hit(); this.shake = 1; A.fail(); this.respawn(); } });
     n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
@@ -96,7 +100,7 @@ export class Game {
     const gm = st.gm || 'cascade';
     if (gm !== 'cascade') {
       const key = `${gm}|${st.gen}|${st.seed}|${st.lv}`;
-      if (this._lk !== key) { this._lk = key; this._lc = gm === 'fossile' ? { name: GM_NAMES.fossile, arena: 'lab', fossile: true, cars: [], boxes: [], cones: [], propList: [], lamps: [] } : gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : gm === 'tank' ? tankLevel(st) : charsLevel(st); }
+      if (this._lk !== key) { this._lk = key; this._lc = gm === 'fossile' ? { name: GM_NAMES.fossile, arena: 'cathedrale', fossile: true, cars: [], boxes: [], cones: [], propList: [], lamps: [] } : gm === 'trou' ? trouLevel(st) : gm === 'coop' ? coopLevel(st) : gm === 'tank' ? tankLevel(st) : charsLevel(st); }
       return this._lc;
     }
     if (this._lk !== st.lv) {
@@ -818,8 +822,8 @@ export class Game {
     if (gm === 'fossile') {
       const fo = st.fo || {}, F = this.fossil, fos = F?.fos || [];
       const done = fos.filter((f) => f.s >= 1).length;
-      hud.top(`${GM_NAMES.fossile} <span class="phase">ROCHER N°${fo.n || 1}</span>`, '', `Fossiles sortis : <b>${done} / ${fos.length}</b> · caisse commune : <b>${Math.round(fo.money || 0)} 💰</b>`, false);
-      this.arena.drawScreen({ title: `ROCHER N°${fo.n || 1}`, timer: `${Math.round(fo.money || 0)}`, cars: 'CRÉDITS DU MUSÉE', note: `${done} / ${fos.length} fossiles · tapez, déterrez, vendez !`, color: '#ffd21a' });
+      hud.top(`${GM_NAMES.fossile} <span class="phase">ROCHER N°${fo.n || 1}</span>`, '', `Trésors sortis : <b>${done} / ${fos.length}</b> · caisse commune : <b>${Math.round(fo.money || 0)} 💰</b>`, false);
+      this.arena.drawScreen({ title: `ROCHER N°${fo.n || 1}`, timer: `${Math.round(fo.money || 0)}`, cars: 'CRÉDITS DU MUSÉE', note: `${done} / ${fos.length} trésors · tapez, déterrez, vendez !`, color: '#ffd21a' });
       hud.wait(false);
       return;
     }
@@ -921,6 +925,7 @@ export class Game {
     const L = this.lvl(st);
     this.arena.buildLevel(L);
     this.arena.setDark(!!L.dark);
+    this.renderer.toneMappingExposure = L.arena === 'cathedrale' ? 1.3 : 1.0;
     if (L.fossile) this.ensureFossil().addColliders(this.arena);
     else if (this.fossil) { this.fossil.dispose(); this.fossil = null; }
     for (const c of this.cars) c.dispose();
@@ -1113,7 +1118,7 @@ export class Game {
     if (this.pT <= 0 && this.net.online) {
       this.pT = 1 / 15;
       const p = me.pos;
-      this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName });
+      this.net.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +me.yaw.toFixed(2), m: me.mode, sp: +me.speed.toFixed(1), slot: this.mySlot, n: this.myName, pr: this.fossil?.praying ? 1 : 0, tl: this.fossil?.tool ?? 0 });
     }
     this.updateVisuals(dt);
     this.updateHud(dt);
@@ -1126,7 +1131,7 @@ export class Game {
     if (input.seatPressed != null) {
       let to = input.seatPressed;
       if (to === 'next') { to = -1; for (let k = 1; k < 4; k++) { const j = (idx + k) % 4; if (!c.seats[j]) { to = j; break; } } }
-      if (to >= 0 && to !== idx) { if (c.seats[to]) this.hud.big('Poste occupé', '#ff7a6a', 1.2); else this.net.act('seat', { car: c.id, idx: to }); }
+      if (to >= 0 && to < 4 && to !== idx) { if (c.seats[to]) this.hud.big('Poste occupé', '#ff7a6a', 1.2); else this.net.act('seat', { car: c.id, idx: to }); }
     }
     this.camZoom = idx === 1 && input.mouseR;
     if (idx === 1 || idx === 2) {
@@ -1327,11 +1332,20 @@ export class Game {
     return best;
   }
 
+  // le personnage qui va avec le mode : un moine pour le rocher à fossiles, un mannequin de crash test ailleurs
+  perso(actuel, slot, nom) {
+    const moine = this.st.gm === 'fossile';
+    if (actuel && !!actuel.moine === moine) return actuel;
+    actuel?.dispose();
+    const d = new (moine ? Moine : Dummy)(this.scene, slot, nom); d.moine = moine;
+    return d;
+  }
+
   receivePlayer(m) {
     if (m.from === this.net.id) return;
     let d = this.dummies.get(m.from);
-    if (!d) { d = { d: new Dummy(this.scene, m.slot ?? 0, m.n || 'Joueur'), pos: new THREE.Vector3(m.x, m.y, m.z), yaw: m.yaw }; this.dummies.set(m.from, d); }
-    d.target = new THREE.Vector3(m.x, m.y, m.z); d.tyaw = m.yaw; d.mode = m.m; d.sp = m.sp; d.slot = m.slot ?? 0;
+    if (!d) { d = { d: this.perso(null, m.slot ?? 0, m.n || 'Joueur'), n: m.n || 'Joueur', slot: m.slot ?? 0, pos: new THREE.Vector3(m.x, m.y, m.z), yaw: m.yaw }; this.dummies.set(m.from, d); }
+    d.target = new THREE.Vector3(m.x, m.y, m.z); d.tyaw = m.yaw; d.mode = m.m; d.sp = m.sp; d.slot = m.slot ?? 0; d.pr = m.pr ? 1 : 0; d.tl = m.tl | 0;
   }
 
   // ---------- la photo ----------
@@ -1433,6 +1447,7 @@ export class Game {
     if (this.st.gm === 'tank') this.tankVisuals(dt);
     const seatOf = (id) => { for (const c of this.cars) { const i = (c.seats || []).indexOf(id); if (i >= 0) return { c, i }; } return null; };
     for (const [id, d] of this.dummies) {
+      d.d = this.perso(d.d, d.slot || 0, d.n);
       const s = seatOf(id);
       if (s) {
         d.d.group.position.copy(s.c.seatBase(s.i));
@@ -1445,16 +1460,20 @@ export class Game {
       d.d.group.position.copy(d.pos);
       d.d.group.quaternion.setFromEuler(new THREE.Euler(0, d.yaw + Math.PI, 0));
       d.d.setCam(id === this.st.cam && (this.st.gm || 'cascade') === 'cascade');
-      d.d.pose(d.mode === 'fly' ? 'fly' : 'walk', dt, d.sp || 0);
+      d.d.pose(d.pr ? 'pray' : d.mode === 'fly' ? 'fly' : 'walk', dt, d.sp || 0);
     }
     if (this.fossil && this.st.gm === 'fossile') this.fossil.dummyPose(dt);
-    const md = this.myDummy;
+    const md = (this.myDummy = this.perso(this.myDummy, this.mySlot, this.myName));
     if (this.me.mode === 'seat' && this.cars[this.me.seat.car]) {
       const c = this.cars[this.me.seat.car];
       md.group.visible = true; md.head.visible = this.chase; md.label.visible = false;
       md.group.position.copy(c.seatBase(this.me.seat.idx));
       md.group.quaternion.copy(c.quat);
       md.pose('sit', dt, 0, this.me.seat.idx === 0);
+    } else if (this.fossil?.praying && this.me.mode === 'foot') { // je prie : on me voit à genoux (vue de l'extérieur)
+      md.group.visible = true; md.head.visible = true; md.label.visible = false;
+      md.group.position.copy(this.me.pos); md.group.quaternion.setFromEuler(new THREE.Euler(0, this.me.yaw + Math.PI, 0));
+      md.pose('pray', dt);
     } else md.group.visible = false;
     // accessoire que je porte : devant moi (sans attendre l'hôte)
     const held = this.heldProp();
@@ -1468,7 +1487,8 @@ export class Game {
     this.updateLamps(t);
     this.fx.update(dt);
     this.arena.focus = this.camera.position;
-    this.arena.update(dt, t, this.cars.map((c) => c.pos), this.voice.speaking);
+    this.scene.userData.bufH = this.renderer.domElement.height; this.arena.cathSound = A.cathDrip;
+    this.arena.update(dt, t, this.cars.map((c) => c.pos), this.voice.speaking, this.camera);
   }
 
   updateLamps(t) {
@@ -1526,6 +1546,11 @@ export class Game {
       }
       fov = 75 + Math.min(18, Math.abs(c.speed) * 0.4);
       if (tankAim) fov = this.camZoom ? 22 : 72;
+    } else if (this.fossil?.praying && me.mode === 'foot') {
+      // à genoux : la caméra passe derrière, un peu au-dessus (on tourne autour avec la souris)
+      const want = new THREE.Vector3(Math.sin(me.yaw) * 3.4, 2.3, Math.cos(me.yaw) * 3.4).add(me.pos);
+      this.camPos.lerp(want, Math.min(1, dt * 5)); cam.position.copy(this.camPos);
+      cam.lookAt(me.pos.clone().add(new THREE.Vector3(0, 0.8, 0)));
     } else {
       me.eye(cam.position);
       const roll = me.mode === 'fly' ? this.t * 7 : 0;
@@ -1615,7 +1640,7 @@ export class Game {
       if (gmode === 'fossile' && this.fossil) {
         hud.prompt(this.fossil.prompt());
         ctl.length = 0;
-        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Marteau'], ['Clic D', 'pick', 'Pic précis (n\'abîme pas les fossiles)'], ['E', 'door', 'Ramasser · vendre · acheter · appeler un rocher']);
+        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Utiliser l\'outil'], ['E', 'door', 'Ramasser · vendre · acheter · pupitre de la pince'], ['Tab', 'next', 'Outil suivant (1 petit marteau · 2 masse · 3 jet d\'eau · 4 pelle · 5 scanner)'], ['G', 'pray', 'Prier (à genoux)']);
       }
       hud.controls(ctl);
       hud.speed(null);

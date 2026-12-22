@@ -398,3 +398,93 @@ export function crack(pos, snd = 0, n = 1) {
     noise(0.01 + Math.random() * 0.025, { type: 'bandpass', freq: (snd === 2 ? 3500 : 2200) + Math.random() * 3500, q: 3, gain: 0.05 + Math.random() * 0.09, at, attack: 0.001, dest: p });
   }
 }
+
+// ---------- cathédrale de Lindomitus : musique et ambiance ----------
+let music = null, musicWant = false;
+// la bande son (fichier copié depuis le PC de Thomas, jamais sur GitHub) ; s'il manque, rien ne joue
+export function playMusic(url = 'assets/music/lindomitus.mp3', vol = 0.32) {
+  musicWant = true;
+  if (!music) {
+    music = new Audio(url); music.loop = true; music.preload = 'auto';
+    music.addEventListener('error', () => { music = null; });
+    // si le navigateur refuse de jouer avant un clic, on réessaie au premier clic
+    const retry = () => { if (musicWant && music?.paused) music.play().catch(() => {}); };
+    addEventListener('pointerdown', retry); addEventListener('keydown', retry);
+  }
+  music.volume = vol;
+  music.play().catch(() => {});
+}
+export function stopMusic() { musicWant = false; music?.pause(); }
+// une goutte qui tombe quelque part dans la nef, avec l'écho de la cathédrale
+export function cathDrip() {
+  if (!ctx) return;
+  const f = 1400 + Math.random() * 900, g = 0.05 + Math.random() * 0.04;
+  for (let k = 0; k < 4; k++) tone(f, 0.09, { type: 'sine', gain: g * 0.55 ** k, to: f * 0.6, at: k * 0.23 });
+  if (Math.random() < 0.25) noise(2.2, { type: 'bandpass', freq: 180 + Math.random() * 120, q: 3, gain: 0.05, attack: 0.6, sweep: 90, at: 0.3 }); // grincement lointain du métal
+}
+
+// la gelée bleue qui gicle sous le marteau (splotch gluant, un peu exagéré)
+export function squelch(pos, k = 1) {
+  if (!ctx) return;
+  const p = panner(pos), j = 0.85 + Math.random() * 0.3;
+  noise(0.22 * k + 0.08, { type: 'lowpass', freq: 1400 * j, sweep: 220, gain: 0.35 * k, attack: 0.004, dest: p });
+  tone(320 * j, 0.14, { type: 'sine', gain: 0.22 * k, to: 90, attack: 0.003, dest: p });
+  tone(180 * j, 0.1, { type: 'triangle', gain: 0.12 * k, to: 420, at: 0.06, dest: p }); // le « bloup » qui remonte
+}
+
+// le jet d'eau sous pression (un souffle sifflant, joué par petites rafales)
+export function spray(pos) {
+  if (!ctx) return;
+  const p = panner(pos);
+  noise(0.13, { type: 'highpass', freq: 2600 + Math.random() * 600, gain: 0.07, attack: 0.01, dest: p });
+  noise(0.13, { type: 'bandpass', freq: 900, q: 0.7, gain: 0.04, attack: 0.01, dest: p });
+}
+// changer d'outil : un petit cliquetis
+export function toolSwitch() { if (!ctx) return; tone(700, 0.04, { type: 'square', gain: 0.04 }); noise(0.03, { type: 'highpass', freq: 3000, gain: 0.06, at: 0.03 }); }
+// la prière : un accord de chœur grave qui monte doucement et résonne
+export function chant() {
+  if (!ctx) return;
+  for (const [f, g] of [[110, 0.07], [164.8, 0.05], [220, 0.045], [277.2, 0.03], [329.6, 0.025]]) for (const d of [-0.6, 0.6]) tone(f + d, 3.2, { type: 'sine', gain: g, attack: 0.9 });
+  tone(55, 3.4, { type: 'triangle', gain: 0.05, attack: 1.2 });
+}
+// une offrande acceptée : une cloche grave puis un chœur lumineux qui monte
+export function idolSing() {
+  if (!ctx) return;
+  tone(98, 2.6, { type: 'sine', gain: 0.35, to: 96 }); tone(196.5, 2.0, { type: 'sine', gain: 0.12 }); tone(294, 1.6, { type: 'triangle', gain: 0.06 });
+  for (const [f, g, at] of [[261.6, 0.06, 0.15], [329.6, 0.05, 0.3], [392, 0.05, 0.45], [523.3, 0.04, 0.6], [659.3, 0.03, 0.75]]) for (const d of [-0.8, 0.8]) tone(f + d, 2.6, { type: 'sine', gain: g, attack: 0.5, at });
+}
+// la manivelle du chariot : des cliquets
+export function crank(pos) {
+  if (!ctx) return; const p = panner(pos);
+  for (let k = 0; k < 14; k++) { noise(0.02, { type: 'bandpass', freq: 2400, q: 3, gain: 0.25, attack: 0.001, at: k * 0.11, dest: p }); tone(180, 0.05, { type: 'square', gain: 0.05, at: k * 0.11, dest: p }); }
+  tone(60, 2.4, { type: 'sawtooth', gain: 0.05, to: 45, attack: 0.3, at: 0.4, dest: p }); noise(2.2, { type: 'lowpass', freq: 300, gain: 0.25, attack: 0.3, at: 0.4, dest: p });
+}
+// le scanner : un « ping » de sonar court, puis l'écho de chaque artefact trouvé
+export function sonar() {
+  if (!ctx) return;
+  tone(1850, 0.09, { type: 'sine', gain: 0.22, attack: 0.002 }); tone(1850, 0.5, { type: 'sine', gain: 0.05, at: 0.1, attack: 0.01 });
+  noise(0.05, { type: 'bandpass', freq: 1800, q: 8, gain: 0.08, at: 0.02 });
+}
+export function sonarEcho(at, pitch = 1) {
+  if (!ctx) return;
+  tone(1300 * pitch, 0.07, { type: 'sine', gain: 0.14, at, attack: 0.002 }); tone(2600 * pitch, 0.05, { type: 'sine', gain: 0.04, at, attack: 0.002 });
+}
+
+// le grand grondement (vente, nouveau rocher) : basse profonde + roulement de pierre
+export function rumble() {
+  if (!ctx) return;
+  tone(38, 3.2, { type: 'sine', gain: 0.7, to: 26, attack: 0.05 }); tone(55, 2.4, { type: 'triangle', gain: 0.25, to: 34, attack: 0.05 });
+  noise(3.0, { type: 'lowpass', freq: 260, gain: 0.8, attack: 0.08, sweep: 90 }); noise(1.2, { type: 'bandpass', freq: 900, q: 0.7, gain: 0.15, attack: 0.02, at: 0.2 });
+}
+// le niveau des basses de la musique (0..1), pour faire respirer les lumières
+let musicAn = null, musicBuf = null;
+export function musicLevel() {
+  if (!ctx || !music || music.paused) return 0;
+  if (!musicAn) {
+    try { const src = ctx.createMediaElementSource(music); musicAn = ctx.createAnalyser(); musicAn.fftSize = 512; musicAn.smoothingTimeConstant = 0.85; src.connect(musicAn); musicAn.connect(ctx.destination); musicBuf = new Uint8Array(musicAn.frequencyBinCount); }
+    catch { musicAn = false; }
+  }
+  if (!musicAn) return 0;
+  musicAn.getByteFrequencyData(musicBuf);
+  let s = 0; for (let i = 1; i < 24; i++) s += musicBuf[i]; return s / (23 * 255);
+}

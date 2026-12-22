@@ -4,6 +4,7 @@
 // redonnent exactement la surface lisse du rocher (on ne voit pas les morceaux) ; quand un morceau part,
 // on voit ses vraies faces cassées.
 import * as THREE from 'three';
+import { DETAIL_GLSL, packPret } from './matieres.js';
 import { edgeTable, triTable } from 'three/examples/jsm/objects/MarchingCubes.js';
 
 // coins du cube et arêtes (même ordre que three.js)
@@ -288,10 +289,47 @@ if (vDmg > 0.001) {
     }
   };
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0 });
-  mat.onBeforeCompile = (sh) => inject(sh, true);
+  mat.onBeforeCompile = (sh) => { inject(sh, true); glowInject(sh); pierreInject(sh); };
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => inject(sh, false);
   return { mat, depth };
+}
+
+// le grain de vraie pierre : roche noire sur la croûte, pierre verte dans les cassures (edge = 1).
+// Les couleurs des couches restent lisibles (elles disent la matière), et ce qui brille n'est pas touché.
+function pierreInject(sh) {
+  const C = packPret('dark_rock'), I = packPret('rock059'); if (!C || !I) return;
+  sh.uniforms.uCroute = { value: C.map }; sh.uniforms.uCoeur = { value: I.map };
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLn;').replace('#include <begin_vertex>', 'vLn = normal;\n#include <begin_vertex>');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>\nvarying vec3 vLn; uniform sampler2D uCroute, uCoeur; float hautP;${DETAIL_GLSL}`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+{
+  vec2 ud = uvDirect(vLp, vLn);
+  float dedans = step(0.99, vEdge);
+  vec3 tc = dedans > 0.5 ? texture2D(uCoeur, ud * 1.5).rgb : texture2D(uCroute, ud * 1.1).rgb;
+  float l = dot(tc, vec3(0.3, 0.59, 0.11)), g = clamp(l / mix(0.018, 0.11, dedans), 0.0, 2.6);
+  float lb = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+  vec3 net = diffuseColor.rgb * (0.35 + 0.65 * g);
+  vec3 vert = mix(net, tc * vec3(0.8, 1.15, 0.85) * (0.35 + lb * 4.0), 0.5 * dedans);
+  diffuseColor.rgb = mix(vert, diffuseColor.rgb, gk);
+  // la hauteur est lue dans une version plus floue de l'image, sinon le relief scintille en petits points
+  vec3 th = dedans > 0.5 ? texture2D(uCoeur, ud * 1.5, 1.6).rgb : texture2D(uCroute, ud * 1.1, 1.6).rgb;
+  hautP = clamp(dot(th, vec3(0.3, 0.59, 0.11)) / mix(0.018, 0.11, dedans), 0.0, 2.6) * 0.009;
+  roughnessFactor = clamp(1.05 - g * 0.28, 0.42, 1.0); // les arêtes claires sont humides
+}`)
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = bosseler(normal, -vViewPosition, hautP);');
+}
+
+// les couleurs de sommet au-dessus de 1 (r, g et b) veulent dire « ça brille » : 1 + la couleur de la lueur
+export function glowInject(sh) {
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <color_fragment>', `#include <color_fragment>
+float gk = smoothstep(0.9, 1.0, min(vColor.r, min(vColor.g, vColor.b)));
+vec3 gc = max(vColor.rgb - 1.0, 0.0);
+diffuseColor.rgb = mix(min(diffuseColor.rgb, vec3(1.0)), gc * 0.35, gk);`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += gc * gk * 2.6;`);
 }
 
 // ---------- redécoupage : un gros bloc touché se fend en petits morceaux ----------

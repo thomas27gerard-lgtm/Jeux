@@ -9,7 +9,7 @@ export const IS_MOBILE = /[?&]pc\b/.test(q) ? false
 // touche du jeu -> ce que fait le bouton (code clavier, ou souris)
 const MAP = {
   Espace: 'Space', E: 'KeyE', F: 'KeyF', R: 'KeyR', H: 'KeyH', C: 'KeyC', X: 'KeyX', Maj: 'ShiftLeft', 'Entrée': 'Enter',
-  'Clic G': 'mouseL', 'Clic D': 'mouseR', F5: 'F5', Tab: 'Tab',
+  'Clic G': 'mouseL', 'Clic D': 'mouseR', F5: 'F5', Tab: 'Tab', G: 'KeyG',
 };
 // boutons gardés enfoncés (les autres : un appui)
 const HOLD = new Set(['Space', 'ShiftLeft', 'mouseL', 'mouseR', 'KeyH']);

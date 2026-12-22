@@ -23,6 +23,8 @@ const MODES = {
   ring: { A: { hx: 76, hz: 46, wallH: 9 }, H: { x: 0, z: 0, hx: 7, hz: 5 }, R: { x: 0, z: -400 } },
   // mode Tank : grande campagne la nuit (pas de trou)
   champs: { A: { hx: 150, hz: 150, wallH: 2.5 }, H: { x: 0, z: -5000, hx: 1, hz: 1 }, R: { x: 0, z: -4000 } },
+  // Rocher à fossiles : la cathédrale de Lindomitus (pas de trou)
+  cathedrale: { A: { hx: 40, hz: 20, wallH: 12 }, H: { x: 0, z: -5000, hx: 1, hz: 1 }, R: { x: 0, z: -4000 } },
 };
 // change de décor (renvoie true si ça change). Tout le monde lit ARENA, HOLE, RESET_BUTTON en direct.
 export function setArenaMode(mode = 'aero') {
@@ -56,8 +58,8 @@ export function baseBoxes() {
   const x0 = -hx, x1 = hx, z0 = -hz, z1 = hz;
   const hxl = H.x - H.hx, hxr = H.x + H.hx, hzl = H.z - H.hz, hzr = H.z + H.hz;
   const slab = (ax, bx, az, bz) => b.push({ kind: 'floor', x: (ax + bx) / 2, y: -t / 2, z: (az + bz) / 2, hx: (bx - ax) / 2, hy: t / 2, hz: (bz - az) / 2 });
-  if (ARENA.mode === 'champs') {
-    // les champs : un seul grand sol, des haies tout autour
+  if (ARENA.mode === 'champs' || ARENA.mode === 'cathedrale') {
+    // les champs (et la cathédrale) : un seul grand sol, des haies tout autour
     slab(x0, x1, z0, z1);
     b.push({ kind: 'wall', x: 0, y: wallH / 2, z: -hz - 0.5, hx: hx + 1, hy: wallH / 2, hz: 0.5 });
     b.push({ kind: 'wall', x: 0, y: wallH / 2, z: hz + 0.5, hx: hx + 1, hy: wallH / 2, hz: 0.5 });
@@ -254,6 +256,7 @@ export function unlockedBefore(lv) { return LEVELS.slice(0, lv).map((l) => l.unl
 // points d'apparition des mannequins (devant les hangars)
 export function spawnPoint(i) {
   const t = i % 2, k = Math.floor(i / 2);
+  if (ARENA.mode === 'cathedrale') return { x: 12 + k * 1.5, z: (t ? 1 : -1) * (1.8 + k * 1.2), yaw: Math.PI / 2 };
   if (ARENA.mode === 'lab') return { x: 63.5, z: (t ? 1 : -1) * (6 + k * 2.5), yaw: Math.PI / 2 };
   if (ARENA.mode === 'champs') return { x: 7 + (i % 2) * 2.5, z: -4 + Math.floor(i / 2) * 2.5, yaw: -Math.PI / 2 };
   if (ARENA.mode === 'ring') { const d = RING.depots[t]; return { x: d.x + (t ? -1 : 1) * (4 + k * 2.5), z: d.z, yaw: t ? Math.PI / 2 : -Math.PI / 2 }; }

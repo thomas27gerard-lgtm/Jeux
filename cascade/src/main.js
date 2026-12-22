@@ -6,6 +6,7 @@ import { Net } from './net.js';
 import { DUMMY_CSS } from './dummy.js';
 import * as A from './audio.js';
 import { loadModels } from './assets.js';
+import { loadMatieres } from './matieres.js';
 import { LEVELS } from './levels.js';
 import { IS_MOBILE, setupTouch, goFullscreen } from './touch.js';
 
@@ -70,7 +71,7 @@ $('enter').onclick = () => start(false);
 $('start').onclick = () => { startFlag = true; };
 net.on('status', (s) => { if (s === 'perdu') hud.big('Connexion perdue', '#f88', 4); });
 
-let modelsReady = loadModels().catch(() => {});
+let modelsReady = Promise.all([loadModels(), loadMatieres()]).catch(() => {});
 async function start(solo, startLv = 0, gm = gmSel) {
   await modelsReady;
   $('title').classList.add('hidden');
@@ -120,7 +121,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyG') mineFlag = true;
     if (e.code === 'KeyP') prevFlag = true;
     if (e.code === 'Tab') seatFlag = 'next';
-    if (/^Digit[1-4]$/.test(e.code)) seatFlag = +e.code.slice(5) - 1;
+    if (/^Digit[1-5]$/.test(e.code)) seatFlag = +e.code.slice(5) - 1;
   }
   if (e.code === 'Tab') e.preventDefault();
   keys.add(e.code);

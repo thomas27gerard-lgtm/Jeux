@@ -7,7 +7,7 @@ import * as CANNON from 'cannon-es';
 import { RING, ARENA, barrier } from './levels.js';
 import { CAR_TYPES, TYPE_KEYS, typeOrder } from './cartypes.js';
 
-export const GM_NAMES = { cascade: 'Cascades', trou: 'Course au trou', chars: 'Course de chars', coop: 'Crash-Trou coop', tank: 'Tank contre la police', fossile: 'Rocher à fossiles' };
+export const GM_NAMES = { cascade: 'Cascades', trou: 'Course au trou', chars: 'Course de chars', coop: 'Crash-Trou coop', tank: 'Tank contre la police', fossile: 'Gloire à Lindomitus' };
 export const TEAMS = [
   { name: 'ORANGE', hex: 0xff7a1a, css: '#ff8a2a' },
   { name: 'BLEU', hex: 0x2d7cff, css: '#5a9cff' },
