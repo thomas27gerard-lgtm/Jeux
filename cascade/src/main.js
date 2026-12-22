@@ -8,6 +8,7 @@ import * as A from './audio.js';
 import { loadModels } from './assets.js';
 import { loadMatieres } from './matieres.js';
 import { LEVELS } from './levels.js';
+import { lireSauvegarde, effacerSauvegarde, ROMAIN } from './quete.js';
 import { IS_MOBILE, setupTouch, goFullscreen } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
@@ -32,7 +33,13 @@ const err = (m) => { $('lobby-err').textContent = m; };
 // mode de jeu choisi sur l'écran titre (solo et « Créer une partie ») ; ceux qui rejoignent suivent l'hôte
 let gmSel = new URLSearchParams(location.search).get('mode') || localStorage.getItem('tass-gm') || 'fossile';
 if (!document.querySelector(`.gmode button[data-gm="${gmSel}"]`)) gmSel = 'cascade';
-const drawModes = () => { for (const b of document.querySelectorAll('.gmode button')) b.classList.toggle('on', b.dataset.gm === gmSel); };
+const drawModes = () => { for (const b of document.querySelectorAll('.gmode button')) b.classList.toggle('on', b.dataset.gm === gmSel); drawPartie(); };
+// « Gloire à Lindomitus » : la partie sauvegardée reprend toute seule ; deux clics pour repartir de zéro
+function drawPartie(sur = false) {
+  const s = gmSel === 'fossile' ? lireSauvegarde() : null, e = $('partie'); e.classList.toggle('hidden', !s); if (!s) return;
+  e.innerHTML = `Partie en cours : ère ${s.era} · rocher n°${s.n} · tablettes ${s.q.k ? ROMAIN.slice(0, s.q.k).join(' ') : 'aucune'} · ${Math.round(s.money)} 💰 <button>${sur ? 'Sûr ? Tout effacer' : 'Repartir de zéro'}</button>`;
+  e.querySelector('button').onclick = () => { if (!sur) return drawPartie(true); effacerSauvegarde(); drawPartie(); };
+}
 for (const box of document.querySelectorAll('.gmode')) box.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; gmSel = b.dataset.gm; localStorage.setItem('tass-gm', gmSel); drawModes(); };
 drawModes();
 

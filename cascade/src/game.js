@@ -23,6 +23,7 @@ import * as A from './audio.js';
 import { tankLevel, Police, PoliceView, decodePolice, WAVES, maxAlive, TANK_SEATS, SHELL_V, G as GRAV } from './tank.js';
 import { champsLayout } from './champs.js';
 import { FossilMode } from './fossil.js';
+import { lireSauvegarde } from './quete.js';
 
 const SNAP_DT = 1 / 30;
 const INTERP = 0.085; // retard d'affichage chez les invités (s)
@@ -88,6 +89,9 @@ export class Game {
     n.on('fsold', (m) => this.fossil?.card(m));
     n.on('fbuy', (m) => this.fossil?.onBuy(m));
     n.on('fcall', (m) => this.fossil?.onCall(m));
+    n.on('ftab', (m) => this.fossil?.onTab(m));
+    n.on('feveil', (m) => this.fossil?.onEveil(m));
+    n.on('fere', (m) => this.fossil?.onEre(m));
     n.on('fseau', (m) => this.fossil?.onSeau(m));
     n.on('need-sync', () => { this.foSyncT = 0; });
     n.on('shot', (m) => { if ((m.ids || []).includes(this.myId()) && this.me.mode === 'foot') { this.hud.big('TOUCHÉ !', '#ff4040', 2, 'La police t\'a eu. Reste dans le char !'); this.hud.hit(); this.shake = 1; A.fail(); this.respawn(); } });
@@ -138,7 +142,7 @@ export class Game {
     } else {
       this.hs = { ...this.st, ev: [], lamps: [] };
       if (this.hs.gm === 'tank') this.hs.tk = this.tankInit();
-      if (this.hs.gm === 'fossile') { this.hs.fo = FossilMode.init(1 + Math.floor(Math.random() * 1e9)); this.hs.s = 'jeu'; }
+      if (this.hs.gm === 'fossile') { this.hs.fo = FossilMode.init(1 + Math.floor(Math.random() * 1e9), lireSauvegarde()); this.foSave = true; this.hs.s = 'jeu'; }
       this.phys.loadLevel(this.lvl(this.hs));
       this.phys.lockStunt = true;
       if ((this.hs.gm || 'cascade') !== 'cascade') this.modeSetup();

@@ -109,11 +109,12 @@ export function pelle(slot) {
   const lame = new THREE.PlaneGeometry(0.29, 0.36, 8, 8).rotateX(-Math.PI / 2), p = lame.attributes.position;
   for (let i = 0; i < p.count; i++) { const x = p.getX(i) / 0.145, z = p.getZ(i) / 0.18; p.setX(i, p.getX(i) * (z < 0 ? 1 - 0.32 * z * z : 1)); p.setY(i, 0.055 * x * x + (z > 0.6 ? (z - 0.6) * 0.09 : 0)); p.setZ(i, p.getZ(i) - (z < 0 ? 0.05 * (1 - x * x) * -z : 0)); }
   lame.computeVertexNormals(); lame.translate(0, -0.03, -0.49);
-  piece(B, m.fer, [lame, tubeZ(0.02, 0.028, 0.2, 0, 0, -0.27, 10), boite(0.03, 0.012, 0.2, 0, -0.018, -0.42), tubeZ(0.031, 0.031, 0.02, 0, 0, -0.19, 10), new THREE.TorusGeometry(0.05, 0.011, 6, 14, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0, 0.53), ...rivets([[0.03, -0.018, -0.35], [-0.03, -0.018, -0.35], [0, 0.028, -0.25]], 0.009)]);
+  const tete = new THREE.Group(); tete.position.z = -0.31; B.add(tete); piece(tete, m.fer, [lame.translate(0, 0, 0.31)]); // la lame à part : elle grandit avec « Grande pelle »
+  piece(B, m.fer, [tubeZ(0.02, 0.028, 0.2, 0, 0, -0.27, 10), boite(0.03, 0.012, 0.2, 0, -0.018, -0.42), tubeZ(0.031, 0.031, 0.02, 0, 0, -0.19, 10), new THREE.TorusGeometry(0.05, 0.011, 6, 14, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0, 0.53), ...rivets([[0.03, -0.018, -0.35], [-0.03, -0.018, -0.35], [0, 0.028, -0.25]], 0.009)]);
   piece(B, m.bois, [tubeZ(0.019, 0.022, 0.75, 0, 0, 0.14, 10), new THREE.CylinderGeometry(0.014, 0.014, 0.12, 8).rotateZ(Math.PI / 2).translate(0, 0, 0.58)]);
   piece(B, m.bande, [bandelettes(0.02, -0.06, 0.06, 5).rotateX(Math.PI / 2).translate(0, 0, -0.08)]);
   B.add(main(slot, 'z', 0, 0.02, 0.1, 0.9));
-  return { racine: B };
+  return { racine: B, lame: tete };
 }
 
 // 5. le scanner : un petit reliquaire de laiton, avec son écran en ogive, sa coupelle et sa fiole verte

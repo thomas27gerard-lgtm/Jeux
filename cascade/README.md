@@ -99,3 +99,12 @@ Les engins vont jusqu'à ~40 km/h et on court plus vite à pied (la carte est gr
 - **Cascades** : les 12 niveaux de tournage. En multijoueur, un joueur porte l'appareil photo en main (clic gauche = la photo, clic droit = zoom). En solo, caméra sur pied.
 - **Course au trou** (décor labo É.V.A.) : 50 voitures (orange / bleu, alternance au hasard), en panne ou non (pneu crevé, moteur HS, roue en moins, double volant, remorque, direction inversée). La première équipe qui met toutes ses voitures dans le trou gagne. En solo : 25 voitures orange contre la montre (record gardé).
 - **Course de chars** (anneau rectangulaire) : une voiture par équipe, 2 tours, premier à 5 points. Entre les manches, chaque équipe reçoit un accessoire à son dépôt et le pose sur la piste. En solo, l'équipe bleue est un pilote automatique.
+
+## Gloire à Lindomitus : la progression
+
+Tout se règle dans `src/quete.js` (prix, niveaux, gains, tâches des tablettes).
+
+- **Quête des 5 tablettes** : remplir la tâche affichée en haut à gauche, commander un rocher de la bonne taille, déterrer la tablette et la poser sur l'autel devant la statue. Chaque tablette débloque un rocher plus gros.
+- **La grande prière** : les 5 tablettes posées, tout le monde prie (G) devant l'autel. Une nouvelle ère commence : gains doublés, pierre plus dure, rien n'est perdu.
+- **Boutique** : 4 socles, 12 améliorations. On regarde une ligne du panneau, E achète.
+- **Sauvegarde** : dans le navigateur de celui qui crée la partie. L'écran titre permet de repartir de zéro.
