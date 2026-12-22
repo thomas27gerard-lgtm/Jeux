@@ -91,6 +91,7 @@ export class Game {
     n.on('fsold', (m) => this.fossil?.card(m));
     n.on('fbuy', (m) => this.fossil?.onBuy(m));
     n.on('fcall', (m) => this.fossil?.onCall(m));
+    n.on('fcogne', (m) => this.fossil?.onCogne(m));
     n.on('ftab', (m) => this.fossil?.onTab(m));
     n.on('feveil', (m) => this.fossil?.onEveil(m));
     n.on('fere', (m) => this.fossil?.onEre(m));

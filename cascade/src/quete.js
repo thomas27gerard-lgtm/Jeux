@@ -19,22 +19,28 @@ export const UPG = [
   { k: 'offrande', name: 'Encens', desc: 'offrandes +20 %', base: 500, gr: 2.2, max: 5, ere: 2, tab: 1 },
   { k: 'chance', name: 'Œil de Lindomitus', desc: '+1 trésor par rocher', base: 1500, gr: 3, max: 3, tab: 3 },
   { k: 'grue', name: 'Moteur de pince', desc: 'grue +35 % rapide', base: 400, gr: 2.2, max: 3 },
-];
+  { k: 'masse', name: 'Grosse masse', desc: 'outil 2 : gros impacts', base: 250, gr: 1, max: 1, rocher: 1 }, // après le premier rocher
+]; // (toujours ajouter à la fin : les sauvegardes gardent les niveaux dans cet ordre)
 const IX = Object.fromEntries(UPG.map((u, i) => [u.k, i]));
 export const lvl = (fo, k) => fo?.up?.[IX[k]] || 0;
 export const upPrice = (i, lv) => Math.round(UPG[i].base * UPG[i].gr ** lv / 10) * 10;
 export const upMax = (fo, i) => UPG[i].max + (UPG[i].ere || 0) * (ere(fo) - 1);
-export const upOuvert = (fo, i) => ere(fo) > 1 || (fo?.q?.k || 0) >= (UPG[i].tab || 0);
+const premierFini = (fo) => (fo?.n || 1) > 1 || ['ouvre', 'chute', 'monte', 'vide'].includes(fo?.s);
+export const upOuvert = (fo, i) => ere(fo) > 1 || (UPG[i].rocher ? premierFini(fo) : (fo?.q?.k || 0) >= (UPG[i].tab || 0));
+// ce qu'il faut faire pour ouvrir une amélioration scellée (rom : version courte pour le panneau)
+export const upCondition = (i, court) => (UPG[i].rocher ? (court ? '🔒 rocher 1' : 'termine d\'abord le premier rocher') : court ? `🔒 ${ROMAIN[UPG[i].tab - 1]}` : `pose d'abord la tablette ${ROMAIN[UPG[i].tab - 1]} sur l'autel`);
+// les niveaux d'une partie sauvegardée ; avant le 22/12 au soir tout le monde avait la masse : une partie déjà avancée la garde
+export const upSauves = (s) => UPG.map((u, i) => s.up[i] ?? (u.k === 'masse' && (s.n > 1 || s.era > 1 || s.q?.k > 0) ? 1 : 0));
 // les 4 socles de la boutique : chacun sa famille d'améliorations
 export const FAM = [
-  { name: 'MARTEAUX', c: '#b46cff', u: ['force', 'taille', 'cadence', 'velours'].map((k) => IX[k]) },
+  { name: 'MARTEAUX', c: '#b46cff', u: ['masse', 'force', 'taille', 'cadence', 'velours'].map((k) => IX[k]) },
   { name: 'EAU & SCANNER', c: '#4fe3ff', u: ['jet', 'scanner'].map((k) => IX[k]) },
   { name: 'PELLE & CHARIOT', c: '#7dff6a', u: ['pelle', 'chariot', 'goulotte'].map((k) => IX[k]) },
   { name: 'FAVEURS', c: '#ffb02a', u: ['offrande', 'chance', 'grue'].map((k) => IX[k]) },
 ];
 
 // ce que valent les niveaux
-export const pelleCap = (fo) => [15, 25, 40, 60, 90][lvl(fo, 'pelle')];
+export const pelleCap = (fo) => [40, 60, 90, 130, 180][lvl(fo, 'pelle')];
 export const cartCap = (fo) => [150, 250, 400, 650, 1000][lvl(fo, 'chariot')];
 export const cartGain = (fo) => Math.round((fo?.cart || 0) * [1, 1.6, 2.5, 4, 6][lvl(fo, 'chariot')] * gainEre(ere(fo)));
 export const scanR = (fo) => 3.2 + 1.3 * Math.max(0, lvl(fo, 'scanner') - 1);
@@ -65,6 +71,13 @@ export const besoin = (fo) => { const T = TABS[fo.q.k]; return T ? Math.ceil(T.n
 export const CEREMONIE = 8; // secondes de prière tous ensemble, une fois les 5 tablettes posées
 // la tablette éveillée est-elle dans un rocher de cette taille ? (son numéro, ou -1)
 export const tabletteDans = (fo, size) => (fo.q?.r && TABS[fo.q.k]?.size === size ? fo.q.k : -1);
+
+// ---------- les coups entre moines ----------
+// 100 de vie ; à 0 on est ÉPUISÉ : on ne fait plus aucun dégât (rocher et moines) tant que la prière n'a pas rendu REVIENT de vie
+// la vie ne remonte jamais toute seule : il faut prier (G), n'importe où
+export const VIE = 100, COGNE = { p: 8, h: 20 }, SOIN = 12, REVIENT = 50;
+export const vie = (fo, id) => fo?.vie?.[id] ?? VIE;
+export const epuise = (fo, id) => !!fo?.ko?.[id];
 
 // ---------- la sauvegarde (dans le navigateur de celui qui crée la partie) ----------
 const CLE = 'lindomitus-partie';

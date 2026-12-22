@@ -20,7 +20,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { canvasTex } from './textures.js';
 import { PUPITRE, CATH } from './cathedral.js';
-import { UPG, FAM, TABS, ROMAIN, CEREMONIE, lvl, upPrice, upMax, upOuvert, pelleCap, cartCap, cartGain, scanR, grueV, ere, gainEre, rockPrice, rockOuvert, durete, gainRock, gemGain, besoin, tabletteDans, sauver } from './quete.js';
+import { UPG, FAM, TABS, ROMAIN, CEREMONIE, lvl, upPrice, upMax, upOuvert, upCondition, upSauves, pelleCap, cartCap, cartGain, scanR, grueV, ere, gainEre, rockPrice, rockOuvert, durete, gainRock, gemGain, besoin, tabletteDans, sauver, VIE, COGNE, SOIN, REVIENT, vie, epuise } from './quete.js';
 import { buildFracture, fractureMaterial, refineChunk, glowInject, TEXW } from './fracture.js';
 const TEXH = 32, MAXP = TEXW * TEXH / 2; // jusqu'à 16 384 morceaux
 const SUB = 0.34; // taille d'un petit morceau (m)
@@ -31,7 +31,7 @@ export const COUNTER = { x: 0, z: -10.2 };
 export const CART = { x: 3.4, z: -11.4, out: -24 };
 const RELIQ = { x: 12, z: -18.4 }; // le chariot à débris : sur des rails qui filent dans une encoche du mur sud
 const CRANK = { x: 5.4, z: -10.6 };
-const PAN = { w: 2.4, h: 2, y: 2.25, l0: 100, lh: 130 }; // les panneaux de la boutique : taille (m), puis début et hauteur d'une ligne (px)
+const PAN = { w: 2.4, h: 2, y: 2.25, l0: 92, lh: 106 }; // les panneaux de la boutique : taille (m), puis début et hauteur d'une ligne (px)
 export const SHOP = [{ x: -5, z: 10 }, { x: 0, z: 10 }, { x: 5, z: 10 }, { x: -9.5, z: 10 }];
 export const CALL = [-5.6, -7.2, -8.8, -10.4, -12].map((z) => ({ x: 35, z })); // près de l'entrée sombre du tunnel : boutons « acheter un rocher » (petit, moyen, géant, spécial, sacré)
 // l'autel des 5 tablettes : cinq stèles sur la première marche, aux pieds de la statue
@@ -1195,7 +1195,6 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     if (got) { A.pebble(me.pos, 0.06, 3 + got); g.fx.dust(me.pos.clone().setY(me.pos.y + 0.1), 1); }
   }
   onSeau(m) {
-    if (m.cart) this.quake();
     A.cash(false); this.moneyPop(m.cart ? `+${m.v} 💰 (chariot de débris)` : `+${m.v} 💰 (seau de ${String(m.name || '').replace(/[<>&]/g, '')})`, 0xd8c8a8);
   }
   // prier Lindomitus : à genoux, vue de l'extérieur
@@ -1267,10 +1266,13 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       if (input.hornPressed && this.phase === 'livre') { if (Math.abs(fo.cx) < 2.5) g.net.act('fpose'); else { A.nope(); g.hud.big('Pas encore au-dessus de la grille', '#ff9a5a', 1.2, `encore ${Math.round(Math.abs(fo.cx))} m`); } }
       if (Math.hypot(me.pos.x - OPS.x, me.pos.z - OPS.z) > 3) g.net.act('fop', { on: 0 });
     }
+    if (this.tool === 1 && !lvl(fo, 'masse')) this.setTool(0); // la masse se débloque après le premier rocher
     // outils : 1 petit marteau, 2 grosse masse, 3 jet d'eau, 4 seau (Tab = suivant) ; G = prier
     if (input.seatPressed != null && me.mode === 'foot' && !this.atP && !this.praying) {
       const nT = lvl(fo, 'scanner') ? 5 : 4;
-      const k = input.seatPressed === 'next' ? (this.tool + 1) % nT : input.seatPressed;
+      const mas = lvl(fo, 'masse');
+      let k = input.seatPressed === 'next' ? (this.tool + 1) % nT : input.seatPressed;
+      if (k === 1 && !mas) { if (input.seatPressed === 'next') k = 2; else { k = -1; A.nope(); g.hud.big('Grosse masse pas encore débloquée', '#ff9a5a', 2, upOuvert(fo, 12) ? 'Achète-la à la boutique (socle violet, MARTEAUX)' : 'Finis le premier rocher au petit marteau, puis achète-la à la boutique'); } }
       if (k === 4 && nT < 5) { A.nope(); g.hud.big('Scanner pas encore acheté', '#ff9a5a', 1.6, 'Il se débloque à la boutique (socle bleu, EAU & SCANNER)'); }
       else if (k >= 0 && k < nT && k !== this.tool) this.setTool(k);
       input.seatPressed = null;
@@ -1288,8 +1290,12 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     // viser
     const cam = g.camera, fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
     this.target = foot ? this.aim(cam.position.clone(), fwd) : null;
-    if (foot && this.phase === 'jeu' && this.tool < 2) {
-      if (H.st === 'rest' && H.cd <= 0 && input.mouseL) { // un clic = un coup (maintenir = on tape en continu)
+    this.cible = foot && this.tool < 2 ? this.viserMoine(cam.position, fwd) : null;
+    if (this.cible && this.target && this.target.dist < this.cible.dist) this.cible = null; // la pierre est devant lui
+    const ko = epuise(fo, g.myId()); this.koT = (this.koT || 0) - real;
+    if (foot && ko && this.tool < 2 && input.mouseL && this.koT <= 0) { this.koT = 2.5; A.nope(); g.hud.big('ÉPUISÉ', '#ff5a4a', 2, 'Tes coups ne font plus rien : prie (<b>G</b>) pour reprendre des forces'); }
+    if (foot && this.tool < 2) {
+      if (H.st === 'rest' && H.cd <= 0 && input.mouseL && !ko) { // un clic = un coup (maintenir = on tape en continu)
         if (this.tool === 1) { H.st = 'wind'; H.t = 0; H.pw = 0.9; H.tool = 'h'; } // la grosse masse
         else { H.st = 'pick'; H.t = 0; H.tool = 'p'; H.hitDone = false; } // le petit marteau (précis, n'abîme pas les trésors)
       }
@@ -1308,8 +1314,50 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     return used;
   }
 
+  // le moine que je vise, à portée de marteau (une capsule de la taille d'un moine)
+  viserMoine(o, dir) {
+    let best = null;
+    for (const [id, d] of this.g.dummies) {
+      if (!d.target || d.mode !== 'foot') continue;
+      for (let t = 0; t < 2.6; t += 0.1) {
+        const x = o.x + dir.x * t - d.pos.x, y = o.y + dir.y * t - d.pos.y, z = o.z + dir.z * t - d.pos.z;
+        if (y < 0 || y > (d.pr ? 1.4 : 2) || x * x + z * z > 0.2) continue;
+        if (!best || t < best.dist) best = { id, dist: t }; break;
+      }
+    }
+    return best;
+  }
+  // un moine a pris un coup (tout le monde le voit)
+  onCogne(m) {
+    const g = this.g, moi = m.qui === g.myId(), D = g.dummies.get(m.qui), p = (moi ? g.me.pos : D?.pos)?.clone(); if (!p) return;
+    p.y += 1.2; A.thud(p); const gros = m.tool === 'h';
+    for (let k = 0; k < (gros ? 14 : 6); k++) g.fx.spawn(p, { color: k % 3 ? 0xd8c8a8 : 0xffd060, size: 0.12 + Math.random() * 0.14, grow: 0.6, life: 0.5, opacity: 0.8, gravity: 5, vel: new THREE.Vector3(m.dx * 3 + (Math.random() - 0.5) * 3, 1 + Math.random() * 2, m.dz * 3 + (Math.random() - 0.5) * 3) });
+    const A1 = g.dummies.get(m.par); if (A1) A1.foSwing = gros ? 0.32 : 0.18;
+    if (m.ko) { A.fail(); if (!moi) g.hud.pop(`<b>${String(m.nom).replace(/[<>&]/g, '')}</b> est épuisé !`, 0); }
+    if (!moi) return;
+    g.hud.hit(); g.shake = Math.max(g.shake, gros ? 0.6 : 0.3);
+    if (g.me.mode === 'foot') { const f = gros ? 11 : 5; g.me.vel.x += m.dx * f; g.me.vel.z += m.dz * f; if (gros && g.me.onGround) { g.me.vel.y = 3; g.me.onGround = false; } } // on recule
+    if (this.praying) this.setPray(false); // un coup interrompt la prière
+    if (m.ko) g.hud.big('ÉPUISÉ', '#ff5a4a', 4, 'Tes coups ne font plus rien : prie (<b>G</b>) pour reprendre des forces');
+  }
+  // la barre de vie au-dessus des autres moines (cachée quand ils vont bien)
+  barre(D, id) {
+    const fo = this.g.st.fo, v = vie(fo, id) / VIE;
+    if (!D.barre) {
+      const S = (c) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ color: c, depthTest: false })); s.center.set(0, 0.5); s.position.y = 2.12; s.renderOrder = 6; D.group.add(s); return s; };
+      D.barre = [S(0x200808), S(0x52ff6a)]; D.barre[1].renderOrder = 7;
+    }
+    const [f, b] = D.barre; f.visible = b.visible = v < 0.995; if (!f.visible) return;
+    f.center.x = 0.5; f.scale.set(0.8, 0.09, 1); b.scale.set(Math.max(0.001, 0.76 * v), 0.055, 1); b.center.x = 0.38 / (0.76 * Math.max(0.001 / 0.76, v)); // calée à gauche
+    b.material.color.setHex(epuise(fo, id) ? 0xff4030 : v < 0.5 ? 0xffb030 : 0x52ff6a);
+  }
+
   strike(pw, tool) {
     const g = this.g, T = this.target, H = this.ham, me = g.me;
+    if (this.cible) { // un autre moine est devant moi : c'est lui qui prend le coup
+      const d = new THREE.Vector3(0, 0, -1).applyQuaternion(g.camera.quaternion);
+      g.net.act('fcogne', { qui: this.cible.id, tool, dx: +d.x.toFixed(2), dz: +d.z.toFixed(2) }); this.stop = 0.04; H.cd = tool === 'p' ? 0.17 : 0.12; return;
+    }
     if (!T) { if (tool === 'h') A.swish(pw * 0.6); H.cd = 0.15; return; }
     if (this.jellyAt(T.p)) { // la gelée amortit le coup : il faut d'abord passer le jet d'eau
       const wp = this.toWorld(T.p); A.squelch(wp, tool === 'p' ? 0.5 : 1); H.cd = 0.25; this.flashK = 0;
@@ -1319,7 +1367,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       return;
     }
     const up = (g.st.fo.up || [0, 0, 0]);
-    const rr = tool === 'p' ? 0.13 : (0.24 + 0.2 * pw) * (1 + 0.15 * up[1]);
+    const rr = tool === 'p' ? 0.13 * (1 + 0.1 * up[1]) : (0.24 + 0.2 * pw) * (1 + 0.15 * up[1]);
     const aa = tool === 'p' ? 2.4 * (1 + 0.15 * up[0]) : (1.3 + 2.4 * pw) * (1 + 0.25 * up[0]);
     const dirW = new THREE.Vector3(0, 0, -1).applyQuaternion(g.camera.quaternion);
     const u = `${g.myId()}-${++this.uid}`;
@@ -1451,7 +1499,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       this.inner.remove(f.mesh); this.root.add(f.mesh); f.mesh.scale.setScalar(FS); f.mesh.position.copy(wp);
       f.fall = { t: 0, from: wp, vy: 1.5 };
       A.freed();
-      if (f.t >= TAB0) { A.idolSing(); this.quake(); g.hud.big('TABLETTE SACRÉE !', '#' + new THREE.Color(FOSSILS[f.t].g).getHexString(), 5, `${FOSSILS[f.t].name}<br><b>E</b> pour la ramasser, puis va la poser sur l'autel, aux pieds de la statue`); }
+      if (f.t >= TAB0) { A.idolSing(); g.hud.big('TABLETTE SACRÉE !', '#' + new THREE.Color(FOSSILS[f.t].g).getHexString(), 5, `${FOSSILS[f.t].name}<br><b>E</b> pour la ramasser, puis va la poser sur l'autel, aux pieds de la statue`); }
       else g.hud.big('DÉTERRÉ !', '#ffd21a', 2.4, `${FOSSILS[f.t].name} · état ${Math.round(f.hp)} %<br><b>E</b> pour le ramasser, puis va l\'offrir à la statue de Lindomitus`);
       for (let k = 0; k < 18; k++) g.fx.spawn(wp, { color: 0xffe080, size: 0.18, grow: 0.5, life: 0.8, opacity: 1, additive: true, gravity: 4, vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 4, (Math.random() - 0.5) * 4) });
     }
@@ -1460,7 +1508,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       const wp = f.mesh.parent === this.root ? f.mesh.position.clone() : this.toWorld(new THREE.Vector3(...f.p));
       f.mesh.visible = false; A.fossilBreak(wp);
       for (let k = 0; k < 30; k++) this.chunk(wp, new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4), 0.02 + Math.random() * 0.03, new THREE.Color(FOSSILS[f.t].g));
-      g.hud.big('TRÉSOR CASSÉ…', '#ff6a5a', 2.5, `${FOSSILS[f.t].name} : trop de coups de marteau. Près des trésors, utilise le <b>pic</b> (clic droit).`);
+      g.hud.big('TRÉSOR CASSÉ…', '#ff6a5a', 2.5, `${FOSSILS[f.t].name} : trop de coups de marteau. Près des trésors, utilise le <b>petit marteau</b> (touche 1).`);
     }
     if (s === 3) f.mesh.visible = false;
     if (s === 5 && f.mesh.parent === this.root) f.mesh.visible = false; // perdu (rocher rappelé) : il part avec les débris
@@ -1640,7 +1688,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       const D = d.d; if (!D.moine) continue;
       const k = d.tl || 0;
       if (D.outilK !== k) { D.outilK = k; D.outil?.removeFromParent(); D.outil = this.outilPour(D, k); }
-      D.outil.visible = !d.pr;
+      D.outil.visible = !d.pr; this.barre(D, id);
       if (d.pr) { this.prayGlow(D.group.position, dt, id); continue; }
       if (k >= 2) { // jet d'eau, pelle, scanner : tenus à deux mains devant soi
         D.armL.sh.rotation.set(-1.0, 0, -0.5); D.armR.sh.rotation.set(-0.55, 0, 0.12); D.armL.el.rotation.x = -0.35; D.armR.el.rotation.x = -0.95;
@@ -1706,7 +1754,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     const tb = document.createElement('div'); tb.id = 'fo-tools'; document.body.appendChild(tb);
     const cd = document.createElement('div'); cd.id = 'fo-card'; cd.style.opacity = 0; document.body.appendChild(cd);
     document.getElementById('cross')?.classList.add('hidden');
-    this.g.hud.big('GLOIRE À LINDOMITUS', '#ffd21a', 6, 'Le rocher arrive du fond du tunnel : un grutier au <b>pupitre</b> (balcon) l\'amène sur la grille.<br><b>Clic gauche</b> = marteau · <b>clic droit</b> = pic précis<br>Offrez les trésors (<b>E</b>) à la statue · vendez les débris au <b>CHARIOT</b> (pelle, outil 4).<br>Retrouvez les <b>5 tablettes sacrées</b> (quête en haut à gauche).');
+    this.g.hud.big('GLOIRE À LINDOMITUS', '#ffd21a', 6, 'Le rocher arrive du fond du tunnel : un grutier au <b>pupitre</b> (balcon) l\'amène sur la grille.<br><b>Clic gauche</b> = utiliser l\'outil · <b>1 à 5</b> = changer d\'outil<br>Offrez les trésors (<b>E</b>) à la statue · vendez les débris au <b>CHARIOT</b> (pelle, outil 4).<br>Retrouvez les <b>5 tablettes sacrées</b> (quête en haut à gauche).');
   }
   moneyPop(txt, color = 0xffd21a) {
     const e = document.createElement('div'); e.className = 'fo-money';
@@ -1745,6 +1793,11 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     if (this.praying) this.setPray(false);
   }
   gerbe(s, color, n) { for (let k = 0; k < n; k++) this.g.fx.spawn(new THREE.Vector3(s.x + 0.4, s.y + 1.2 + Math.random(), s.z + (Math.random() - 0.5)), { color, size: 0.2 + Math.random() * 0.2, grow: 0.4, life: 1.5 + Math.random(), opacity: 1, additive: true, vel: new THREE.Vector3(Math.random() * 1.5, 2 + Math.random() * 5, (Math.random() - 0.5) * 2) }); }
+  // ma vie (cachée quand elle est pleine)
+  vieHtml(fo) {
+    const id = this.g.myId(), v = vie(fo, id), ko = epuise(fo, id); if (v >= VIE) return '';
+    return `<div style="margin-top:6px">${ko ? '<b style="color:#ff5a4a">ÉPUISÉ</b> · prie (G)' : 'Vie'} ${Math.ceil(v)} / ${VIE}<div class="bar"><u style="width:${Math.ceil(v)}%;background:${ko ? '#ff4030' : v < 50 ? '#ffb030' : '#52ff6a'}"></u></div></div>`;
+  }
   // la quête en cours, en quelques lignes
   questHtml(fo) {
     const q = fo.q; if (!q) return '';
@@ -1763,18 +1816,18 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     const fo = st.fo, el = document.getElementById('fohud'); if (!el || !fo) return;
     const ico = (f) => f.s === 3 ? '💰' : f.s === 5 ? '—' : f.s === 4 ? '✖' : f.s === 2 ? '✋' : f.s === 1 ? '⬇' : f.seen ? '👁' : '❔';
     const fl = (this.fos || []).map((f) => `<span>${ico(f)} ${f.seen || f.s ? FOSSILS[f.t].name : 'Trésor caché'}${f.s === 0 && f.seen ? ` · ${Math.round(f.hp)} %` : ''}${f.s === 1 ? ' (par terre)' : ''}</span>`).join('');
-    const html = `<div>ROCHER N°${fo.n} · ${SIZES[fo.size ?? 0].name} · ${STRUCTS[this.R?.struct ?? 0]}</div><div class="money">${fmtM(fo.money)} 💰</div><div class="fl">${fl}</div>${this.questHtml(fo)}`;
+    const html = `<div>ROCHER N°${fo.n} · ${SIZES[fo.size ?? 0].name} · ${STRUCTS[this.R?.struct ?? 0]}</div><div class="money">${fmtM(fo.money)} 💰</div><div class="fl">${fl}</div>${this.vieHtml(fo)}${this.questHtml(fo)}`;
     if (el._h !== html) { el.innerHTML = html; el._h = html; }
     // viseur : anneau quand le rocher est à portée, rouge sur un fossile, jauge de charge
-    const T = this.target, ring = document.querySelector('#fo-cross .ring'), chg = document.querySelector('#fo-cross .chg');
+    const T = this.cible ? { fossil: 0 } : this.target, ring = document.querySelector('#fo-cross .ring'), chg = document.querySelector('#fo-cross .chg');
     if (ring) { ring.setAttribute('stroke', T ? (T.fossil >= 0 ? '#ff4a3a' : '#ffffff') : '#ffffff'); ring.setAttribute('opacity', T ? 1 : 0.25); }
     if (chg) { const k = 0; chg.setAttribute('stroke-dasharray', `${(k * 119.4).toFixed(1)} 200`); chg.setAttribute('stroke', k >= 1 ? '#ff5a1a' : '#ffd21a'); }
     if (this.combo < 3) { const cb = document.querySelector('#fo-cross .cb'); if (cb && cb.textContent) cb.textContent = ''; }
     document.getElementById('fo-cross')?.classList.toggle('hidden', this.g.me.mode !== 'foot' || this.praying);
     const tb = document.getElementById('fo-tools');
     if (tb) {
-      const names = ['Petit marteau', 'Grosse masse', 'Jet d\'eau', `Pelle ${Math.round(this.bucket)}/${pelleCap(fo)}`, ...(lvl(fo, 'scanner') ? ['Scanner'] : [])];
-      const th = this.atP || this.praying || this.g.me.mode !== 'foot' ? '' : names.map((n, k) => `<div class="${k === this.tool ? 'on' : ''}"><b>${k + 1}</b>${n}</div>`).join('');
+      const names = ['Petit marteau', lvl(fo, 'masse') ? 'Grosse masse' : '', 'Jet d\'eau', `Pelle ${Math.round(this.bucket)}/${pelleCap(fo)}`, ...(lvl(fo, 'scanner') ? ['Scanner'] : [])];
+      const th = this.atP || this.praying || this.g.me.mode !== 'foot' ? '' : names.map((n, k) => !n ? '' : `<div class="${k === this.tool ? 'on' : ''}"><b>${k + 1}</b>${n}</div>`).join('');
       if (tb._h !== th) { tb.innerHTML = th; tb._h = th; }
     }
   }
@@ -1792,6 +1845,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     if (carried?.t >= TAB0) return this.nearStatue() ? `<b>E</b> : POSER la ${FOSSILS[carried.t].name} sur l'autel` : `Tu portes la <b>${FOSSILS[carried.t].name}</b> · va la poser sur l'<b>autel</b>, aux pieds de la statue (E = poser par terre)`;
     if (carried) return this.nearStatue() ? `<b>E</b> : OFFRIR ${FOSSILS[carried.t].name.toLowerCase()} à Lindomitus (état ${Math.round(carried.hp)} %)` : `Tu portes : <b>${FOSSILS[carried.t].name}</b> · va l'offrir à la <b>statue de Lindomitus</b> (E = poser)`;
     const fl = this.nearestFloor(); if (fl) return `<b>E</b> : ramasser ${FOSSILS[fl.t].name.toLowerCase()}`;
+    if (this.praying && vie(fo, id) < VIE) return 'Tu pries : tes forces reviennent… · <b>G</b> : te relever';
     if (this.praying) return this.nearStatue() ? 'Tu pries <b>Lindomitus</b>… · <b>G</b> : te relever' : 'Tu pries <b>Lindomitus</b>, mais de loin : la quête demande de prier devant la statue · <b>G</b> : te relever';
     if (this.nearCrank()) { const c = Math.round(fo.cart || 0); return fo.ck ? 'Le chariot part chez Lindomitus…' : c >= cartCap(fo) ? '<b>E</b> : tourner la MANIVELLE et envoyer le chariot (<b>' + fmtM(cartGain(fo)) + ' 💰</b>)' : `Manivelle du chariot · il faut d'abord le remplir (${c} / ${cartCap(fo)})`; }
     if (this.tool === 3) return this.bucket > 0 && this.nearCart() ? `<b>Clic gauche</b> : verser la pelle dans le chariot (${Math.round(fo.cart || 0)} / ${cartCap(fo)})` : `Pelle : <b>${Math.round(this.bucket)} / ${pelleCap(fo)}</b> · <b>clic gauche</b> près des morceaux par terre, puis verse-les dans le <b>chariot</b> (mur sud)`;
@@ -1800,14 +1854,14 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     const sh = this.nearShop();
     if (sh >= 0) {
       const k = this.shopLine(sh), lv = fo.up[k] || 0, U = UPG[k];
-      if (!upOuvert(fo, k)) return `🔒 <b>${U.name}</b> : pose d'abord la tablette ${ROMAIN[U.tab - 1]} sur l'autel`;
+      if (!upOuvert(fo, k)) return `🔒 <b>${U.name}</b> : ${upCondition(k)}`;
       return lv >= upMax(fo, k) ? `${U.name} : niveau max ! · regarde une autre ligne du panneau` : `<b>E</b> : acheter <b>${U.name}</b> niveau ${lv + 1} (${U.desc}) pour <b>${fmtM(upPrice(k, lv))} 💰</b> · regarde une autre ligne pour changer`;
     }
     const cl = this.nearCall(); if (cl >= 0 && !rockOuvert(fo, cl)) return `🔒 Rocher <b>${SIZES[cl].name}</b> : pose d'abord la tablette ${ROMAIN[cl - 1]} sur l'autel, aux pieds de la statue`;
     if (cl >= 0) return (this.phase === 'vide' || this.phase === 'monte') && fo.next == null ? `<b>E</b> : commander un rocher <b>${SIZES[cl].name}</b> (${rockPrice(fo, cl) ? fmtM(rockPrice(fo, cl)) + ' 💰' : 'gratuit'}${cl >= 3 ? ', relique garantie' : ''}${tabletteDans(fo, cl) >= 0 ? ', <b>la tablette est dedans !</b>' : ''})` : '<span class="warn">Un rocher est déjà en cours : finis-le, ou le grutier le jette dans la fosse près de la statue.</span>';
     if (this.nearStatue() && (fo.q?.k === 5 || (fo.q?.k === 3 && !fo.q.r))) return '<b>G</b> : t\'agenouiller et prier <b>Lindomitus</b>' + (fo.q.k === 5 ? ' (tous ensemble)' : '');
     if (this.fos?.[this.target?.fossil]?.t >= TAB0) return 'La <b>tablette sacrée</b> ! Elle ne craint pas les coups : dégage la pierre autour.';
-    if (this.target?.fossil >= 0) return '<span class="warn">Attention, c\'est le fossile ! Le marteau l\'abîme, prends le <b>pic</b> (clic droit).</span>';
+    if (this.target?.fossil >= 0) return '<span class="warn">Attention, c\'est le fossile ! La masse l\'abîme, prends le <b>petit marteau</b> (touche 1).</span>';
     if (this.phase === 'desc') return 'Le nouveau rocher arrive du fond du tunnel…';
     if (this.phase === 'livre') return fo.op ? 'Le grutier amène le rocher…' : 'Le rocher attend sous la pince : il faut un grutier au <b>pupitre</b> (balcon, grand escalier) pour l\'amener sur la grille';
     if (this.phase === 'monte') return fo.next != null ? 'La pince repart chercher le rocher commandé au fond du tunnel…' : 'La pince repart au fond du tunnel…';
@@ -1829,11 +1883,11 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       L.forEach((l, i) => {
         const U = UPG[l.u], y = PAN.l0 + i * PAN.lh;
         if (l.u === sel) { g.fillStyle = '#3a2f18'; g.fillRect(18, y + 2, w - 36, PAN.lh - 6); g.strokeStyle = '#ffd21a'; g.lineWidth = 4; g.strokeRect(20, y + 4, w - 40, PAN.lh - 10); }
-        g.textAlign = 'left'; g.fillStyle = l.ok ? '#e8d6a8' : '#777'; g.font = '700 38px Georgia, serif'; g.fillText(U.name, 38, y + 46);
-        g.font = '700 26px Arial'; g.fillStyle = l.ok ? '#bcd' : '#666'; g.fillText(U.desc, 38, y + 80);
-        const bw = Math.min(40, 420 / l.max); for (let j = 0; j < l.max; j++) { g.fillStyle = j < l.lv ? '#ffd21a' : '#334'; g.fillRect(38 + j * bw, y + 94, bw - 6, 16); }
+        g.textAlign = 'left'; g.fillStyle = l.ok ? '#e8d6a8' : '#777'; g.font = '700 34px Georgia, serif'; g.fillText(U.name, 38, y + 38);
+        g.font = '700 24px Arial'; g.fillStyle = l.ok ? '#bcd' : '#666'; g.fillText(U.desc, 38, y + 68);
+        const bw = Math.min(40, 420 / l.max); for (let j = 0; j < l.max; j++) { g.fillStyle = j < l.lv ? '#ffd21a' : '#334'; g.fillRect(38 + j * bw, y + 80, bw - 6, 14); }
         g.textAlign = 'right'; g.font = '900 42px Arial'; g.fillStyle = !l.ok ? '#888' : l.lv >= l.max ? '#6ae04a' : l.riche ? '#ffd21a' : '#ff6a5a';
-        g.fillText(!l.ok ? `🔒 ${ROMAIN[U.tab - 1]}` : l.lv >= l.max ? 'MAX' : `${fmtM(l.p)} 💰`, w - 36, y + 78);
+        g.fillText(!l.ok ? upCondition(l.u, true) : l.lv >= l.max ? 'MAX' : `${fmtM(l.p)} 💰`, w - 36, y + 64);
       });
       s.tex.needsUpdate = true;
     });
@@ -1857,7 +1911,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
   // sv : la partie sauvegardée à reprendre (ou rien)
   static init(seed, sv = null) {
     const fo = { s: 'desc', t: 0, n: 1, size: 0, seed, money: 0, up: UPG.map(() => 0), f: null, pp: [], ppBy: {}, col: [], cx: 64, cr: Math.PI / 2, op: 0, idle: 0, jh: [], cart: 0, era: 1, q: { k: 0, c: 0, r: 0 }, cer: 0 };
-    if (sv) Object.assign(fo, { money: sv.money || 0, up: UPG.map((_, i) => sv.up[i] || 0), n: sv.n || 1, size: sv.size || 0, col: sv.col || [], cart: sv.cart || 0, era: sv.era || 1, q: { ...sv.q }, earned: sv.earned || 0 });
+    if (sv) Object.assign(fo, { money: sv.money || 0, up: upSauves(sv), n: sv.n || 1, size: sv.size || 0, col: sv.col || [], cart: sv.cart || 0, era: sv.era || 1, q: { ...sv.q }, earned: sv.earned || 0 });
     return FossilMode.graver(fo);
   }
   // ce qui est fixé à l'arrivée d'un rocher : la tablette cachée, les trésors en plus, son ère
@@ -1894,6 +1948,12 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
     }
     // sauvegarde toutes les 4 s, chez celui qui a créé la partie
     if (g.foSave && (this.svT = (this.svT || 0) - dt) <= 0) { this.svT = 4; sauver(fo); }
+    // la prière soigne
+    for (const id of Object.keys(fo.vie || {})) {
+      if (!(+id === g.myId() ? this.praying : g.dummies.get(+id)?.pr)) continue;
+      const v = fo.vie[id] + SOIN * dt; if (v >= VIE) delete fo.vie[id]; else fo.vie[id] = +v.toFixed(2);
+      if (v >= REVIENT && fo.ko?.[id]) delete fo.ko[id];
+    }
     // le grutier est-il toujours là ?
     if (fo.op && !g.solo && !g.net.roster.some((p) => p.id === fo.op && p.online !== false)) fo.op = 0;
     const C = this.ctl && performance.now() - this.ctl.at < 600 ? this.ctl : { mx: 0, mz: 0 };
@@ -1954,7 +2014,7 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
   // un coup reçu par l'hôte : il creuse (si ce n'est pas déjà fait), puis décide pépites / fossiles
   hostHit(m, fo) {
     this.hostEnsure(fo);
-    if (fo.s !== 'jeu' || m.rk !== this.rk) return;
+    if (fo.s !== 'jeu' || m.rk !== this.rk || epuise(fo, m.from)) return;
     const h = { ...m, from: m.from };
     this.nCasse ??= 0; this.applyHit(h, false);
     const g = this.g, pep = [], dmg = [];
@@ -2011,6 +2071,14 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
       fo.earned = (fo.earned || 0) + value;
       g.net.broadcast('fsold', { type: f.t, hp: e[1], value, n: fo.n, name: g.solo ? g.myName : g.nameOf(from) });
       g.sayAll(value >= 800 ? 'fo_jackpot' : 'fo_vendu');
+    }
+    if (m.a === 'fcogne') { // un moine en frappe un autre (celui qui est épuisé ne fait plus de dégâts)
+      const ou = (id) => (id === g.myId() ? g.me.pos : g.dummies.get(id)?.target), a = ou(from), b = ou(m.qui);
+      if (!a || !b || m.qui === from || epuise(fo, from) || a.distanceTo(b) > 4) return;
+      const tool = m.tool === 'h' ? 'h' : 'p', av = vie(fo, m.qui), v = Math.max(0, av - COGNE[tool]), ko = v <= 0 && !epuise(fo, m.qui);
+      (fo.vie ||= {})[m.qui] = +v.toFixed(2); if (v <= 0) (fo.ko ||= {})[m.qui] = 1;
+      g.net.broadcast('fcogne', { qui: m.qui, par: from, tool, dx: +m.dx || 0, dz: +m.dz || 0, ko: ko ? 1 : 0, nom: g.solo ? g.myName : g.nameOf(m.qui) });
+      return;
     }
     if (m.a === 'fop') { // prendre / lâcher les commandes du pupitre
       if (m.on && !fo.op) fo.op = from;
@@ -2071,6 +2139,6 @@ normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.0
   onBuy(m) {
     const S = SHOP[Math.max(0, FAM.findIndex((F) => F.u.includes(m.k)))];
     if (m.ok) { A.buy(); this.g.hud.big(`${UPG[m.k].name} !`, '#6ae04a', 2, UPG[m.k].desc); for (let k = 0; k < 20; k++) this.g.fx.spawn(new THREE.Vector3(S.x, 1.3, S.z), { color: 0x6ae04a, size: 0.2, grow: 0.5, life: 0.8, opacity: 1, additive: true, gravity: 5, vel: new THREE.Vector3((Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4) }); }
-    else { A.nope(); this.g.hud.big(m.lock ? 'Amélioration scellée' : 'Pas assez d\'argent', '#ff6a5a', 1.6, m.lock ? `Pose la tablette ${ROMAIN[UPG[m.k].tab - 1]} sur l'autel` : ''); }
+    else { A.nope(); this.g.hud.big(m.lock ? 'Amélioration scellée' : 'Pas assez d\'argent', '#ff6a5a', 1.6, m.lock ? upCondition(m.k) : ''); }
   }
 }

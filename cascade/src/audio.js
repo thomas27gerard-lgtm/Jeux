@@ -4,8 +4,13 @@ const engines = new Map();
 
 export function initAudio() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-  ctx = new (window.AudioContext || window.webkitAudioContext)();
-  master = ctx.createGain(); master.gain.value = 0.85; master.connect(ctx.destination);
+  // « balanced » : une réserve de son un peu plus grande, pour que la musique ne décroche pas quand l'ordinateur est chargé
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'balanced' });
+  // les bruitages ne dépassent jamais PLAFOND, quel que soit leur nombre : avec la musique (0.32 au plus) la somme reste sous 1, donc rien ne sature
+  const plafond = ctx.createWaveShaper(); plafond.curve = courbePlafond(); plafond.connect(ctx.destination);
+  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -10; lim.knee.value = 4; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+  const rattrape = ctx.createGain(); rattrape.gain.value = 0.52; lim.connect(rattrape); rattrape.connect(plafond); // annule le gain que le navigateur ajoute tout seul au limiteur
+  master = ctx.createGain(); master.gain.value = 0.85; master.connect(lim);
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.connect(master);
   sfx = ctx.createGain(); sfx.connect(comp);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -19,6 +24,24 @@ export function initAudio() {
   vent.connect(vf); vf.connect(vg); vg.connect(sfx); vent.start();
 }
 export const ready = () => !!ctx;
+
+const PLAFOND = 0.66;
+// droite jusqu'à 70 % du plafond, puis arrondie : jamais de coupure nette
+function courbePlafond() {
+  const n = 2049, c = new Float32Array(n), d = PLAFOND * 0.7, r = PLAFOND - d;
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1, a = Math.abs(x); c[i] = Math.sign(x) * (a < d ? a : d + r * Math.tanh((a - d) / r)); }
+  return c;
+}
+// le nombre de sons joués en même temps est limité : à plusieurs, chaque roche cassée en lançait une trentaine et le son décrochait.
+// Au-delà de VOIX on saute les petits sons (gravillons), au-delà de VOIX_MAX on saute tout.
+const VOIX = 40, VOIX_MAX = 80;
+let voix = [];
+function place(fin, gain, dur) {
+  const t = ctx.currentTime;
+  if (voix.length >= VOIX) voix = voix.filter((v) => v > t);
+  if (voix.length >= VOIX_MAX || (voix.length >= VOIX && gain < 0.15 && dur < 1)) return false;
+  voix.push(fin); return true;
+}
 
 export function setListener(pos, fwd) {
   if (!ctx) return;
@@ -41,7 +64,7 @@ function setPos(p, pos) { if (p.positionX) { p.positionX.value = pos.x; p.positi
 
 function noise(dur, { type = 'bandpass', freq = 1000, q = 1, gain = 0.5, attack = 0.003, sweep = null, at = 0, dest = sfx } = {}) {
   if (!ctx) return;
-  const t = ctx.currentTime + at;
+  const t = ctx.currentTime + at; if (!place(t + dur, gain, dur)) return;
   const s = ctx.createBufferSource(); s.buffer = noiseBuf;
   const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
   if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + dur);
@@ -50,7 +73,7 @@ function noise(dur, { type = 'bandpass', freq = 1000, q = 1, gain = 0.5, attack 
 }
 function tone(freq, dur, { type = 'sine', gain = 0.3, to = null, at = 0, attack = 0.005, dest = sfx } = {}) {
   if (!ctx) return;
-  const t = ctx.currentTime + at;
+  const t = ctx.currentTime + at; if (!place(t + dur, gain, dur)) return;
   const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
   if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
   const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
