@@ -144,6 +144,8 @@ const N = (o) => ({ ...o, abs: true });
 const NORD = (color = 0, extra = {}) => N({ x: -124, z: 74, yaw: Math.PI / 2, color, stunt: true, ...extra }); // départ au nord-ouest, vers l'est
 // blocs de béton (toujours au dépôt) : on les empile avec la grue pour surélever les tremplins
 const BLOCS = [0, 1, 2, 3, 4, 5].map((i) => N({ type: 'bloc', x: 24 + (i % 3) * 3.5, z: -42 + Math.floor(i / 3) * 3.5, yaw: 0 }));
+// feux d'artifice (toujours au dépôt) : on les pose près de la cascade, l'artificier les allume (G) au moment de la photo
+const PYROS = [0, 1, 2, 3].map((i) => N({ type: 'pyro', x: 24 + i * 1.6, z: -31, yaw: 0 }));
 // rangée d'accessoires identiques dans la zone de stockage
 const row = (type, n, x0, z0, dx = 0, dz = 1.2, yaw = S) => Array.from({ length: n }, (_, i) => p(type, x0 + dx * i, z0 + dz * i, yaw));
 // tas de cartons (carré n x n, sur 2 étages)
@@ -287,7 +289,7 @@ for (const L of LEVELS) {
 const BIG = ['rampe', 'vrille', 'grande', 'dosdane'];
 export function levelProps(lv) {
   const L = LEVELS[lv];
-  const out = [...L.props, ...BLOCS];
+  const out = [...L.props, ...BLOCS, ...PYROS];
   const unlocked = LEVELS.slice(0, lv).map((l) => l.unlock).filter(Boolean);
   let bi = 0, si = 0;
   for (const t of unlocked) {

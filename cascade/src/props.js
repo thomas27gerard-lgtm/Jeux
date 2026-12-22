@@ -21,6 +21,7 @@ export const PROPS = {
     pts: [[-2.2, 0, -3.25], [2.2, 0, -3.25], [-2.2, 0, 3.25], [2.2, 0, 3.25], [2.2, 2.4, 3.25], [-2.2, 0.15, 3.25]],
   },
   bloc: { name: 'Bloc de béton', big: true, mass: 900, W: 2.4, prof: [[-1.2, 0], [1.2, 0], [1.2, 1.2], [-1.2, 1.2]], hx: 1.2, hz: 1.2, top: 1.2 },
+  pyro: { name: 'Feu d\'artifice', mass: 6, box: [0.25, 0.35, 0.25], hx: 0.25, hz: 0.25, top: 0.7 },
   carton: { name: 'Carton', mass: 8, box: [0.4, 0.4, 0.4], hx: 0.4, hz: 0.4, top: 0.8 },
   baril: { name: 'Baril explosif', mass: 30, box: [0.3, 0.45, 0.3], hx: 0.3, hz: 0.3, top: 0.9 },
   trepied: { name: 'Caméra sur pied', mass: 15, box: [0.35, 0.85, 0.35], hx: 0.35, hz: 0.35, top: 1.7 },
@@ -118,6 +119,11 @@ export function makePropMesh(type) {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 6.4), m.hazard); stripe.position.set(1.6, 0.95, 0); stripe.rotation.x = -0.3; g.add(stripe);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.55), new THREE.MeshBasicMaterial({ map: T.textTex([`MIN ${P.min}`, 'km/h'], { w: 256, h: 110, bg: '#fff', fg: '#c00', border: '#c00' }) }));
     sign.position.set(-2.22, 0.5, -1); sign.rotation.y = -Math.PI / 2; g.add(sign);
+  } else if (type === 'pyro') {
+    // batterie de feux d'artifice : un tube rouge à bandes, une mèche
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.7, 14), mat({ color: 0xc81e1e, roughness: 0.6 })); g.add(tube);
+    for (const y of [-0.2, 0.15]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.255, 0.07, 14), mat({ color: 0xffd21a })); r.position.y = y; g.add(r); }
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.25, 14), mat({ color: 0x2a5cff })); top.position.y = 0.47; g.add(top);
   } else if (type === 'carton') {
     g.add(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), m.carton));
   } else if (type === 'baril') {

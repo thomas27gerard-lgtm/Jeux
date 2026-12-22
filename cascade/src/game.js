@@ -136,7 +136,8 @@ export class Game {
       this.phys.score = this.hs.score || 0;
       Object.assign(this.phys.stats, this.hs.stats || {});
       const gm = this.hs.gm || 'cascade';
-      this.phys.take = this.hs.s === 'take'; this.phys.lockStunt = gm === 'cascade' ? this.hs.s !== 'take' : !(this.hs.s === 'jeu' || this.hs.s === 'course');
+      this.phys.take = this.hs.s === 'take'; this.phys.lockStunt = gm === 'cascade' ? !(this.hs.s === 'take' || this.hs.s === 'prep') : !(this.hs.s === 'jeu' || this.hs.s === 'course');
+      this.phys.rehearse = gm === 'cascade' && this.hs.s === 'prep';
       if (gm === 'cascade' && this.hs.s !== 'prep' && this.hs.s !== 'attente') this.phys.lockProps();
       if (gm !== 'cascade') {
         for (const c of this.phys.cars) if (c.body.position.y < -30) this.phys.retire(c); // voitures déjà comptées
@@ -223,6 +224,7 @@ export class Game {
       case 'exit':
         for (const c of P.cars) {
           const i = c.seats.indexOf(from); if (i < 0) continue;
+          if (gm === 'cascade' && hs.s === 'prep' && i === 0 && c.spec.stunt) this.endRehearsal(); // fin de l'essai à blanc : tout revient en place
           c.seats[i] = 0;
           if (i === 0) c.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
           if (c.spec.tank && i === 2) this.mgWant = false;
@@ -239,6 +241,9 @@ export class Game {
         if (prepping || (isCamProp && gm === 'cascade')) P.grabProp(m.i, from);
         break;
       }
+      case 'pyro': // l'artificier allume tous les feux d'artifice posés (une fois par prise)
+        if (gm === 'cascade' && hs.s === 'take' && !hs.fire) { hs.fire = { t: +hs.tl.toFixed(2) }; this.sayAll('pyro'); }
+        break;
       case 'spot': // nuit : le joueur de la régie pointe les projecteurs
         if (m.on === 0) { if (hs.spot?.by === from) hs.spot = { ...hs.spot, by: 0 }; }
         else if (!hs.spot?.by || hs.spot.by === from) hs.spot = { by: from, x: +(+m.x || 0).toFixed(1), z: +(+m.z || 0).toFixed(1) };
@@ -585,11 +590,11 @@ export class Game {
     hs.nc = this.solo ? 1 : Math.max(1, Math.min(3, this.net.roster.filter((q) => q.online !== false).length - 1));
     const L = this.lvl(hs);
     P.loadLevel(L);
-    P.take = false; P.lockStunt = true;
+    P.take = false; P.lockStunt = false; P.rehearse = true; this.rehSave = null; // préparation : essai à blanc permis
     hs.att = (hs.att || 0) + 1;
     hs.s = 'prep'; hs.stT = 0; hs.tl = 0;
     hs.cam = this.pickCam(hs.att);
-    hs.score = 0; hs.ev = []; hs.photo = null; hs.res = null; hs.stats = { ...P.stats }; hs.spot = null; hs.ended = false;
+    hs.score = 0; hs.ev = []; hs.photo = null; hs.res = null; hs.stats = { ...P.stats }; hs.spot = null; hs.ended = false; hs.fire = null;
     hs.lamps = (L.lamps || []).map(([x, z]) => [x, 0, z, 0]);
     // le caméraman a l'appareil photo en main dès la préparation
     if (hs.cam) { const ti = P.props.findIndex((q) => q.type === 'trepied'); if (ti >= 0) P.grabProp(ti, hs.cam); }
@@ -602,6 +607,8 @@ export class Game {
   hostAction() {
     const hs = this.hs, P = this.phys;
     hs.s = 'count'; hs.stT = 3;
+    this.endRehearsal();
+    P.lockStunt = true; P.rehearse = false;
     P.lockProps();
     for (const c of P.cars) {
       // pendant la prise, les engins restent garés
@@ -609,6 +616,24 @@ export class Game {
     }
     hs.lamps.forEach((l) => { l[3] = 0; });
     this.sayAll('action');
+  }
+
+  // essai à blanc : on retient la place des petits objets dès que la voiture de cascade roule, puis on remet tout
+  watchRehearsal() {
+    const P = this.phys;
+    if (this.rehSave || !P.rehearse) return;
+    if (!P.cars.some((c) => c.spec.stunt && c.body.velocity.length() > 1.5)) return;
+    this.rehSave = P.props.map((pr) => (pr.body && !pr.P.big && !pr.holder ? { p: pr.body.position.clone(), q: pr.body.quaternion.clone() } : null));
+  }
+  endRehearsal() {
+    const P = this.phys; if (!P) return;
+    for (const c of P.cars) if (c.spec.stunt) P.resetCar(c);
+    if (this.rehSave) P.props.forEach((pr, i) => {
+      const s = this.rehSave[i]; if (!s || pr.holder || !pr.body) return;
+      pr.body.position.copy(s.p); pr.body.quaternion.copy(s.q); pr.body.velocity.set(0, 0, 0); pr.body.angularVelocity.set(0, 0, 0);
+      pr.hit = false;
+    });
+    this.rehSave = null;
   }
 
   hostUpdate(dt) {
@@ -622,6 +647,7 @@ export class Game {
       st.stT -= dt;
       if (st.s === 'prep' && this.cool.prep < 0 && !this.saidPrep) { this.saidPrep = true; this.sayAll('prep'); }
       if (st.s !== 'prep') this.saidPrep = false;
+      if (st.s === 'prep') this.watchRehearsal();
       if (st.s === 'count' && st.stT <= 0) {
         st.s = 'take'; st.tl = 0; this.calm = 0; this.cut = false;
         P.take = true; P.lockStunt = false; P.resetStats();
@@ -629,6 +655,8 @@ export class Game {
       }
       if (st.s === 'take') {
         st.tl += dt; // temps écoulé (pas affiché)
+        // en solo, les feux d'artifice partent tout seuls quand la voiture passe à côté
+        if (this.solo && !st.fire) for (const pr of P.props) if (pr.type === 'pyro' && !pr.holder && pr.body && P.cars.some((c) => c.spec.stunt && c.body.position.distanceTo(pr.body.position) < 9)) { st.fire = { t: +st.tl.toFixed(2) }; break; }
         // la prise s'arrête quand toutes les voitures se sont arrêtées un moment
         const moving = P.cars.some((c) => c.kind === 'car' && !c.dead && (c.seats[0] || c.robot) && c.body.velocity.length() > 1.5);
         this.calm = moving ? 0 : this.calm + dt;
@@ -926,7 +954,7 @@ export class Game {
     this.hud.result(null);
     if (s === 'prep') {
       const camTxt = st.cam ? (st.cam === me ? '📷 C\'est TOI le photographe. <b>Clic gauche</b> = photo, <b>clic droit</b> = zoom, <b>F</b> = poser / reprendre l\'appareil. Entraîne-toi maintenant (photos d\'essai illimitées) : pendant la prise, UNE seule photo !' : `📷 Photographe : ${esc(this.nameOf(st.cam))}`) : '📷 L\'appareil photo : porte-le (F) près de l\'endroit où ça va casser. Posé, il photographie tout seul pendant la prise (ou F en voiture pour déclencher). Tu peux aussi le garder en main et photographier la voiture robot.';
-      this.hud.big(`Niveau ${st.lv + 1} : ${L.name}`, '#ffc61a', 8, `${L.brief}<br><b>Objectif :</b> ${L.target} pts sur la PHOTO (seul ce qu'elle montre compte)<br><b>Défi suggéré</b> (+25 %) : ${L.goal.t}${L.dark ? '<br>🔦 Nuit : un joueur va à la <b>régie</b> (pupitre au pied de la tour) et pilote les projecteurs.' : ''}<br>${camTxt}`);
+      this.hud.big(`Niveau ${st.lv + 1} : ${L.name}`, '#ffc61a', 8, `${L.brief}<br><b>Objectif :</b> ${L.target} pts sur la PHOTO (seul ce qu'elle montre compte)<br><b>Défi suggéré</b> (+25 %) : ${L.goal.t}${L.dark ? '<br>🔦 Nuit : un joueur va à la <b>régie</b> (pupitre au pied de la tour) et pilote les projecteurs.' : ''}<br>${camTxt}<br>🚗 <b>Essai à blanc</b> : conduisez la voiture de cascade, elle ne s'abîme pas (on sort : tout revient en place). 🎆 Feux d'artifice au dépôt : posez-les (F), l'artificier les allume avec <b>G</b> au moment de la photo.`);
       A.alarm();
     }
     if (s === 'take') { this.replaySent = false; this.photoDone = false; this.cand = null; this.replayBuf = []; this.replay = null; this.hud.replay(null); }
@@ -1099,6 +1127,8 @@ export class Game {
     if (gmode === 'cascade' && !this.camHolder() && me.mode === 'foot' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(true);
     if (input.startPressed && this.isHost && (st.s === 'attente' || st.s === 'prep' || ((st.gm || 'cascade') !== 'cascade' && (st.s === 'pose' || st.s === 'fin' || (st.gm === 'coop' && st.s === 'jeu'))))) this.net.act('start');
     if (input.chasePressed) this.chase = !this.chase;
+    // G : allumer les feux d'artifice (pendant la prise, une seule fois)
+    if (gmode === 'cascade' && input.minePressed) { if (st.s === 'take' && !st.fire) this.net.act('pyro'); else if (st.s !== 'take') this.hud.big('Les feux d\'artifice s\'allument pendant la prise', '#ffc61a', 1.4); }
     if (this.spotCtl && (me.mode !== 'foot' || !this.spotRig)) this.spotCtl = false;
     this.updateSpotRig(dt, input);
     // fin de la prise : celui qui filmait envoie le clip à tout le monde (à revoir sur l'écran des points)
@@ -1453,6 +1483,7 @@ export class Game {
   lit(p) {
     if (!this.lvl(this.st).dark) return true;
     for (const g of this.lamps) if (g.position.distanceTo(p) < 13) return true;
+    const pa = this.pyroAge(); if (pa >= 0 && pa < 5) for (const g of this.pyroList()) if (g.position.distanceTo(p) < 14) return true;
     const sp = this.spotRig;
     if (sp?.on) for (const L of sp.lights) {
       const d = p.clone().sub(L.position), len = d.length();
@@ -1482,7 +1513,10 @@ export class Game {
     for (const d of this.dummies.values()) if (d.mode === 'fly' && vis(d.pos.clone().setY(d.pos.y + 1), 1)) fly++;
     if (this.me.mode === 'fly' && cam !== this.camera && vis(this.me.pos.clone().setY(this.me.pos.y + 1), 1)) fly++;
     const boom = this.booms.some((b) => this.t - b.t < 1.2 && vis(b.p, 3));
-    if (!n && !fly && !boom) return { pts: 0, tags: [[this.lvl(this.st).dark ? 'Rien d\'éclairé dans le cadre !' : 'Aucune voiture dans le cadre !', 0]] };
+    const pa = this.pyroAge(), pyroOn = pa >= 0 && pa < 5;
+    const nPyro = pyroOn ? this.pyroList().filter((g) => vis(g.position.clone().setY(g.position.y + 2), 2.5)).length : 0;
+    const nBurst = (this.bursts || []).filter((b) => this.t - b.t < 1.2 && fr.intersectsSphere(new THREE.Sphere(b.p, 4))).length;
+    if (!n && !fly && !boom && !nPyro && !nBurst) return { pts: 0, tags: [[this.lvl(this.st).dark ? 'Rien d\'éclairé dans le cadre !' : 'Aucune voiture dans le cadre !', 0]] };
     if (n) add(n > 1 ? `${n} voitures dans le cadre` : 'Voiture dans le cadre', 40 * Math.min(4, n));
     const all = sN > 1 && sV === sN, allAir = sN > 0 && sAir === sN;
     if (all) add(`Les ${sN} voitures de cascade ensemble`, 150 * sN);
@@ -1492,6 +1526,8 @@ export class Game {
     if (wreck) add('Épave', 80 * wreck);
     if (fly) add('Cascadeur qui vole', 350 * fly);
     if (boom) add('Explosion', 400);
+    if (nPyro) add(nPyro > 1 ? `${nPyro} feux d'artifice` : 'Feu d\'artifice', 60 * Math.min(4, nPyro));
+    if (nBurst) add('Bouquet dans le ciel', 50 * Math.min(3, nBurst));
     const L = this.lvl(this.st);
     const flying = this.props.filter((g, i) => L.propList[i]?.type === 'carton' && g.visible && g.position.y > 1.3 && vis(g.position, 0.5)).length;
     if (flying >= 2) add(`${flying} cartons qui volent`, 25 * Math.min(16, flying));
@@ -1583,6 +1619,7 @@ export class Game {
       }
     }
     if (this.st.gm === 'tank') this.tankVisuals(dt);
+    this.updatePyro(dt);
     this.updateArrows();
     const seatOf = (id) => { for (const c of this.cars) { const i = (c.seats || []).indexOf(id); if (i >= 0) return { c, i }; } return null; };
     for (const [id, d] of this.dummies) {
@@ -1628,6 +1665,34 @@ export class Game {
     this.arena.focus = this.camera.position;
     this.scene.userData.bufH = this.renderer.domElement.height; this.arena.cathSound = A.cathDrip;
     this.arena.update(dt, t, this.cars.map((c) => c.pos), this.voice.speaking, this.camera);
+  }
+
+  // feux d'artifice allumés par l'artificier : fontaines d'étincelles et bouquets dans le ciel pendant 5 s
+  pyroAge() { const st = this.st, f = st.fire; return f && (st.gm || 'cascade') === 'cascade' && (st.s === 'take' || st.s === 'result') ? (st.tl || 0) - f.t : -1; }
+  pyroList() { const L = this.lvl(this.st); return this.props.filter((g, i) => L.propList[i]?.type === 'pyro' && g.visible); }
+  updatePyro(dt) {
+    const age = this.pyroAge(), on = age >= 0 && age < 5;
+    this.pyroLights ||= [];
+    const list = on ? this.pyroList().slice(0, 4) : [];
+    list.forEach((g, i) => {
+      let L = this.pyroLights[i];
+      if (!L) { L = new THREE.PointLight(0xffb040, 0, 26, 1.5); this.scene.add(L); this.pyroLights[i] = L; }
+      L.position.copy(g.position).add(new THREE.Vector3(0, 1.5, 0)); L.intensity = 60 + Math.random() * 60;
+      L.color.setHSL((this.t * 0.7 + i * 0.25) % 1, 1, 0.6);
+      const top = g.position.clone().add(new THREE.Vector3(0, 0.6, 0));
+      for (let k = 0; k < 3; k++) this.fx.spawn(top, { color: [0xffe070, 0xff6a20, 0xffffff][k], size: 0.35, grow: 0.5, life: 0.9, opacity: 1, additive: true, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 9 + Math.random() * 5, (Math.random() - 0.5) * 3) });
+      g.userData.burstT = (g.userData.burstT ?? (i * 0.3)) - dt;
+      if (g.userData.burstT <= 0) {
+        g.userData.burstT = 0.9 + Math.random() * 0.5;
+        const p = g.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, 14 + Math.random() * 8, (Math.random() - 0.5) * 6));
+        const col = [0xff3040, 0x40ff80, 0x4080ff, 0xffd020, 0xff40ff][Math.floor(Math.random() * 5)];
+        for (let k = 0; k < 40; k++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(7 + Math.random() * 3); this.fx.spawn(p, { color: col, size: 0.7, grow: 0.3, life: 1.3, opacity: 1, additive: !!this.lvl(this.st).dark, gravity: 3, vel: v }); }
+        (this.bursts ||= []).push({ p, t: this.t });
+        A.gunshot(p, 30);
+      }
+    });
+    for (let i = list.length; i < this.pyroLights.length; i++) this.pyroLights[i].intensity = 0;
+    if (this.bursts) this.bursts = this.bursts.filter((b) => this.t - b.t < 1.4);
   }
 
   // grosses flèches au-dessus des voitures de mon équipe (courses, Crash-Trou coop) : on voit tout de suite lesquelles sont à nous
@@ -1782,7 +1847,7 @@ export class Game {
     if (me.mode === 'seat') {
       const c = this.cars[me.seat.car];
       const drv = me.seat.idx === 0;
-      hud.prompt(c.spec?.team != null && drv && (st.s === 'attente' || st.s === 'pose' || st.s === 'count') ? 'Voiture bloquée jusqu\'au départ (l\'hôte appuie sur <b>Entrée</b>)' : st.s === 'prep' && c.spec?.stunt && drv ? 'Voiture bloquée jusqu\'à « Action ! » (l\'hôte appuie sur <b>Entrée</b>)' : '');
+      hud.prompt(c.spec?.team != null && drv && (st.s === 'attente' || st.s === 'pose' || st.s === 'count') ? 'Voiture bloquée jusqu\'au départ (l\'hôte appuie sur <b>Entrée</b>)' : st.s === 'prep' && c.spec?.stunt && drv ? '<b>ESSAI À BLANC</b> : entraîne-toi, la voiture ne s\'abîme pas. <b>E</b> (sortir) = tout revient en place. Prêts ? l\'hôte lance la vraie prise avec <b>Entrée</b>' : '');
       let ctl;
       if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket || c.spec.type === 'fusee' ? [['Maj', 'up', `Réacteur (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ...(c.spec.type === 'kangourou' ? [['Maj', 'jump', 'SAUT !']] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !this.camHolder() && !st.photo ? [['F', 'camera', 'PHOTO (appareil posé)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
@@ -1818,6 +1883,7 @@ export class Game {
       if (holdCam) ctl.push(['Clic G', 'camera', st.s === 'take' ? (st.photo || this.photoDone ? 'Photo prise ✔' : 'PHOTO (une seule !)') : 'Photo d\'essai (illimité)'], ['Clic D', 'camera', 'Zoom'], ['F', 'lamp', 'Poser l\'appareil (il photographie seul)']);
       if (this.isHost && st.s === 'prep') ctl.push(['Entrée', 'camera', 'ACTION ! (lancer la prise)']);
       if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);
+      if (gmode === 'cascade' && (st.s === 'take' || prepping) && this.pyroList().length) ctl.push(['G', 'up', st.fire ? 'Feux d\'artifice allumés ✔' : st.s === 'take' ? 'ALLUMER LES FEUX D\'ARTIFICE' : 'Feux d\'artifice (pose-les avec F, G pendant la prise)']);
       if (gmode === 'cascade' && !holdCam && st.s === 'take' && !this.camHolder() && !st.photo && !this.photoDone) ctl.push(['Clic G', 'camera', 'PHOTO (appareil posé)']);
       if (IS_MOBILE && this.isHost && gmode === 'cascade') ctl.push(['F5', 'flip', 'Niveaux']);
       if (this.isHost && gmode !== 'cascade') { const k = this.modeEnterLabel(st); if (k) ctl.push(['Entrée', 'camera', k]); }

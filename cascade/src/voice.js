@@ -23,6 +23,7 @@ export const LINES = {
   prep: ['Installez le décor. Quand c\'est prêt, appuyez sur Entrée, et on tourne.'],
   action: ['Moteur. Ça tourne. Action !'],
   coupez: ['Coupez ! On regarde la photo.', 'Coupez ! C\'est dans la boîte.', 'Coupez ! Quelqu\'un a vu où est allée la voiture ?'],
+  pyro: ['Feu d\'artifice ! Ça, c\'est du cinéma.', 'Les artificiers sont de sortie. Reculez.'],
   photo: ['Photo !', 'Clic. Magnifique.', 'Celle-là, elle ira sur l\'affiche.'],
   rate: ['La photo est floue. Ou vide. Ou les deux.'],
   reussi: ['C\'est validé ! Le public va adorer.', 'Excellente prise. On garde !', 'Validé. Mon cœur a failli lâcher. C\'est bon signe.'],

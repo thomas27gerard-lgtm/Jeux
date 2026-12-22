@@ -211,7 +211,8 @@ export class Physics {
     }
     if (e.body.type !== CANNON.Body.STATIC) { const oc = this.cars.find((c) => c.body === other); if (oc && oc.follow) { oc.follow = false; } }
     this.scoreCrash(car, other, Math.abs(ct.getImpactVelocityAlongNormal()), ct);
-    if (car.spec.tank) return; // le char est blindé : ses dégâts sont gérés par le mode Tank
+    if (car.spec.tank) return; // le char est blindé
+    if (this.rehearse && car.spec.stunt) return; // essai à blanc pendant la préparation : la voiture ne s'abîme pas : ses dégâts sont gérés par le mode Tank
     if (other.mass > 0 && other.mass < 60) return; // un cône ne cabosse pas une voiture
     const impact = Math.abs(ct.getImpactVelocityAlongNormal());
     if (impact < 3.5) return;
@@ -227,6 +228,16 @@ export class Physics {
 
   // un gros choc à l'avant fatigue le moteur. Mode Boucle : la voiture s'use par étapes
   //  1 = moteur HS (il faut la pousser à 2), 2 = roue arrachée (seule la grue peut la porter)
+  // essai à blanc : la voiture de cascade revient à son départ, comme neuve
+  resetCar(c) {
+    const b = c.body, sp = c.spec;
+    b.position.set(sp.x, c.V.spawnY, sp.z); b.quaternion.setFromEuler(0, sp.yaw, 0);
+    b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+    if (c.dmg) { c.dmg = sp.dmg ? [...sp.dmg] : [0, 0, 0, 0, 0]; c.flat = sp.flat || 0; c.stage = 0; this.applyWear(c); }
+    Object.assign(c.tr, { air: 0, roll: 0, pitch: 0, spin: 0, takeoff: null, crashT: 0, hit: new Set(), inHole: false, boostT: 0, bumped: false, v150: false, v200: false, slick: 0 });
+    if (c.tr.fuel != null && (sp.rocket || CAR_TYPES[sp.type]?.rocket)) c.tr.fuel = 3;
+    c.ejectReq = null; c.ejectSent = false; c.robot = false;
+  }
   applyWear(car) {
     const d = car.dmg;
     car.veh.power = (1 - 0.45 * d[0]) * this.mods.power * (car.flat ? 0.6 : 1);
@@ -390,7 +401,7 @@ export class Physics {
     const T = car.tr;
     T.rocketOn = 0;
     const CT = CAR_TYPES[car.spec.type];
-    const live = this.take || ((car.spec.team != null || car.spec.coop) && !this.lockStunt);
+    const live = this.take || (this.rehearse && car.spec.stunt) || ((car.spec.team != null || car.spec.coop) && !this.lockStunt);
     // Fusée (type) : le réservoir se remplit doucement en dehors des prises
     if (CT?.rocket && !car.input.boost) T.fuel = Math.min(3, T.fuel + dt * 0.3);
     // Kangourou : Maj = saut (les ressorts se détendent), quand les roues touchent le sol
