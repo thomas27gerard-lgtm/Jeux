@@ -298,6 +298,8 @@ export function levelProps(lv) {
   }
   // L'APPAREIL PHOTO (le seul) : le caméraman le porte ; posé sur son pied, il photographie tout seul
   if (!out.some((o) => o.type === 'trepied')) out.push(p('trepied', 100, -4, Math.PI));
+  // le clap : on le ramasse (F) et on le fait claquer (clic) pour lancer la prise
+  out.push(p('clap', 102.5, -4, Math.PI));
   return out.map(place);
 }
 export function unlockedBefore(lv) { return LEVELS.slice(0, lv).map((l) => l.unlock).filter(Boolean); }

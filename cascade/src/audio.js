@@ -488,3 +488,6 @@ export function musicLevel() {
   musicAn.getByteFrequencyData(musicBuf);
   let s = 0; for (let i = 1; i < 24; i++) s += musicBuf[i]; return s / (23 * 255);
 }
+
+// clap de cinéma : un claquement sec de bois
+export function clap(pos) { if (!ctx) return; const p = panner(pos); noise(0.05, { type: 'bandpass', freq: 2200, gain: 0.9, dest: p }); tone(320, 0.05, { type: 'square', gain: 0.15, dest: p }); }

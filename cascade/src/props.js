@@ -22,6 +22,7 @@ export const PROPS = {
   },
   bloc: { name: 'Bloc de béton', big: true, mass: 900, W: 2.4, prof: [[-1.2, 0], [1.2, 0], [1.2, 1.2], [-1.2, 1.2]], hx: 1.2, hz: 1.2, top: 1.2 },
   pyro: { name: 'Feu d\'artifice', mass: 6, box: [0.25, 0.35, 0.25], hx: 0.25, hz: 0.25, top: 0.7 },
+  clap: { name: 'Clap', mass: 2, box: [0.3, 0.05, 0.25], hx: 0.3, hz: 0.25, top: 0.1 },
   carton: { name: 'Carton', mass: 8, box: [0.4, 0.4, 0.4], hx: 0.4, hz: 0.4, top: 0.8 },
   baril: { name: 'Baril explosif', mass: 30, box: [0.3, 0.45, 0.3], hx: 0.3, hz: 0.3, top: 0.9 },
   trepied: { name: 'Caméra sur pied', mass: 15, box: [0.35, 0.85, 0.35], hx: 0.35, hz: 0.35, top: 1.7 },
@@ -124,6 +125,12 @@ export function makePropMesh(type) {
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.7, 14), mat({ color: 0xc81e1e, roughness: 0.6 })); g.add(tube);
     for (const y of [-0.2, 0.15]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.255, 0.07, 14), mat({ color: 0xffd21a })); r.position.y = y; g.add(r); }
     const top = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.25, 14), mat({ color: 0x2a5cff })); top.position.y = 0.47; g.add(top);
+  } else if (type === 'clap') {
+    // clap de cinéma : ardoise noire, barre rayée noir et blanc
+    const slate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, 0.45), mat({ color: 0x151515, roughness: 0.7 })); g.add(slate);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.1), mat({ map: T.hazardTex(6, 1), color: 0xffffff })); bar.position.set(0, 0.07, -0.2); bar.rotation.x = -0.35; g.add(bar);
+    const txt = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), new THREE.MeshBasicMaterial({ map: T.textTex(['SCÈNE 1', 'PRISE 1'], { w: 256, h: 150, bg: '#151515', fg: '#fff', border: '#fff' }) }));
+    txt.rotation.x = -Math.PI / 2; txt.position.set(0, 0.035, 0.04); g.add(txt);
   } else if (type === 'carton') {
     g.add(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), m.carton));
   } else if (type === 'baril') {

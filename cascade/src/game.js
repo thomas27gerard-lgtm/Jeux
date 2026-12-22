@@ -98,6 +98,7 @@ export class Game {
     n.on('need-sync', () => { this.foSyncT = 0; this.keyT = 99; }); // un joueur arrive : image complète tout de suite
     n.on('roster', () => { this.keyT = 99; });
     n.on('shot', (m) => { if ((m.ids || []).includes(this.myId()) && this.me.mode === 'foot') { this.hud.big('TOUCHÉ !', '#ff4040', 2, 'La police t\'a eu. Reste dans le char !'); this.hud.hit(); this.shake = 1; A.fail(); this.respawn(); } });
+    n.on('clap', (m) => { const d = m.from === this.myId() ? this.me.pos : this.dummies.get(m.from)?.pos; A.clap(d || this.camera.position); this.hud.big('🎬 CLAP !', '#fff', 1); });
     n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
     n.on('host', (id) => { if (id === n.id && !this.isHost && !this.solo) this.becomeHost(this.lastSnap); });
     n.on('left', (id) => { const d = this.dummies.get(id); if (d) { d.d.dispose(); this.dummies.delete(id); } });
@@ -241,6 +242,9 @@ export class Game {
         if (prepping || (isCamProp && gm === 'cascade')) P.grabProp(m.i, from);
         break;
       }
+      case 'clap': // le clap claque : « Action ! »
+        if (gm === 'cascade' && hs.s === 'prep' && P.props.some((q) => q.type === 'clap' && q.holder === from)) { this.net.broadcast('clap', { from }); this.hostAction(); }
+        break;
       case 'pyro': // l'artificier allume tous les feux d'artifice posés (une fois par prise)
         if (gm === 'cascade' && hs.s === 'take' && !hs.fire) { hs.fire = { t: +hs.tl.toFixed(2) }; this.sayAll('pyro'); }
         break;
@@ -256,7 +260,7 @@ export class Game {
       case 'start':
         if (gm !== 'cascade') { this.modeStart(); break; }
         if (hs.s === 'attente') this.hostLoad(hs.lv || 0);
-        else if (hs.s === 'prep') this.hostAction();
+        else if (hs.s === 'prep' && (this.solo && IS_MOBILE)) this.hostAction(); // sur téléphone en solo, le bouton reste possible
         else if (hs.s === 'take' && hs.tl > 1.5) this.cut = true; // « Coupez ! » à la main
         break;
       case 'reset':
@@ -954,7 +958,7 @@ export class Game {
     this.hud.result(null);
     if (s === 'prep') {
       const camTxt = st.cam ? (st.cam === me ? '📷 C\'est TOI le photographe. <b>Clic gauche</b> = photo, <b>clic droit</b> = zoom, <b>F</b> = poser / reprendre l\'appareil. Entraîne-toi maintenant (photos d\'essai illimitées) : pendant la prise, UNE seule photo !' : `📷 Photographe : ${esc(this.nameOf(st.cam))}`) : '📷 L\'appareil photo : porte-le (F) près de l\'endroit où ça va casser. Posé, il photographie tout seul pendant la prise (ou F en voiture pour déclencher). Tu peux aussi le garder en main et photographier la voiture robot.';
-      this.hud.big(`Niveau ${st.lv + 1} : ${L.name}`, '#ffc61a', 8, `${L.brief}<br><b>Objectif :</b> ${L.target} pts sur la PHOTO (seul ce qu'elle montre compte)<br><b>Défi suggéré</b> (+25 %) : ${L.goal.t}${L.dark ? '<br>🔦 Nuit : un joueur va à la <b>régie</b> (pupitre au pied de la tour) et pilote les projecteurs.' : ''}<br>${camTxt}<br>🚗 <b>Essai à blanc</b> : conduisez la voiture de cascade, elle ne s'abîme pas (on sort : tout revient en place). 🎆 Feux d'artifice au dépôt : posez-les (F), l'artificier les allume avec <b>G</b> au moment de la photo.`);
+      this.hud.big(`Niveau ${st.lv + 1} : ${L.name}`, '#ffc61a', 8, `${L.brief}<br><b>Objectif :</b> ${L.target} pts sur la PHOTO (seul ce qu'elle montre compte)<br><b>Défi suggéré</b> (+25 %) : ${L.goal.t}${L.dark ? '<br>🔦 Nuit : un joueur va à la <b>régie</b> (pupitre au pied de la tour) et pilote les projecteurs.' : ''}<br>${camTxt}<br>🚗 <b>Essai à blanc</b> : conduisez la voiture de cascade, elle ne s'abîme pas (on sort : tout revient en place). 🎆 Feux d'artifice au dépôt : posez-les (F), l'artificier les allume avec <b>G</b> au moment de la photo.<br>🎬 Quand tout est prêt : ramassez le <b>clap</b> (au dépôt, à côté de l'appareil photo) et cliquez pour le faire claquer. Action !`);
       A.alarm();
     }
     if (s === 'take') { this.replaySent = false; this.photoDone = false; this.cand = null; this.replayBuf = []; this.replay = null; this.hud.replay(null); }
@@ -1117,6 +1121,9 @@ export class Game {
       if (held >= 0) this.net.act('rot', { i: held });
       else { const b = this.nearestBig(); if (b >= 0) this.net.act('rot', { i: b }); }
     }
+    // le clap en main : clic = « Action ! »
+    const heldI = this.heldProp();
+    if (gmode === 'cascade' && heldI >= 0 && this.props[heldI].userData.type === 'clap' && input.hornPressed && me.mode === 'foot') { if (st.s === 'prep') this.net.act('clap'); }
     // l'appareil en main : clic gauche = photo (essais illimités en préparation, UNE seule pendant la prise), clic droit = zoom
     this.camZoom = holdCam && input.mouseR;
     if (holdCam && input.hornPressed) {
@@ -1125,6 +1132,7 @@ export class Game {
       else if (st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(false);
     }
     if (gmode === 'cascade' && !this.camHolder() && me.mode === 'foot' && input.hornPressed && st.s === 'take' && !st.photo && !this.photoDone) this.takePhoto(true);
+    if (input.startPressed && gmode === 'cascade' && st.s === 'prep' && !(this.solo && IS_MOBILE)) this.hud.big('🎬 Il faut le CLAP', '#ffc61a', 2.5, 'Pour lancer la prise : ramasse le clap (F, près de l\'appareil photo au dépôt) puis clique pour le faire claquer.');
     if (input.startPressed && this.isHost && (st.s === 'attente' || st.s === 'prep' || ((st.gm || 'cascade') !== 'cascade' && (st.s === 'pose' || st.s === 'fin' || (st.gm === 'coop' && st.s === 'jeu'))))) this.net.act('start');
     if (input.chasePressed) this.chase = !this.chase;
     // G : allumer les feux d'artifice (pendant la prise, une seule fois)
@@ -1847,7 +1855,7 @@ export class Game {
     if (me.mode === 'seat') {
       const c = this.cars[me.seat.car];
       const drv = me.seat.idx === 0;
-      hud.prompt(c.spec?.team != null && drv && (st.s === 'attente' || st.s === 'pose' || st.s === 'count') ? 'Voiture bloquée jusqu\'au départ (l\'hôte appuie sur <b>Entrée</b>)' : st.s === 'prep' && c.spec?.stunt && drv ? '<b>ESSAI À BLANC</b> : entraîne-toi, la voiture ne s\'abîme pas. <b>E</b> (sortir) = tout revient en place. Prêts ? l\'hôte lance la vraie prise avec <b>Entrée</b>' : '');
+      hud.prompt(c.spec?.team != null && drv && (st.s === 'attente' || st.s === 'pose' || st.s === 'count') ? 'Voiture bloquée jusqu\'au départ (l\'hôte appuie sur <b>Entrée</b>)' : st.s === 'prep' && c.spec?.stunt && drv ? '<b>ESSAI À BLANC</b> : entraîne-toi, la voiture ne s\'abîme pas. <b>E</b> (sortir) = tout revient en place. Prêts ? Un joueur fait claquer le <b>clap</b> pour lancer la vraie prise' : '');
       let ctl;
       if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket || c.spec.type === 'fusee' ? [['Maj', 'up', `Réacteur (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ...(c.spec.type === 'kangourou' ? [['Maj', 'jump', 'SAUT !']] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !this.camHolder() && !st.photo ? [['F', 'camera', 'PHOTO (appareil posé)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
@@ -1855,7 +1863,7 @@ export class Game {
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher (se soude au sol)' : 'Accrocher'], ...(c.attached ? [['R', 'rotate', 'Tourner la charge']] : []), ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       if (c.spec?.tank) ctl = this.tankCtl(me.seat.idx, st);
-      if (IS_MOBILE && this.isHost && st.s === 'prep' && drv) ctl.push(['Entrée', 'camera', 'ACTION !']);
+      if (IS_MOBILE && this.solo && st.s === 'prep' && drv) ctl.push(['Entrée', 'camera', 'ACTION !']);
       if (this.isHost && (st.gm || 'cascade') !== 'cascade') { const k = this.modeEnterLabel(st); if (k) ctl.push(['Entrée', 'camera', k]); }
       if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);
       hud.controls(ctl);
@@ -1868,7 +1876,7 @@ export class Game {
       if (this.spotCtl) p = '🔦 <b>RÉGIE</b> : vise avec la souris pour éclairer la voiture · <b>E</b> quitter';
       else if (this.nearDesk()) p = st.spot?.by && st.spot.by !== id ? `Régie occupée par ${esc(this.nameOf(st.spot.by))}` : '<b>E</b> : piloter les projecteurs (régie)';
       else if (me.mode === 'foot' && this.nearReset()) p = '<b>E</b> : bouton rouge (recommencer le niveau)';
-      else if (held >= 0) p = `Tu portes : <b>${PROPS[this.props[held].userData.type].name}</b> · <b>F</b> poser · <b>R</b> tourner`;
+      else if (held >= 0) p = `Tu portes : <b>${PROPS[this.props[held].userData.type].name}</b> · <b>F</b> poser · <b>R</b> tourner${this.props[held].userData.type === 'clap' && st.s === 'prep' ? ' · <b>Clic</b> : CLAP, ACTION !' : ''}`;
       else if (me.pushing > 0 && this.pushProp && !this.solo) p = 'Pousser un gros accessoire : il faut être au moins <b>2</b> (ou le chariot élévateur)';
       else if (!n && me.mode === 'foot' && this.nearestCar(true)) { const o = this.nearestCar(true).spec.team, my = this.teamOf(this.myId()); p = `Voiture de l'équipe <b style="color:${TEAMS[o].css}">${TEAMS[o].name}</b> : prends une voiture <b style="color:${TEAMS[my].css}">${TEAMS[my].name}</b> (flèches au-dessus)`; }
       else if (n) p = `<b>E</b> : monter (${n.kind === 'car' ? (n.spec?.cible ? 'voiture cible' : !n.seats[0] ? 'conducteur' : 'passager') : ENGIN_NAME[n.kind]})`;
@@ -1881,7 +1889,7 @@ export class Game {
       if (prepping && this.props.length) ctl.push(['F', 'lamp', held >= 0 ? 'Poser' : 'Porter un accessoire'], ...(held >= 0 ? [['R', 'rotate', 'Tourner l\'accessoire']] : []));
       if ((L.lamps || []).length) ctl.push(['F', 'lamp', carryingLamp ? 'Poser la lampe' : 'Prendre une lampe']);
       if (holdCam) ctl.push(['Clic G', 'camera', st.s === 'take' ? (st.photo || this.photoDone ? 'Photo prise ✔' : 'PHOTO (une seule !)') : 'Photo d\'essai (illimité)'], ['Clic D', 'camera', 'Zoom'], ['F', 'lamp', 'Poser l\'appareil (il photographie seul)']);
-      if (this.isHost && st.s === 'prep') ctl.push(['Entrée', 'camera', 'ACTION ! (lancer la prise)']);
+      if (gmode === 'cascade' && st.s === 'prep') ctl.push(held >= 0 && this.props[held].userData.type === 'clap' ? ['Clic G', 'camera', '🎬 CLAP ! (lancer la prise)'] : ['F', 'camera', 'Le CLAP (au dépôt) lance la prise']);
       if (this.isHost && st.s === 'take' && !st.ended) ctl.push(['Entrée', 'camera', 'COUPEZ ! (finir la prise)']);
       if (gmode === 'cascade' && (st.s === 'take' || prepping) && this.pyroList().length) ctl.push(['G', 'up', st.fire ? 'Feux d\'artifice allumés ✔' : st.s === 'take' ? 'ALLUMER LES FEUX D\'ARTIFICE' : 'Feux d\'artifice (pose-les avec F, G pendant la prise)']);
       if (gmode === 'cascade' && !holdCam && st.s === 'take' && !this.camHolder() && !st.photo && !this.photoDone) ctl.push(['Clic G', 'camera', 'PHOTO (appareil posé)']);
