@@ -1,6 +1,7 @@
 // Le décor du labo d'essais : sol, fosse, murs, projecteurs, caméras sur trépied, écran géant,
 // et les obstacles de chaque niveau.
 import * as THREE from 'three';
+import { brouillardAuSol } from './sol.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ARENA, HOLE, baseBoxes, RESET_BUTTON, setArenaMode, INFIELD, TZ, RING } from './levels.js';
 import * as T from './textures.js';
@@ -31,9 +32,9 @@ export class Arena {
     const dark = this.dark; this.dark = null;
     const aero = ARENA.mode === 'aero', champs = ARENA.mode === 'champs', cath = ARENA.mode === 'cathedrale';
     this.cath = null;
-    this.skyHex = aero ? SKY : champs ? 0x0b1428 : cath ? 0x07060a : 0x1b2028;
+    this.skyHex = aero ? SKY : champs ? 0x0b1428 : cath ? 0x08150d : 0x1b2028;
     this.scene.background.setHex(this.skyHex); this.scene.fog.color.setHex(this.skyHex);
-    this.scene.fog.near = aero ? 140 : champs ? 60 : cath ? 14 : 400; this.scene.fog.far = aero ? 360 : champs ? 290 : cath ? 92 : 900;
+    this.scene.fog.near = aero ? 140 : champs ? 60 : cath ? -10 : 400; this.scene.fog.far = aero ? 360 : champs ? 290 : cath ? 92 : 900;
     if (champs) this.buildChamps();
     else if (cath) this.buildCath();
     else {
@@ -58,7 +59,7 @@ export class Arena {
   buildLights() {
     const s = this.scene;
     s.background = new THREE.Color(SKY);
-    s.fog = new THREE.Fog(SKY, 140, 360);
+    s.fog = new THREE.Fog(SKY, 140, 360); brouillardAuSol();
     s.add((this.hemi = new THREE.HemisphereLight(0xdcecff, 0x5a6a40, 1.35)));
     const sun = (this.sun = new THREE.DirectionalLight(0xfff1dc, 2.6));
     sun.position.set(8, 30, 12);

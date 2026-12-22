@@ -11,7 +11,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTex } from './textures.js';
 import { musicLevel } from './audio.js';
 import { IS_MOBILE } from './touch.js';
-import { refletsPrets, pbr, rouiller, uvMetres, slimeMat, coulureGeo, bougieGeo, cireMat, poolLumieres, SLIME_T, VACILLE_GLSL } from './matieres.js';
+import { bordures, nappeGeo, nappes, solMat } from './sol.js';
+import { SLIME, SLIME_G, refletsPrets, pbr, rouiller, uvMetres, slimeMat, coulureGeo, bougieGeo, cireMat, poolLumieres, SLIME_T, VACILLE_GLSL } from './matieres.js';
 
 export const CATH = {
   hx: 40, hz: 20, // murs
@@ -204,16 +205,6 @@ function grateTex() {
     for (let i = 0; i <= 8; i++) { g.fillRect(i * 32 - 4, 0, 8, w); g.fillRect(0, i * 32 - 3, w, 6); }
     g.fillStyle = 'rgba(255,255,255,0.12)'; for (let i = 0; i <= 8; i++) g.fillRect(i * 32 - 4, 0, 2, w);
   }, { repeat: [6, 9.5] });
-}
-// une flaque de gelée (contour irrégulier, transparent)
-function puddleTex(seed) {
-  return canvasTex(256, 256, (g, w) => {
-    g.clearRect(0, 0, w, w); const r = rnd(seed);
-    g.fillStyle = '#fff'; g.beginPath();
-    for (let i = 0; i <= 40; i++) { const a = i / 40 * Math.PI * 2, rr = w * (0.3 + 0.12 * Math.sin(a * 3 + seed) + r() * 0.06); g.lineTo(w / 2 + Math.cos(a) * rr, w / 2 + Math.sin(a) * rr); }
-    g.fill();
-    for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(w / 2 + (r() - 0.5) * w * 0.8, w / 2 + (r() - 0.5) * w * 0.8, 6 + r() * 16, 0, 7); g.fill(); }
-  }, { srgb: false });
 }
 // la tresse sculptée de la robe de l'idole
 function braidTex() {
@@ -413,7 +404,7 @@ function glowPoints(list, { flame = false, fog }) {
   g.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aPh', new THREE.BufferAttribute(ph, 1));
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uScale: { value: 600 }, uNear: { value: fog.near }, uFar: { value: fog.far }, uGain: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uScale: { value: 600 }, uNear: { value: Math.abs(fog.near) }, uFar: { value: fog.far }, uGain: { value: 1 } },
     vertexShader: `attribute float aSize; attribute vec3 aCol; attribute float aPh; uniform float uTime, uScale, uNear, uFar, uGain;
       varying vec3 vCol; varying float vF, vK, vVent;
       void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0);
@@ -458,9 +449,18 @@ export function buildCathedral(scene) {
   const CIRE = { uTime: { value: 0 }, uGain: { value: 1 } };
   const candleI = []; // [x, y, z, rayon, hauteur, rouge?]
   const r = rnd(2024);
+  let floorGeo = null;
   const add = (o) => { root.add(o); return o; };
   const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
   const M = (g, mat) => { if (!mat.userData.metres) return g; const o = uvMetres(g); if (mat.flatShading) o.computeVertexNormals(); return o; }; // UV en mètres pour les vraies matières
+  // ---------------- le slime : rigoles [x0, z0, x1, z1] et flaques [x, z, rayon, force] ----------------
+  const RIG = [
+    [-25, 11.15, 17.2, 12.05], [23, 11.15, 35, 12.05], [-25, -12.05, 35, -11.15], // le long de la nef
+    [-3.45, 10.65, -2.55, 11.2], [-3.45, -11.2, -2.55, -10.65], // vers la fosse sous la grille
+    [-3.45, 12, -2.55, 19.4], [-3.45, -19.4, -2.55, -12], [28.55, 12, 29.45, 19.4], // depuis les tuyaux des bas-côtés
+  ];
+  const FL = [[-1.6, 13.2, 1.5], [-5, 11, 1.2], [8.4, 10.6, 1.7], [9.6, -9, 1.5], [-8.6, -10.8, 1.6], [-8.3, 4, 1.3, 0.8], [8.2, 3.2, 1.2, 0.8], [14, -10.6, 1.5], [25.5, -10.4, 1.7], [27.6, 13.4, 1.6], [12, 12.6, 1.3], [-4.6, 17.8, 1.7], [-1.4, -17.9, 1.7], [30.8, 17.6, 1.7], [33, -3, 1.4, 0.7], [16, 4.5, 1.2, 0.7], [-27.5, 9, 1.3, 0.7]];
+  const slime = slimeMat(SLIME), coule = slimeMat(SLIME, { flux: [0.16, 0.05], gonfle: 0 });
   const solid = (x, y, z, hx, hy, hz, rotY) => colliders.push({ x, y, z, hx, hy, hz, rotY });
 
   // ---------------- le sol : dalles, allée centrale, grille au-dessus de la fosse ----------------
@@ -471,16 +471,10 @@ export function buildCathedral(scene) {
     for (const Z of [GZ, C.PIT]) { const hole = new THREE.Path(); hole.moveTo(Z.x0, -Z.z0); hole.lineTo(Z.x0, -Z.z1); hole.lineTo(Z.x1, -Z.z1); hole.lineTo(Z.x1, -Z.z0); hole.closePath(); sh.holes.push(hole); }
     const g = new THREE.ShapeGeometry(sh), p = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + C.hx) / (2 * C.hx), (p.getY(i) + C.hz) / (2 * C.hz));
-    const floor = new THREE.Mesh(M(g, mt.floor), mt.floor); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; add(floor);
-    // allée centrale : grandes dalles plus sombres bordées de laiton (du tunnel jusqu'à l'idole)
-    const path = mt.stoneDark;
-    for (const [x0, x1] of [[-27, C.PIT.x0 - 0.6], [C.PIT.x1 + 0.6, GZ.x0 - 0.6], [GZ.x1 + 0.6, 39.5]]) {
-      B.add(box(x1 - x0, 0.04, 4.2), path, mtx((x0 + x1) / 2, 0.02, 0));
-      for (const s of [-1, 1]) B.add(box(x1 - x0, 0.05, 0.12), mt.brass, mtx((x0 + x1) / 2, 0.025, s * 2.15));
-    }
-    // la fosse sous la grille : de la gelée bleue qui luit
+    floorGeo = g;
+    // la fosse sous la grille : un slime vert épais qui bouillonne et éclaire le rocher par dessous
     const pitD = 0.7;
-    const gooFloor = new THREE.Mesh(new THREE.PlaneGeometry(GZ.x1 - GZ.x0, GZ.z1 - GZ.z0), slimeMat(0x35c8ea, { echelle: 0.16, flux: [0.12, 0.09], gonfle: 0 }));
+    const gooFloor = new THREE.Mesh(new THREE.PlaneGeometry(GZ.x1 - GZ.x0, GZ.z1 - GZ.z0), slimeMat(SLIME, { echelle: 0.34, flux: [0.1, 0.07], gonfle: 0 }));
     gooFloor.rotation.x = -Math.PI / 2; gooFloor.position.y = -pitD; add(gooFloor);
     for (const [x, z, w, d] of [[0, GZ.z0, GZ.x1 - GZ.x0, 0], [0, GZ.z1, GZ.x1 - GZ.x0, 0], [GZ.x0, 0, 0, GZ.z1 - GZ.z0], [GZ.x1, 0, 0, GZ.z1 - GZ.z0]]) B.add(box(w || 0.1, pitD, d || 0.1), mt.stoneDark, mtx(x, -pitD / 2, z));
     const grate = new THREE.Mesh(new THREE.PlaneGeometry(GZ.x1 - GZ.x0, GZ.z1 - GZ.z0), mt.grate); grate.rotation.x = -Math.PI / 2; grate.position.y = -0.02; grate.receiveShadow = true; add(grate);
@@ -506,15 +500,31 @@ export function buildCathedral(scene) {
         piv.userData.s = sg; pitDoors.push(piv);
       }
     }
-    const gl = new THREE.PointLight(0x3fd6f0, 14, 9, 1.6); gl.position.set(0, -0.3, 0); add(gl); anim.pulses.push({ l: gl, base: 14, f: 0.7 });
-    // rigoles de gelée vers les bas-côtés
-    const rigMat = slimeMat(0x35c8ea, { echelle: 0.4, flux: [0, 0.25], gonfle: 0 });
-    for (const s of [-1, 1]) {
-      const z0 = s > 0 ? GZ.z1 + 0.4 : GZ.z0 - 0.4, z1 = s * (C.PZ - 1.5), len = Math.abs(z1 - z0);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.7, len), rigMat); m.rotation.x = -Math.PI / 2; m.position.set(-3, 0.012, (z0 + z1) / 2); add(m);
-      for (const dx of [-0.42, 0.42]) B.add(box(0.14, 0.06, len), mt.stoneDark, mtx(-3 + dx, 0.03, (z0 + z1) / 2));
-      B.add(box(1.4, 0.1, 1.0), mt.iron, mtx(-3, 0.05, z1 + s * 0.4)); // bouche d'égout
+    const gl = new THREE.PointLight(0x7dff3a, 26, 10, 1.5); gl.position.set(0, -0.3, 0); add(gl); anim.pulses.push({ l: gl, base: 26, f: 0.7 });
+    // les rigoles : bordures de pierre, slime qui avance, et de petites passerelles de fer
+    const rig = new THREE.Mesh(nappes(RIG, 0.03), coule); add(rig);
+    bordures(RIG, (x, z, w, d) => B.add(box(w, 0.12, d), mt.stoneDark, mtx(x, 0.05, z)));
+    B.add(box(2.6, 0.06, 1.5), mt.tread, mtx(3.4, 0.14, -11.6)); // sous les rails du chariot
+    for (const [x, z, le] of [[-13.5, 11.6, 0], [9, 11.6, 0], [-13.5, -11.6, 0], [16, -11.6, 0], [31, -11.6, 0], [-3, 15.2, 1], [-3, -15.2, 1], [29, 15.2, 1]]) { // passerelles bombées
+      const pts = Array.from({ length: 9 }, (_, k) => { const u = (k / 8 - 0.5) * 1.9, y = 0.08 + 0.17 * Math.cos(u / 0.95 * Math.PI / 2); return le ? V(x + u, y, z) : V(x, y, z + u); });
+      B.add(sweepBox(pts, 1.5, 0.06, le ? V(0, 0, 1) : V(1, 0, 0)), mt.tread);
+      for (const s of [-1, 1]) B.add(sweepBox(pts.map((p) => (le ? V(p.x, p.y + 0.05, z + s * 0.75) : V(x + s * 0.75, p.y + 0.05, p.z))), 0.09, 0.12, le ? V(0, 0, 1) : V(1, 0, 0)), mt.iron);
     }
+    // les tuyaux qui se déversent dans les rigoles
+    for (const [x, s] of [[-3, 1], [-3, -1], [29, 1]]) {
+      const z = s * (C.hz - 0.1), y = 1.75, zb = s * (C.hz - 1.25);
+      B.add(cylBetween(V(x, y, z), V(x, y, zb), 0.42, 0.42, 16), mt.rust);
+      for (const zz of [z - s * 0.35, zb + s * 0.06]) B.add(cylBetween(V(x, y, zz - 0.07), V(x, y, zz + 0.07), 0.53, 0.53, 16), mt.iron);
+      const bouche = new THREE.Mesh(new THREE.CircleGeometry(0.36, 20), slime); bouche.position.set(x, y, zb - s * 0.02); bouche.rotation.y = s > 0 ? Math.PI : 0; add(bouche);
+      const n = new THREE.Mesh(nappeGeo(y + 0.1, 0.33, 0.62), slime); n.position.set(x, -0.02, zb); n.rotation.y = s > 0 ? Math.PI : 0; add(n);
+      const l = new THREE.PointLight(0x7dff3a, 12, 9, 1.6); l.position.set(x, 1.3, zb - s * 1.6); add(l); anim.pulses.push({ l, base: 12, f: 0.5 });
+      glows.push({ x, y: 0.9, z: zb - s * 0.8, s: 3, c: 0x2f7a16, ph: r() * 9 });
+    }
+    // des lueurs vertes au ras des rigoles
+    for (const [x, z] of [[-18, 11.6], [-18, -11.6], [14, 11.2], [20, -11.6], [9.5, -11]]) { const l = new THREE.PointLight(0x7dff3a, 8, 8, 1.6); l.position.set(x, 0.9, z); add(l); anim.pulses.push({ l, base: 8, f: 0.4 + r() * 0.4 }); }
+    // la vapeur : de grands halos très faibles au-dessus du liquide
+    for (let k = 0; k < 10; k++) glows.push({ x: (r() - 0.5) * 11, y: 0.4 + r() * 1.2, z: (r() - 0.5) * 17, s: 5 + r() * 3, c: 0x0e2a0a, ph: r() * 9 });
+    for (let k = 0; k < 14; k++) glows.push({ x: -24 + k * 4.2, y: 0.5, z: (k % 2 ? 1 : -1) * 11.6, s: 3.5 + r() * 2, c: 0x11300c, ph: r() * 9 });
   }
 
   // ---------------- les piliers (faisceaux de colonnes) et les arcades ----------------
@@ -851,56 +861,36 @@ export function buildCathedral(scene) {
   projector(-24, -C.PZ, -1, V(C.IDOL_X + 1, 17, 0), { intensity: 90, angle: 0.3, color: 0xffd8a0 });
 
   // ---------------- cuves radioactives, tonneaux, tuyaux, coulures ----------------
-  const RAD = [0x7dff6a, 0xb46cff, 0x4fe3ff, 0xffb43a];
-  const radMat = RAD.map((c) => slimeMat(c)); // vert, violet, cyan, ambre
-  const puddleAlpha = [1, 2, 3].map((k) => puddleTex(k * 13));
-  const puddle = (x, z, s, k) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), slimeMat(RAD[k], { alphaMap: puddleAlpha[k % 3], transparent: true, depthWrite: false, opacity: 0.92, gonfle: 0 }));
-    m.rotation.set(-Math.PI / 2, 0, r() * 6); m.position.set(x, 0.015 + r() * 0.004, z); add(m);
-    glows.push({ x, y: 0.25, z, s: s * 1.4, c: RAD[k], ph: r() * 9 });
-  };
-  const vat = (x, z, k, s, light = true) => {
+  const puddle = (x, z, s) => { FL.push([x, z, s * 0.5]); glows.push({ x, y: 0.25, z, s: s * 1.4, c: 0x3f9a1c, ph: r() * 9 }); };
+  const vat = (x, z, s, light = true) => {
     const R0 = 1.25, H = 3.6;
     B.add(new THREE.CylinderGeometry(R0, R0 + 0.1, 0.5, 20), mt.iron, mtx(x, 0.25, z));
     B.add(new THREE.CylinderGeometry(R0, R0, H - 1.4, 20, 1, true), mt.iron, mtx(x, 0.5 + (H - 1.4) / 2 + 0.9, z));
     B.add(new THREE.SphereGeometry(R0, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mt.iron, mtx(x, H - 0.1, z));
     for (const y of [0.55, 1.45, H - 0.25]) B.add(new THREE.TorusGeometry(R0 + 0.03, 0.07, 6, 24), mt.ironPlain, mtx(x, y, z, Math.PI / 2));
-    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(R0 - 0.05, R0 - 0.05, 0.85, 32, 6), radMat[k]); liquid.position.set(x, 1.0, z); add(liquid);
+    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(R0 - 0.05, R0 - 0.05, 0.85, 32, 6), slime); liquid.position.set(x, 1.0, z); add(liquid);
     for (let a = 0; a < 6; a++) { const t = a / 6 * Math.PI * 2; B.add(box(0.1, 0.9, 0.1), mt.ironPlain, mtx(x + Math.cos(t) * (R0 + 0.02), 1.0, z + Math.sin(t) * (R0 + 0.02), 0, -t)); }
     // coulures lumineuses sur le flanc, et la flaque au pied
-    for (let d = 0; d < 5; d++) { const t = (r() - 0.5) * 1.4 + (s > 0 ? -Math.PI / 2 : Math.PI / 2), len = 0.8 + r() * 1.6; const m = new THREE.Mesh(coulureGeo(len, 0.07 + r() * 0.05), radMat[k]); m.position.set(x + Math.cos(t) * (R0 + 0.03), H - 0.6, z + Math.sin(t) * (R0 + 0.03)); add(m); }
-    puddle(x + (r() - 0.5), z - s * (R0 + 0.6), 2.6, k);
+    for (let d = 0; d < 5; d++) { const t = (r() - 0.5) * 1.4 + (s > 0 ? -Math.PI / 2 : Math.PI / 2), len = 0.8 + r() * 1.6; const m = new THREE.Mesh(coulureGeo(len, 0.07 + r() * 0.05), slime); m.position.set(x + Math.cos(t) * (R0 + 0.03), H - 0.6, z + Math.sin(t) * (R0 + 0.03)); add(m); }
+    puddle(x + (r() - 0.5), z - s * (R0 + 0.6), 2.6);
     // tuyau qui monte au plafond
     const px = x + 0.7, pz = z + s * 0.6;
     B.add(cylBetween(V(px, H - 0.3, pz), V(px, C.AISLE_H, pz), 0.16, 0.16, 10), mt.rust);
     for (const y of [H + 1, H + 4, C.AISLE_H - 1]) B.add(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 10), mt.ironPlain, mtx(px, y, pz));
-    glows.push({ x, y: 1.0, z: z - s * (R0 + 0.3), s: 3.4, c: RAD[k], ph: r() * 9 });
-    if (light) { const l = new THREE.PointLight(RAD[k], 16, 9, 1.6); l.position.set(x, 1.4, z - s * (R0 + 0.8)); add(l); anim.pulses.push({ l, base: 16, f: 0.5 + r() }); }
+    glows.push({ x, y: 1.0, z: z - s * (R0 + 0.3), s: 3.4, c: SLIME, ph: r() * 9 });
+    if (light) { const l = new THREE.PointLight(SLIME, 16, 9, 1.6); l.position.set(x, 1.4, z - s * (R0 + 0.8)); add(l); anim.pulses.push({ l, base: 16, f: 0.5 + r() }); }
     solid(x, H / 2, z, R0, H / 2, R0);
   };
-  vat(-28, -17.6, 0, -1); vat(-20, -17.6, 0, -1, false); vat(20, -17.6, 0, -1); vat(-28, 17.6, 1, 1); vat(28, -17.6, 0, -1, false);
-  // tubes radioactifs verts le long des piliers (DA 2.1 : la lueur dominante est verte)
-  {
-    const tubeMat = new THREE.MeshBasicMaterial({ color: 0x5aff5a, toneMapped: false });
-    let n = 0;
-    for (const x of C.PX) for (const s of [-1, 1]) {
-      if ((n++ + (s > 0 ? 1 : 0)) % 2) continue;
-      const z = s * (C.PZ - 1.42), y0 = 1.2, y1 = 9.5;
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, y1 - y0, 8), tubeMat); tube.position.set(x + 0.55, (y0 + y1) / 2, z); add(tube);
-      for (const y of [y0, (y0 + y1) / 2, y1]) B.add(new THREE.CylinderGeometry(0.13, 0.13, 0.16, 10), mt.ironPlain, mtx(x + 0.55, y, z));
-      for (let y = y0 + 0.6; y < y1; y += 1.4) glows.push({ x: x + 0.55, y, z: z - s * 0.15, s: 1.3, c: 0x4aff4a, ph: r() * 9 });
-      if (Math.abs(x) % 16 === 0) { const l = new THREE.PointLight(0x4aff4a, 10, 9, 1.6); l.position.set(x + 0.55, 3, z - s * 0.8); add(l); anim.pulses.push({ l, base: 10, f: 0.4 + r() * 0.5 }); }
-    }
-  }
+  vat(-28, -17.6, -1); vat(-20, -17.6, -1, false); vat(20, -17.6, -1); vat(-28, 17.6, 1); vat(28, -17.6, -1, false);
   // tonneaux (certains débordent)
-  const barrel = (x, z, k, spill) => {
+  const barrel = (x, z, spill) => {
     B.add(new THREE.CylinderGeometry(0.42, 0.42, 1.1, 16), mt.rust, mtx(x, 0.55, z));
     for (const y of [0.2, 0.9]) B.add(new THREE.TorusGeometry(0.43, 0.035, 5, 16), mt.ironPlain, mtx(x, y, z, Math.PI / 2));
-    if (spill) { const top = new THREE.Mesh(new THREE.CircleGeometry(0.4, 16), radMat[k]); top.rotation.x = -Math.PI / 2; top.position.set(x, 1.105, z); add(top); const d = new THREE.Mesh(coulureGeo(0.7, 0.07), radMat[k]); d.position.set(x + 0.42, 1.1, z); add(d); glows.push({ x, y: 1.3, z, s: 1.6, c: RAD[k], ph: r() * 9 }); }
+    if (spill) { const top = new THREE.Mesh(new THREE.CircleGeometry(0.4, 16), slime); top.rotation.x = -Math.PI / 2; top.position.set(x, 1.105, z); add(top); const d = new THREE.Mesh(coulureGeo(0.7, 0.07), slime); d.position.set(x + 0.42, 1.1, z); add(d); glows.push({ x, y: 1.3, z, s: 1.6, c: SLIME, ph: r() * 9 }); }
     solid(x, 0.55, z, 0.42, 0.55, 0.42);
   };
-  for (const [x, z, k, sp] of [[-25, -18.6, 0, 1], [-24, -17.4, 0, 0], [-17.5, -18.4, 0, 1], [17.2, -18.6, 0, 1], [22.8, -18.5, 2, 0], [31, -18.6, 0, 1], [-31, 18.5, 1, 1], [-25, 18.4, 0, 1], [-24.2, 17.6, 3, 0], [33.5, 17.8, 0, 1]]) barrel(x, z, k, sp);
-  puddle(-24.5, -16.2, 1.8, 0); puddle(32.5, 16.5, 1.6, 0); puddle(-25, 16.3, 1.7, 3);
+  for (const [x, z, , sp] of [[-25, -18.6, 0, 1], [-24, -17.4, 0, 0], [-17.5, -18.4, 0, 1], [17.2, -18.6, 0, 1], [22.8, -18.5, 2, 0], [31, -18.6, 0, 1], [-31, 18.5, 1, 1], [-25, 18.4, 0, 1], [-24.2, 17.6, 3, 0], [33.5, 17.8, 0, 1]]) barrel(x, z, sp);
+  puddle(-24.5, -16.2, 1.8); puddle(32.5, 16.5, 1.6); puddle(-25, 16.3, 1.7);
   // conduites le long des murs des bas-côtés
   for (const s of [-1, 1]) for (const y of [9.2, 9.8]) B.add(new THREE.CylinderGeometry(0.14, 0.14, 2 * C.hx - 2, 10), y > 9.5 ? mt.rust : mt.ironPlain, mtx(0, y, s * (C.hz - 0.45), 0, 0, Math.PI / 2));
 
@@ -994,22 +984,43 @@ export function buildCathedral(scene) {
     candleI.push([x, 2.35, z, 0.05, 0.3]);
     solid(x, 1.1, z, 0.3, 1.1, 0.3);
   };
-  for (const [x, z] of [[-26, -8.5], [-26, 8.5], [-12, -11.8], [-12, 11.8], [12, -11.8], [30, -16.5], [-10, -17.5], [-8, 17.6], [4, 17.8], [36, 12.5], [36, -12.5], [-34, -16], [-34, 16]]) candelabra(x, z, 5 + Math.floor(r() * 3));
+  for (const [x, z] of [[-26, -8.5], [-26, 8.5], [-12, -13.4], [-12, 13.4], [12, -13.4], [30, -16.5], [-10, -17.5], [-8, 17.6], [4, 17.8], [36, 12.5], [36, -12.5], [-34, -16], [-34, 16]]) candelabra(x, z, 5 + Math.floor(r() * 3));
   // grappes de bougies au sol (le long des murs, au pied des piliers et des rochers)
   const cluster = (x, z, n, rad) => { for (let k = 0; k < n; k++) { const a = r() * Math.PI * 2, rr = Math.sqrt(r()) * rad; candleI.push([x + Math.cos(a) * rr, 0, z + Math.sin(a) * rr, 0.05 + r() * 0.06, 0.12 + r() * 0.6, r() < 0.08]); } B.add(new THREE.CylinderGeometry(rad * 0.7, rad * 0.8, 0.03, 16), mt.wax, mtx(x, 0.015, z)); };
-  for (const [x, z, n, rad] of [[-29, -12, 22, 1.2], [-29, 12, 22, 1.2], [-22, -18.6, 14, 0.9], [-14, 18.6, 16, 1.0], [-6, -18.5, 18, 1.0], [6, -18.7, 12, 0.8], [14, -18.5, 15, 1.0], [26, 18.6, 10, 0.8], [36.5, -16, 12, 0.9], [36.5, 9, 14, 1.0], [-36, -12, 18, 1.1], [-36, 12, 18, 1.1], [27, -12.6, 10, 0.8], [-17, 12.6, 10, 0.8]]) cluster(x, z, n, rad);
+  for (const [x, z, n, rad] of [[-29, -12, 26, 1.3], [-29, 12, 26, 1.3], [-22, -18.6, 14, 0.9], [-14, 18.6, 16, 1.0], [-6, -18.5, 18, 1.0], [6, -18.7, 12, 0.8], [14, -18.5, 15, 1.0], [26, 18.6, 10, 0.8], [36.5, -16, 12, 0.9], [36.5, 9, 14, 1.0], [-36, -12, 18, 1.1], [-36, 12, 18, 1.1], [27, -13.2, 10, 0.8], [-20, 13.4, 14, 0.9]]) cluster(x, z, n, rad);
+  // ---------------- des bougies jusque sous la voûte : chapiteaux, corniche haute et grands lustres de fer ----------------
+  const haut = (x, y, z, k = 1) => candleI.push([x, y, z, 0.11 + r() * 0.07, (0.45 + r() * 0.8) * k]);
+  for (const s of [-1, 1]) {
+    B.add(box(2 * C.hx, 0.22, 1.0), mt.iron, mtx(0, C.SPRING + 0.35, s * (C.PZ - 1.1)));
+    for (let x = -C.hx + 1.5; x < C.hx - 1; x += 2.2 + r() * 2.4) for (let k = 0, n = 2 + Math.floor(r() * 5); k < n; k++) haut(x + (r() - 0.5) * 1.3, C.SPRING + 0.46, s * (C.PZ - 1.1 - (r() - 0.3) * 0.5));
+    for (const x of C.PX) for (let k = 0; k < 5; k++) haut(x + (r() - 0.5) * 1.6, C.SPRING + 0.46, s * (C.PZ - 1.1 - r() * 0.35), 1.4);
+  }
+  for (const [x, s, y] of [[-28, -1, 21], [-20, 1, 22.5], [-12, -1, 20.5], [-4, 1, 21.5], [4, -1, 22.5], [12, 1, 20.5], [20, -1, 21.5], [28, 1, 22]]) {
+    const z = s * 7.4, R = 1.5;
+    B.add(new THREE.TorusGeometry(R, 0.09, 6, 28), mt.iron, mtx(x, y, z, Math.PI / 2)); B.add(new THREE.TorusGeometry(R * 0.5, 0.06, 6, 18), mt.iron, mtx(x, y + 0.02, z, Math.PI / 2));
+    for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI; B.add(box(2 * R, 0.09, 0.12), mt.ironPlain, mtx(x, y, z, 0, a)); }
+    for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + 0.4; B.add(cylBetween(V(x + Math.cos(a) * R, y, z + Math.sin(a) * R), V(x, y + 2.2, z), 0.03, 0.03, 4), mt.ironPlain); }
+    B.add(cylBetween(V(x, y + 2.2, z), V(x, C.SPRING + C.RISE, z), 0.05, 0.05, 5), mt.ironPlain);
+    for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; haut(x + Math.cos(a) * R, y + 0.08, z + Math.sin(a) * R); }
+    for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; haut(x + Math.cos(a) * R * 0.5, y + 0.07, z + Math.sin(a) * R * 0.5, 1.3); }
+    glows.push({ x, y: y + 0.8, z, s: 8, c: 0x5a2c0c, ph: r() * 9 });
+    if (Math.abs(x) === 12 || Math.abs(x) === 20) { const l = new THREE.PointLight(0xff9a3a, 110, 19, 1.4); l.position.set(x, y + 1.2, z); add(l); anim.lights.push({ l, base: 110, ph: r() * 9 }); }
+  }
   // les flammes des bougies : posées sur le haut de chaque bougie
   {
-    const n = candleI.length, im = new THREE.InstancedMesh(bougieGeo(), cireMat(CIRE), n), aPh = new Float32Array(n);
     const red = new THREE.Color(0x8a1e1a), cream = new THREE.Color();
-    candleI.forEach(([x, y, z, rad, h, isRed], i) => {
-      im.setMatrixAt(i, mtx(x, y, z, 0, r() * 6.28, 0, rad, h, rad)); aPh[i] = r() * 100;
-      im.setColorAt(i, isRed ? red : cream.setHSL(0.095, 0.42, 0.5 + r() * 0.12));
-      flames.push({ x, y: y + h + rad * 1.4, z, s: 0.17 + rad * 1.9, c: 0xff7a1c, ph: aPh[i] });
-      glows.push({ x, y: y + h + rad * 1.4, z, s: 0.55 + rad * 4.5, c: 0xc85e18, ph: aPh[i] });
-    });
-    im.geometry.setAttribute('aPh', new THREE.InstancedBufferAttribute(aPh, 1));
-    im.castShadow = false; im.receiveShadow = true; add(im);
+    // en hauteur on les voit de loin : une forme plus simple suffit
+    for (const loin of [false, true]) {
+      const liste = candleI.filter((c) => (c[1] > 10) === loin), n = liste.length, im = new THREE.InstancedMesh(bougieGeo(loin || IS_MOBILE), cireMat(CIRE), n), aPh = new Float32Array(n);
+      liste.forEach(([x, y, z, rad, h, isRed], i) => {
+        im.setMatrixAt(i, mtx(x, y, z, 0, r() * 6.28, 0, rad, h, rad)); aPh[i] = r() * 100;
+        im.setColorAt(i, isRed ? red : cream.setHSL(0.095, 0.42, 0.5 + r() * 0.12));
+        flames.push({ x, y: y + h + rad * 1.4, z, s: (0.17 + rad * 1.9) * (loin ? 1.5 : 1), c: 0xff7a1c, ph: aPh[i] });
+        glows.push({ x, y: y + h + rad * 1.4, z, s: (0.55 + rad * 4.5) * (loin ? 1.35 : 1), c: 0xc85e18, ph: aPh[i] });
+      });
+      im.geometry.setAttribute('aPh', new THREE.InstancedBufferAttribute(aPh, 1));
+      im.castShadow = false; im.receiveShadow = true; add(im);
+    }
   }
   // quelques vraies lumières qui vacillent au milieu des bougies
   for (const [x, y, z, I] of [[-28.5, 2.5, -5, 30], [-28.5, 2.5, 5, 30], [-6, 1.5, -18, 10], [-14, 1.5, 18, 10], [36.5, 1.5, 9, 12], [12, 5.5, 16, 8]]) { // peu de vraies lumières (téléphones), les halos font le reste
@@ -1019,6 +1030,11 @@ export function buildCathedral(scene) {
   {
     const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 6, 4), mt.brass, rivets.length);
     rivets.forEach(([x, y, z], i) => im.setMatrixAt(i, mtx(x, y, z))); im.receiveShadow = true; add(im);
+  }
+  // ---------------- le sol, une fois toutes les flaques connues ----------------
+  {
+    const mat = solMat(mt.floor, { hx: C.hx, hz: C.hz, taches: FL, rects: RIG });
+    const floor = new THREE.Mesh(M(floorGeo, mat), mat); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; add(floor);
   }
   // ---------------- on assemble ----------------
   B.build(root);
@@ -1056,7 +1072,7 @@ export function buildCathedral(scene) {
     for (const [m, col, ph] of emis) m.color.copy(col).multiplyScalar((0.2 + 0.8 * Math.min(1.15, G)) * (0.78 + 0.22 * wob(t * 0.8, ph)));
     for (const L of anim.lights) L.l.intensity = G * L.base * (0.68 + 0.32 * wob(t, L.ph));
     for (const P of anim.pulses) P.l.intensity = G * P.base * (0.7 + 0.3 * wob(t * P.f * 0.5, P.f * 7));
-    SLIME_T.value = t;
+    SLIME_T.value = t; SLIME_G.value = (0.2 + 0.8 * Math.min(1.15, G)) * (0.85 + 0.15 * wob(t * 0.8, 3));
     for (const c of anim.chains) { c.g.rotation.z = Math.sin(t * 0.6 + c.ph) * c.a; c.g.rotation.x = Math.sin(t * 0.47 + c.ph * 2) * c.a * 0.6; }
     if (anim.beacon) { const k = 0.55 + 0.45 * Math.sin(t * 1.6); anim.beacon.m.visible = k > 0.2; anim.beacon.l.intensity = 6 * k * G; }
     if (anim.redLamp) { const k = 0.6 + 0.4 * Math.max(0, Math.sin(t * 2.2)); anim.redLamp.l.intensity = 5 * k; anim.redLamp.m.material.color.setRGB(k, 0.1 * k, 0.05 * k); }

@@ -141,31 +141,55 @@ export const refletsPrets = () => env;
 export const packPret = (nom) => PACKS[nom] || null;
 
 // ---------- slime et gelée : sans éclairage (donc rapide), filaments qui défilent ----------
-export const SLIME_T = { value: 0 };
-export function slimeMat(couleur, { flux = [0.05, 0.03], echelle = 0.3, gonfle = 0.03, ...options } = {}) {
+export const SLIME = 0x86e02c; // le vert acide de toute la cathédrale
+export const SLIME_T = { value: 0 }, SLIME_G = { value: 1 }; // le temps, et la force des lumières de la nef
+// La couleur d'un slime épais vu de dessus : fond sombre, plaques claires qui dérivent, filaments, bulles qui gonflent et crèvent.
+export const LIQUIDE_GLSL = `
+vec3 liquide(vec2 p, vec3 vif, vec2 flux, float ech, float t) {
+  vec2 q = (p - flux * t) * ech;
+  vec3 b1 = texture2D(uBruit, q * 0.6 + t * 0.003).rgb;
+  vec3 b2 = texture2D(uBruit, q + (b1.rg - 0.5) * 0.35 - t * 0.006).rgb;
+  float masse = smoothstep(0.38, 0.6, b2.r * 0.75 + b1.g * 0.25), creme = smoothstep(0.55, 0.72, b2.r * 0.6 + b1.r * 0.4);
+  vec3 c = mix(vif * vif * 0.16, vif * vif * 0.62, masse);
+  c += vif * creme * 0.3 + (vif * 0.6 + 0.12) * b2.b * b2.b * 0.4;
+  // bulles : une par case, chacune à son rythme
+  vec2 g = p * 1.5 - flux * t * 1.5, id = floor(g), f = fract(g) - 0.5;
+  vec2 h = fract(sin(vec2(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)))) * 43758.5);
+  float vie = fract(t * (0.12 + 0.16 * h.x) + h.y), ray = 0.17 * h.x * smoothstep(0.0, 0.8, vie) * step(vie, 0.93), d = length(f - (h - 0.5) * 0.55);
+  float peau = smoothstep(ray, ray - 0.03, d) * step(0.03, ray);
+  c = mix(c, vif * vif * 0.85 + vif * 0.25 * smoothstep(ray * 0.45, ray, d), peau * 0.75);
+  c += peau * smoothstep(0.045, 0.0, length(f - (h - 0.5) * 0.55 - ray * vec2(0.3, -0.35))) * 0.8;
+  return c;
+}`;
+export function slimeMat(couleur, { flux = [0.05, 0.03], echelle = 0.5, gonfle = 0.03, ...options } = {}) {
   const mat = new THREE.MeshBasicMaterial({ color: couleur, toneMapped: false, ...options });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uBruit: { value: bruit() }, uT: SLIME_T, uFlux: { value: new THREE.Vector2(...flux) }, uEch: { value: echelle } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; varying vec3 vMo, vNo, vVu;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec3 mo = (modelMatrix * vec4(position, 1.0)).xyz;
+        #ifdef USE_INSTANCING
+        mat4 mm = modelMatrix * instanceMatrix;
+        #else
+        mat4 mm = modelMatrix;
+        #endif
+        vec3 mo = (mm * vec4(position, 1.0)).xyz;
         float g = sin(uT * 1.1 + mo.x * 3.1 + mo.y * 2.3) * 0.5 + sin(uT * 0.8 + mo.z * 2.7 - mo.y * 3.9) * 0.5;
         transformed += normal * g * ${gonfle.toFixed(3)};
-        vMo = mo; vNo = normalize(mat3(modelMatrix) * normal); vVu = cameraPosition - mo;`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uBruit; uniform float uT, uEch; uniform vec2 uFlux; varying vec3 vMo, vNo, vVu;')
+        vMo = mo; vNo = normalize(mat3(mm) * normal); vVu = cameraPosition - mo;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uBruit; uniform float uT, uEch; uniform vec2 uFlux; varying vec3 vMo, vNo, vVu;${LIQUIDE_GLSL}`)
       .replace('#include <map_fragment>', `
-        vec3 n = normalize(vNo), v = normalize(vVu); float plat = step(0.6, abs(n.y));
-        // à plat : ça dérive ; sur un flanc : ça coule vers le bas
-        vec2 q = mix(vec2(vMo.x + vMo.z, vMo.y + uT * 0.22), vMo.xz - uFlux * uT, plat) * uEch;
-        vec3 b1 = texture2D(uBruit, q).rgb;
-        vec3 b2 = texture2D(uBruit, q * 1.7 + b1.rg * 0.16 - uT * 0.007).rgb;
-        float masse = smoothstep(0.36, 0.66, b2.r), fil = b2.b * (0.35 + 0.65 * masse);
-        float bord = pow(1.0 - abs(dot(n, v)), 2.5);
-        vec3 vif = diffuseColor.rgb;
-        diffuseColor.rgb = vif * vif * (0.05 + 0.3 * masse + 0.3 * bord) + vif * fil * 0.6 + mix(vif, vec3(1.0), 0.3) * fil * fil * 0.35;
+        vec3 n = normalize(vNo), v = normalize(vVu), vif = diffuseColor.rgb;
+        vec3 relief;
+        if (abs(n.y) > 0.6) { diffuseColor.rgb = liquide(vMo.xz, vif, uFlux, uEch, uT); relief = texture2D(uBruit, vMo.xz * uEch - uFlux * uT * uEch).rgb; }
+        else { // sur un flanc : de longs filets qui coulent
+          vec2 q = vec2((vMo.x + vMo.z) * 1.1, vMo.y * 0.16 + uT * 0.07);
+          relief = texture2D(uBruit, q).rgb; vec3 fin = texture2D(uBruit, q * 1.9 + relief.rg * 0.1).rgb;
+          diffuseColor.rgb = mix(vif * vif * 0.22, vif * vif * 0.7, smoothstep(0.36, 0.62, fin.r)) + vif * fin.b * fin.b * 0.4;
+        }
+        diffuseColor.rgb += vif * pow(1.0 - abs(dot(n, v)), 3.0) * 0.3;
         // reflet gras : la lumière d'en haut glisse sur les bosses
-        vec3 nb = normalize(n + vec3(b1.r - 0.5, 0.0, b1.g - 0.5) * 1.4);
-        diffuseColor.rgb += pow(max(0.0, dot(reflect(-v, nb), normalize(vec3(0.3, 0.9, 0.25)))), 28.0) * mix(vif, vec3(1.0), 0.4) * 0.35;`);
+        vec3 nb = normalize(n + vec3(relief.r - 0.5, 0.0, relief.g - 0.5) * 1.4);
+        diffuseColor.rgb += pow(max(0.0, dot(reflect(-v, nb), normalize(vec3(0.3, 0.9, 0.25)))), 40.0) * mix(vif, vec3(1.0), 0.6) * 0.5;`);
   };
   return mat;
 }
@@ -177,12 +201,12 @@ export function coulureGeo(long, r) {
 }
 
 // ---------- cire : une bougie de hauteur 1 et de rayon 1, étirée ensuite par chaque instance ----------
-export function bougieGeo() {
+export function bougieGeo(loin = IS_MOBILE) {
   const pts = [[1.45, 0], [1.12, 0.05], [1, 0.3], [0.97, 0.9], [0.9, 1], [0.6, 0.985], [0, 0.95]].map(([x, y]) => new THREE.Vector2(x, y));
-  const corps = new THREE.LatheGeometry(pts, IS_MOBILE ? 7 : 10).toNonIndexed(), pos = [...corps.attributes.position.array], nor = [...corps.attributes.normal.array];
+  const corps = new THREE.LatheGeometry(pts, loin ? 6 : 10).toNonIndexed(), pos = [...corps.attributes.position.array], nor = [...corps.attributes.normal.array];
   // bord fondu de travers
   for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] > 0.88) pos[i + 1] += Math.sin(Math.atan2(pos[i + 2], pos[i]) * 2) * 0.035;
-  if (!IS_MOBILE) for (const [a, l, r] of [[0.4, 0.5, 0.2], [1.9, 0.75, 0.16], [3.3, 0.35, 0.24], [4.8, 0.6, 0.18]]) { // coulures
+  if (!loin) for (const [a, l, r] of [[0.4, 0.5, 0.2], [1.9, 0.75, 0.16], [3.3, 0.35, 0.24], [4.8, 0.6, 0.18]]) { // coulures
     const g = new THREE.LatheGeometry([[0, 0.99 - l - 0.06], [r * 1.3, 0.99 - l], [r * 0.8, 0.99 - l * 0.5], [0, 1.0]].map(([x, y]) => new THREE.Vector2(x, y)), 5).toNonIndexed().translate(Math.cos(a) * 0.95, 0, Math.sin(a) * 0.95);
     pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
   }
@@ -206,7 +230,7 @@ export function cireMat(U) {
 export function reflets(renderer) {
   if (env) return env;
   const s = new THREE.Scene(); s.background = new THREE.Color(0x020203);
-  for (const [c, f, l, h, x, y, z] of [['#4aff4a', 1, 1.5, 5, -5, 1, -2], ['#4aff4a', 0.4, 8, 1, 0, -3, 4], ['#ffb066', 6, 1.6, 1, 4, -0.5, 3], ['#ffb066', 5, 1.2, 0.8, -3, -0.8, 4], ['#ffe2b4', 3, 1, 1, 3, 5, 3], ['#2a2638', 1.5, 10, 10, 0, 7, 0]]) {
+  for (const [c, f, l, h, x, y, z] of [['#6aff3a', 1, 1.5, 5, -5, 1, -2], ['#4aff4a', 0.4, 8, 1, 0, -3, 4], ['#ffb066', 6, 1.6, 1, 4, -0.5, 3], ['#ffb066', 5, 1.2, 0.8, -3, -0.8, 4], ['#ffe2b4', 3, 1, 1, 3, 5, 3], ['#2a2638', 1.5, 10, 10, 0, 7, 0]]) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(l, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(f), side: THREE.DoubleSide, toneMapped: false }));
     m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m);
   }

@@ -14,7 +14,7 @@
 //  - les pépites sautent de la pierre avec un « ding » et de l'argent ; combo si on enchaîne vite.
 import * as THREE from 'three';
 import { marteaux, lance, pelle, scanner } from './outils.js';
-import { DETAIL_GLSL, bruit, packPret, refletsPrets, rouiller } from './matieres.js';
+import { DETAIL_GLSL, SLIME, bruit, packPret, slimeMat, refletsPrets, rouiller } from './matieres.js';
 import * as A from './audio.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -574,18 +574,18 @@ export class FossilMode {
     this.jellyMat = this.buildJellyMat();
   }
 
-  // ---------- la gelée bleue de conservation autour du rocher ----------
+  // ---------- la gelée de conservation autour du rocher ----------
   buildJellyMat() {
-    const U = this.jellyU = { uT: { value: 0 }, uWob: { value: 0.3 }, uN: { value: 0 }, uH: { value: Array.from({ length: 96 }, () => new THREE.Vector4(9, 9, 9, 0)) } };
-    const m = new THREE.MeshStandardMaterial({ color: 0x0a3aa8, emissive: 0x0826a0, emissiveIntensity: 0.55, roughness: 0.4, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false });
+    const U = this.jellyU = { uT: { value: 0 }, uWob: { value: 0.3 }, uN: { value: 0 }, uBruit: { value: bruit() }, uH: { value: Array.from({ length: 96 }, () => new THREE.Vector4(9, 9, 9, 0)) } };
+    const m = new THREE.MeshStandardMaterial({ color: 0x3f8a12, emissive: 0x1c4a06, emissiveIntensity: 0.35, roughness: 0.22, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform float uWob; varying vec3 vJp; attribute float aVis; varying float vVis;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform float uWob; varying vec3 vJp; attribute float aVis; attribute float aGout; varying float vVis; varying float vGout;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-vJp = position; vVis = aVis;
+vJp = position; vVis = aVis; vGout = aGout;
 float jw = sin(uT * 2.3 + position.x * 9.0 + position.y * 7.0) * 0.5 + sin(uT * 3.4 + position.z * 8.0 - position.y * 5.0) * 0.5;
 transformed += normal * jw * (0.006 + 0.03 * uWob);`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform int uN; uniform vec4 uH[96]; varying vec3 vJp; varying float vVis;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform int uN; uniform float uT; uniform sampler2D uBruit; uniform vec4 uH[96]; varying vec3 vJp; varying float vVis; varying float vGout;' + DETAIL_GLSL)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vVis < 0.5) discard;
 float jr = 9.0;
@@ -593,8 +593,16 @@ for (int i = 0; i < 96; i++) { if (i >= uN) break; float d = distance(vJp, uH[i]
 if (jr < 0.0) discard;`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 float jf = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
-totalEmissiveRadiance += vec3(0.1, 0.45, 1.0) * (jf * 0.45 + (1.0 - smoothstep(0.0, 0.03, jr)) * 1.6);
-diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
+// de grosses coulées presque opaques qui descendent, et entre elles un voile fin où l'on voit la pierre
+float ja = atan(vJp.z, vJp.x), jh = vJp.y;
+vec2 jq = vec2(ja * 1.91 + 0.03 * sin(jh * 7.0), jh * 0.13 + uT * 0.012);
+vec3 j1 = texture2D(uBruit, jq).rgb, j2 = texture2D(uBruit, vJp.xz * 0.7 + uT * 0.006).rgb;
+float jm = mix(j1.r, j2.r + 0.03, smoothstep(0.3, 0.85, abs(jh) * 1.6)) + 0.22 * smoothstep(0.1, 0.9, vGout), langue = 0.5 + 0.05 * smoothstep(0.35, -0.5, jh), coul = smoothstep(langue - 0.008, langue + 0.012, jm), jb = coul * (1.0 - smoothstep(langue + 0.012, langue + 0.05, jm));
+vec3 vert = vec3(0.24, 0.74, 0.03);
+totalEmissiveRadiance += vert * (coul * (0.03 + 0.2 * j1.b * j1.b + 0.1 * jb) + jf * 0.16 + (1.0 - smoothstep(0.0, 0.03, jr)) * 0.9);
+diffuseColor.rgb *= mix(0.35, 0.27, coul);
+diffuseColor.a = mix(min(0.4, diffuseColor.a * 0.5 + jf * 0.3), 0.95, coul);
+normal = bosseler(normal, -vViewPosition, smoothstep(langue - 0.01, langue + 0.07, jm) * 0.1);`);
     };
     return m;
   }
@@ -621,9 +629,45 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     geo.computeVertexNormals();
     geo.setAttribute('aVis', new THREE.BufferAttribute(new Float32Array(p.count).fill(1), 1));
     this.jGone = false; this.jDirty = true; this.jVisT = 0; this.jFull = 0;
+    this.gouttes(geo, jb, R);
     this.jelly = new THREE.Mesh(geo, this.jellyMat); this.jelly.renderOrder = 2; this.jelly.frustumCulled = false;
     this.loc.add(this.jelly);
     this.jellyU.uN.value = 0; this.jellyU.uWob.value = 0.3; this.jhKey = -1;
+  }
+  // les longs filets qui pendent sous le rocher, et les gouttes qui s'en détachent
+  gouttes(geo, jb, R) {
+    const p = geo.attributes.position;
+    if (!this.filets) {
+      const mat = slimeMat(SLIME, { gonfle: 0 }), N = 18;
+      this.filets = { pts: [], long: new THREE.InstancedMesh(new THREE.LatheGeometry([[0.001, -1], [0.022, -0.98], [0.026, -0.6], [0.045, -0.3], [0.07, -0.1], [0.1, 0], [0.001, 0.06]].map(([x, y]) => new THREE.Vector2(x, y)), 10), mat, N), rond: new THREE.InstancedMesh(new THREE.LatheGeometry([[0.001, -1], [0.6, -0.8], [0.95, -0.2], [0.8, 0.35], [0.4, 1.1], [0.12, 2], [0.001, 2.4]].map(([x, y]) => new THREE.Vector2(x, y)), 10), mat, N) };
+      for (const m of [this.filets.long, this.filets.rond]) { m.frustumCulled = false; this.loc.add(m); }
+    }
+    const r = rnd(R.ns * 31 + 7), pts = (this.filets.pts = []), ordre = [];
+    for (let i = 0; i < p.count; i++) if (jb[i * 6 + 4] < -0.6) ordre.push([r(), i]);
+    ordre.sort((a, b) => a[0] - b[0]);
+    const bosse = new Float32Array(p.count); // la gelée est épaisse autour du départ de chaque filet
+    for (const [, i] of ordre) {
+      if (pts.length >= 18) break;
+      const q = new THREE.Vector3().fromBufferAttribute(p, i); if (pts.some((o) => o.q.distanceTo(q) < 0.55 / R.S)) continue;
+      pts.push({ i, q, l: 0.4 + r() * r() * 0.9, g: 0.7 + r() * 0.8, ph: r(), v: 0.1 + r() * 0.12, on: 1 }); bosse[i] = 1;
+    }
+    geo.setAttribute('aGout', new THREE.BufferAttribute(bosse, 1));
+  }
+  majGouttes(dt) {
+    const F = this.filets; if (!F) return;
+    const vis = this.jelly?.visible && !this.jGone, a = this.jelly?.geometry.attributes.aVis; F.long.visible = F.rond.visible = !!vis; if (!vis) return;
+    const S = this.S, y0 = this.loc.getWorldPosition(new THREE.Vector3()).y, m = new THREE.Matrix4(), t = this.g.t;
+    for (let k = 0; k < F.long.count; k++) {
+      const o = F.pts[k]; if (!o) { m.makeScale(0, 0, 0); F.long.setMatrixAt(k, m); F.rond.setMatrixAt(k, m); continue; }
+      o.on += ((a.array[o.i] > 0.5 ? 1 : 0) - o.on) * Math.min(1, dt * 4); // lavé : le filet se rétracte
+      // il s'allonge lentement, la goutte lâche, il remonte
+      const u = (t * o.v + o.ph) % 1, etire = u < 0.8 ? u / 0.8 : 1 - (u - 0.8) / 0.2, L = o.l * (0.55 + 0.45 * etire * etire) * o.on / S, e = o.g * (1 - 0.25 * etire) * o.on / S;
+      m.makeScale(e, Math.max(1e-4, L), e).setPosition(o.q.x, o.q.y + 0.16 / S, o.q.z); F.long.setMatrixAt(k, m);
+      const ch = u > 0.8 ? (u - 0.8) / o.v : -1, d = 4.9 * ch * ch, chute = ch > 0 && y0 + o.q.y * S - o.l - d > -0.6, bout = chute ? o.l + d : L * S; // au bout du filet, ou en train de tomber
+      const gr = (chute ? 1 : 0.45 + 0.55 * etire) * 0.05 * o.g * (o.on > 0.3 ? o.on : 0) / S;
+      m.makeScale(gr, gr, gr).setPosition(o.q.x, o.q.y + (0.16 - bout) / S, o.q.z); F.rond.setMatrixAt(k, m);
+    }
+    F.long.instanceMatrix.needsUpdate = F.rond.instanceMatrix.needsUpdate = true;
   }
   // un coup ouvre un trou dans la gelée ; renvoie true s'il y avait encore de la gelée là
   jellyHole(x, y, z, r) {
@@ -920,7 +964,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     this.tool = k; this.hamUpg = ''; this.ham.st = 'rest';
     A.toolSwitch?.();
   }
-  // le jet d'eau : il ne fait rien à la pierre, mais il décolle la gelée bleue
+  // le jet d'eau : il ne fait rien à la pierre, mais il décolle la gelée
   spray(dt, on) {
     const g = this.g;
     this.sprT -= dt;
@@ -934,7 +978,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (!hit) return;
     const wp = this.toWorld(hit);
     g.net.act('fjet', { x: +hit.x.toFixed(3), y: +hit.y.toFixed(3), z: +hit.z.toFixed(3) });
-    if (this.jellyAt(hit, 0.02)) { A.squelch(wp, 0.35); for (let k = 0; k < 5; k++) g.fx.spawn(wp, { color: k % 2 ? 0x2a86ff : 0x9fdcff, size: 0.08 + Math.random() * 0.1, grow: 0.4, life: 0.6, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 3).addScaledVector(dir, -1.5) }); }
+    if (this.jellyAt(hit, 0.02)) { A.squelch(wp, 0.35); for (let k = 0; k < 5; k++) g.fx.spawn(wp, { color: k % 2 ? 0x5fc81e : 0xc4f57a, size: 0.08 + Math.random() * 0.1, grow: 0.4, life: 0.6, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 3).addScaledVector(dir, -1.5) }); }
     else g.fx.spawn(wp, { color: 0xffffff, size: 0.3, grow: 1.5, life: 0.5, opacity: 0.35, vel: new THREE.Vector3(0, 0.5, 0) }); // de la vapeur sur la pierre propre
   }
   // le premier point de la gelée sur la trajectoire du jet (repère du rocher)
@@ -998,8 +1042,8 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (fx && this.rock.visible) {
       const c = this.toWorld(new THREE.Vector3(0, 0, 0)), g = this.g;
       A.squelch(c, 0.8);
-      for (let k = 0; k < 40; k++) g.fx.spawn(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * this.S * 1.6, (Math.random() - 0.5) * this.S, (Math.random() - 0.5) * this.S * 1.6)), { color: k % 2 ? 0x2a86ff : 0x9fdcff, size: 0.15 + Math.random() * 0.2, grow: 0.5, life: 0.9, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 3, (Math.random() - 0.5) * 3) });
-      g.hud.pop('La gelée bleue est partie : <b>tapez !</b>', 0);
+      for (let k = 0; k < 40; k++) g.fx.spawn(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * this.S * 1.6, (Math.random() - 0.5) * this.S, (Math.random() - 0.5) * this.S * 1.6)), { color: k % 2 ? 0x5fc81e : 0xc4f57a, size: 0.15 + Math.random() * 0.2, grow: 0.5, life: 0.9, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 3, (Math.random() - 0.5) * 3) });
+      g.hud.pop('La gelée est partie : <b>tapez !</b>', 0);
     }
   }
   // le seau : on ramasse les morceaux tombés par terre, puis on les vend au comptoir
@@ -1190,9 +1234,9 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
   strike(pw, tool) {
     const g = this.g, T = this.target, H = this.ham, me = g.me;
     if (!T) { if (tool === 'h') A.swish(pw * 0.6); H.cd = 0.15; return; }
-    if (this.jellyAt(T.p)) { // la gelée bleue amortit le coup : il faut d'abord passer le jet d'eau
+    if (this.jellyAt(T.p)) { // la gelée amortit le coup : il faut d'abord passer le jet d'eau
       const wp = this.toWorld(T.p); A.squelch(wp, tool === 'p' ? 0.5 : 1); H.cd = 0.25; this.flashK = 0;
-      for (let k = 0; k < 8; k++) g.fx.spawn(wp, { color: k % 3 ? 0x2a86ff : 0x9fdcff, size: 0.08 + Math.random() * 0.1, grow: 0.3, life: 0.6, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3) });
+      for (let k = 0; k < 8; k++) g.fx.spawn(wp, { color: k % 3 ? 0x5fc81e : 0xc4f57a, size: 0.08 + Math.random() * 0.1, grow: 0.3, life: 0.6, opacity: 0.85, gravity: 9, vel: new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3) });
       this.jellyU.uWob.value = Math.min(1.5, this.jellyU.uWob.value + 0.6);
       if (!(this.jHintT > g.t)) { this.jHintT = g.t + 5; g.hud.pop('La gelée amortit le coup : passe d\'abord le <b>jet d\'eau</b> (touche <b>3</b>)', 0); }
       return;
@@ -1234,9 +1278,9 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     else if (isPick) A.pick(p);
     else A.matHit(p, snd, tension, mine ? this.combo : 0);
     if (crossed.length) A.crack(p, snd, crossed.length); // CRACK + cascade de gravillons
-    if (this.jellyCovered) { // splotch : la gelée bleue gicle
+    if (this.jellyCovered) { // splotch : la gelée gicle
       A.squelch(p, isPick ? 0.5 : 1);
-      for (let k = 0; k < (isPick ? 4 : 12); k++) g.fx.spawn(p.clone().addScaledVector(nW, 0.15), { color: k % 3 ? 0x2a86ff : 0x7fd0ff, size: 0.08 + Math.random() * 0.12, grow: 0.3, life: 0.5 + Math.random() * 0.5, opacity: 0.85, additive: k % 3 === 0, gravity: 9, vel: nW.clone().multiplyScalar(1.5 + Math.random() * 3).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3)) });
+      for (let k = 0; k < (isPick ? 4 : 12); k++) g.fx.spawn(p.clone().addScaledVector(nW, 0.15), { color: k % 3 ? 0x5fc81e : 0xa0ea4a, size: 0.08 + Math.random() * 0.12, grow: 0.3, life: 0.5 + Math.random() * 0.5, opacity: 0.85, additive: k % 3 === 0, gravity: 9, vel: nW.clone().multiplyScalar(1.5 + Math.random() * 3).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3)) });
     }
     if (!isPick && pw > 0.5) A.chain(this.base.position, pw);
     // éclats : de la couleur de ce qui vient de sauter (sinon de la surface touchée)
@@ -1406,6 +1450,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     this.loc.scale.set(this.S * (1 + q * 0.5), this.S * (1 - q), this.S * (1 + q * 0.5));
     this.flashK *= Math.exp(-real * 18); this.rockMat.emissiveIntensity = this.flashK;
     this.syncJelly(fo0); this.updateJellyVis(dt, fo0); this.cartVisuals(real ?? dt, fo0);
+    this.majGouttes(dt);
     if (this.jellyU) { this.jellyU.uT.value += dt; this.jellyU.uWob.value = 0.3 + (this.jellyU.uWob.value - 0.3) * Math.exp(-dt * 2.5); }
     this.base.position.y = this.cy + this.clawUp;
     // les blocs qui tremblent
@@ -1630,7 +1675,7 @@ diffuseColor.a = min(0.8, diffuseColor.a + jf * 0.4);`);
     if (this.nearCrank()) { const c = Math.round(fo.cart || 0); return fo.ck ? 'Le chariot part chez Lindomitus…' : c >= CART.cap ? '<b>E</b> : tourner la MANIVELLE et envoyer le chariot (<b>' + c + ' 💰</b>)' : `Manivelle du chariot · il faut d'abord le remplir (${c} / ${CART.cap})`; }
     if (this.tool === 3) return this.bucket > 0 && this.nearCart() ? `<b>Clic gauche</b> : verser la pelle dans le chariot (${Math.round(fo.cart || 0)} / ${CART.cap})` : `Pelle : <b>${Math.round(this.bucket)} / ${SHOVEL_CAP}</b> · <b>clic gauche</b> près des morceaux par terre, puis verse-les dans le <b>chariot</b> (mur sud)`;
     if (this.tool === 4) return 'Scanner : approche-toi de la paroi et <b>clic gauche</b> : les artefacts proches s\'allument à travers la pierre (portée ' + SCAN_R + ' m, fais le tour du rocher)';
-    if (this.tool === 2 && this.phase !== 'monte') return 'Jet d\'eau : <b>clic gauche</b> maintenu sur la gelée bleue pour la décoller';
+    if (this.tool === 2 && this.phase !== 'monte') return 'Jet d\'eau : <b>clic gauche</b> maintenu sur la gelée verte pour la décoller';
     const sh = this.nearShop();
     if (sh >= 0) { const lv = (this.g.st.fo.up || [0, 0, 0])[sh] || 0, U = UPG[sh]; return lv >= U.max ? `${U.name} : niveau max !` : `<b>E</b> : acheter <b>${U.name}</b> (${U.desc}) pour <b>${fmtM(upPrice(sh, lv))} 💰</b>`; }
     const cl = this.nearCall(); if (cl >= 0) return (this.phase === 'vide' || this.phase === 'monte') && fo.next == null ? `<b>E</b> : commander un rocher <b>${SIZES[cl].name}</b> (${PRICE[cl] ? PRICE[cl] + ' 💰' : 'gratuit'}${cl === 3 ? ', fossile rare garanti' : ''})` : '<span class="warn">Un rocher est déjà en cours : finis-le, ou le grutier le jette dans la fosse près de la statue.</span>';
