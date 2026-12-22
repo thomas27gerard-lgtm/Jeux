@@ -70,6 +70,7 @@ export class Game {
     if (this.isHost) this.becomeHost(null);
     this.respawn();
     this.bindNet();
+    if (!this.isHost) this.net.act('sync');
     { const lb = document.querySelector('#sub b'); if (lb) lb.textContent = gm === 'cascade' ? 'LA RÉAL' : gm === 'tank' ? 'RADIO' : 'É.V.A.'; }
     if (gm === 'tank') this.makeTankHud();
     if (this.isHost) { this.sayAll(gm === 'cascade' ? 'bienvenue' : gm + '_intro'); if (solo && gm === 'cascade') this.hostLoad(startLv); }
@@ -93,7 +94,8 @@ export class Game {
     n.on('feveil', (m) => this.fossil?.onEveil(m));
     n.on('fere', (m) => this.fossil?.onEre(m));
     n.on('fseau', (m) => this.fossil?.onSeau(m));
-    n.on('need-sync', () => { this.foSyncT = 0; });
+    n.on('need-sync', () => { this.foSyncT = 0; this.keyT = 99; }); // un joueur arrive : image complète tout de suite
+    n.on('roster', () => { this.keyT = 99; });
     n.on('shot', (m) => { if ((m.ids || []).includes(this.myId()) && this.me.mode === 'foot') { this.hud.big('TOUCHÉ !', '#ff4040', 2, 'La police t\'a eu. Reste dans le char !'); this.hud.hit(); this.shake = 1; A.fail(); this.respawn(); } });
     n.on('press', () => { this.arena.pressReset(); A.thud(new THREE.Vector3(RESET_BUTTON.x, 1, RESET_BUTTON.z)); });
     n.on('host', (id) => { if (id === n.id && !this.isHost && !this.solo) this.becomeHost(this.lastSnap); });
@@ -196,6 +198,7 @@ export class Game {
         if (cur === 0) car.input = { th: 0, st: 0, br: 0, horn: 0, lift: 0, tilt: 0, boost: 0 };
         if (cur === 2) this.mgWant = false; if (cur === 3) this.repWant = false;
       } break;
+      case 'sync': this.keyT = 99; break; // un joueur vient d'entrer dans la partie : image complète tout de suite
       case 'hook': if (car?.kind === 'grue' && car.seats[0] === from && car.mode) P.toggleHook(car); break;
       case 'mode':
         if (car?.kind === 'grue' && car.seats[0] === from) {
@@ -1081,7 +1084,8 @@ export class Game {
       me.yaw = input.yaw; me.pitch = input.pitch;
       if (c?.spec?.tank) this.tankControls(dt, input, c, me.seat.idx);
       else input.yaw = Math.max(Math.PI - 2.3, Math.min(Math.PI + 2.3, input.yaw));
-      if (c && me.seat.idx === 0) {
+      // auto-école : le passager avant tient le volant, il envoie aussi ses commandes
+      if (c && (me.seat.idx === 0 || (me.seat.idx === 1 && c.spec?.ecole && !this.solo))) {
         const engin = c.kind !== 'car';
         const d = {
           th: input.mz, st: -input.mx, br: input.brake && !(c.kind === 'grue' && c.mode) ? 1 : 0,
@@ -1313,13 +1317,17 @@ export class Game {
 
   nearReset() { return Math.hypot(this.me.pos.x - RESET_BUTTON.x, this.me.pos.z - RESET_BUTTON.z) < 2.3; }
 
-  nearestCar() {
+  // la voiture la plus proche où je peux monter (other : celle de l'autre équipe, pour le dire au joueur)
+  nearestCar(other = false) {
     let best = null, bd = 4.2;
     const st = this.st, isCam = st.cam === this.myId() && (st.s === 'count' || st.s === 'take');
     if (isCam) return null;
+    const myT = this.teamOf(this.myId());
     for (const c of this.cars) {
       if (c.upright() < 0.3) continue;
-      if (c.kind !== 'car' && !(st.s === 'prep' || st.s === 'attente')) continue;
+      // les engins sont rangés pendant la prise (seulement en mode Cascades)
+      if (c.kind !== 'car' && (st.gm || 'cascade') === 'cascade' && !(st.s === 'prep' || st.s === 'attente')) continue;
+      if (c.spec?.team != null && (c.spec.team !== myT) !== other) continue;
       const d = Math.hypot(c.pos.x - this.me.pos.x, c.pos.z - this.me.pos.z) - (c.spec?.tank ? 3 : c.V.hz - 2);
       if (d < bd && Math.abs(c.pos.y - this.me.pos.y) < 2.8 && (c.seats || []).some((x) => !x)) { bd = d; best = c; }
     }
@@ -1449,6 +1457,7 @@ export class Game {
       }
     }
     if (this.st.gm === 'tank') this.tankVisuals(dt);
+    this.updateArrows();
     const seatOf = (id) => { for (const c of this.cars) { const i = (c.seats || []).indexOf(id); if (i >= 0) return { c, i }; } return null; };
     for (const [id, d] of this.dummies) {
       d.d = this.perso(d.d, d.slot || 0, d.n);
@@ -1493,6 +1502,40 @@ export class Game {
     this.arena.focus = this.camera.position;
     this.scene.userData.bufH = this.renderer.domElement.height; this.arena.cathSound = A.cathDrip;
     this.arena.update(dt, t, this.cars.map((c) => c.pos), this.voice.speaking, this.camera);
+  }
+
+  // grosses flèches au-dessus des voitures de mon équipe (courses, Crash-Trou coop) : on voit tout de suite lesquelles sont à nous
+  updateArrows() {
+    const st = this.st, gm = st.gm || 'cascade';
+    const on = gm === 'trou' || gm === 'chars' || gm === 'coop';
+    this.arrows ||= [];
+    const myT = this.teamOf(this.myId()), mine = this.me.mode === 'seat' ? this.me.seat?.car : -1;
+    const eye = this.camera.position, t = this.t;
+    let k = 0;
+    if (on) for (const c of this.cars) {
+      if (c.kind !== 'car' || c.pos.y < -5) continue;
+      const team = c.spec?.team;
+      if (gm === 'coop' ? !c.spec?.coop : team !== myT) continue;
+      if (c.id === mine) continue;
+      let a = this.arrows[k];
+      if (!a) {
+        a = new THREE.Group();
+        const m = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.92, toneMapped: false });
+        const head = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.1, 4), m); head.rotation.x = Math.PI; head.position.y = 0.55;
+        const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.1, 0.42), m); shaft.position.y = 1.6;
+        const edge = new THREE.Mesh(new THREE.ConeGeometry(0.92, 1.35, 4), new THREE.MeshBasicMaterial({ color: 0x111111, depthTest: false, transparent: true, opacity: 0.6 })); edge.rotation.x = Math.PI; edge.position.y = 0.6;
+        a.add(edge, head, shaft); a.traverse((o) => { o.renderOrder = 20; });
+        a.userData.m = m; this.scene.add(a); this.arrows[k] = a;
+      }
+      a.visible = true;
+      a.userData.m.color.setHex(gm === 'coop' ? 0xffd21a : TEAMS[team].hex);
+      const d = eye.distanceTo(c.pos), sc = Math.max(1, Math.min(4, d / 22));
+      a.scale.setScalar(sc);
+      a.position.set(c.pos.x, c.pos.y + (c.V?.top || 1.1) + 2.4 + Math.sin(t * 4 + c.id) * 0.25 * sc, c.pos.z);
+      a.rotation.y = t * 1.5;
+      k++;
+    }
+    for (let i = k; i < this.arrows.length; i++) this.arrows[i].visible = false;
   }
 
   updateLamps(t) {
@@ -1627,6 +1670,7 @@ export class Game {
       if (me.mode === 'foot' && this.nearReset()) p = '<b>E</b> : bouton rouge (recommencer le niveau)';
       else if (held >= 0) p = `Tu portes : <b>${PROPS[this.props[held].userData.type].name}</b> · <b>F</b> poser · <b>R</b> tourner`;
       else if (me.pushing > 0 && this.pushProp && !this.solo) p = 'Pousser un gros accessoire : il faut être au moins <b>2</b> (ou le chariot élévateur)';
+      else if (!n && me.mode === 'foot' && this.nearestCar(true)) { const o = this.nearestCar(true).spec.team, my = this.teamOf(this.myId()); p = `Voiture de l'équipe <b style="color:${TEAMS[o].css}">${TEAMS[o].name}</b> : prends une voiture <b style="color:${TEAMS[my].css}">${TEAMS[my].name}</b> (flèches au-dessus)`; }
       else if (n) p = `<b>E</b> : monter (${n.kind === 'car' ? (n.spec?.cible ? 'voiture cible' : !n.seats[0] ? 'conducteur' : 'passager') : ENGIN_NAME[n.kind]})`;
       else if (prepping && this.nearestSmall() >= 0) p = `<b>F</b> : porter ${PROPS[this.props[this.nearestSmall()].userData.type].name.toLowerCase()}`;
       else if (prepping && this.nearestBig() >= 0) p = `${PROPS[this.props[this.nearestBig()].userData.type].name} : soudé au sol, à déplacer avec la <b>grue</b>`;
