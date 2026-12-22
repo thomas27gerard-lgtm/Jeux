@@ -74,15 +74,36 @@ export function uvMetres(geo) {
 }
 
 // ---------- pierre et métal ----------
+// La lumière des centaines de bougies des étages et le jour derrière la statue : calculés par une formule selon l'endroit,
+// parce que de vraies lampes partout seraient trop lourdes. À garder en accord avec les étages de cathedral.js.
+const LUEURS_GLSL = `
+vec3 lueurs(vec3 p, vec3 n) {
+  vec3 L = vec3(0.0); float sz = p.z < 0.0 ? -1.0 : 1.0, az = abs(p.z);
+  float flotte = 0.85 + 0.3 * texture2D(uBruit, vec2(p.x * 0.031, 0.3)).r; // les bougies ne sont pas toutes groupées pareil
+  // deux rangées de bougies (galerie et corniche) de chaque côté de la nef
+  vec3 d1 = vec3(0.0, 12.9 - p.y, sz * 12.2 - p.z), d2 = vec3(0.0, 20.2 - p.y, sz * 12.2 - p.z);
+  L += vec3(1.0, 0.46, 0.16) * flotte * (max(0.0, dot(n, (viewMatrix * vec4(normalize(d1), 0.0)).xyz) * 0.8 + 0.2) / (1.0 + 0.3 * dot(d1, d1))
+    + 1.3 * max(0.0, dot(n, (viewMatrix * vec4(normalize(d2), 0.0)).xyz) * 0.8 + 0.2) / (1.0 + 0.12 * dot(d2, d2)));
+  // les lustres sous la voûte : une lueur chaude qui monte
+  vec3 d3 = vec3(0.0, 22.0 - p.y, sz * 6.5 - p.z);
+  L += vec3(0.95, 0.68, 0.42) * smoothstep(18.0, 20.0, p.y) * max(0.0, dot(n, (viewMatrix * vec4(normalize(d3), 0.0)).xyz) * 0.7 + 0.3) * 42.0 / (40.0 + dot(d3, d3));
+  // le fond du chœur : le jour pâle autour de la statue, et les bougies de l'estrade par dessous
+  if (p.x < -30.0) {
+    vec3 d4 = vec3(-31.0, 22.0, 0.0) - p, d5 = vec3(-31.0, 3.0, p.z * 0.5) - p;
+    L += vec3(0.72, 0.95, 0.6) * max(0.0, dot(n, (viewMatrix * vec4(normalize(d4), 0.0)).xyz) * 0.85 + 0.15) * 85.0 / (40.0 + dot(d4, d4));
+    L += vec3(1.0, 0.5, 0.18) * max(0.0, dot(n, (viewMatrix * vec4(normalize(d5), 0.0)).xyz) * 0.85 + 0.15) * 20.0 / (16.0 + dot(d5, d5));
+  }
+  return L;
+}`;
 // humide : flaques au sol, coulures sur les murs. suie : grandes taches noires.
 function salir(mat, { humide = 0.8, suie = 0.8 } = {}) {
-  const U = { uBruit: { value: bruit() }, uSale: { value: new THREE.Vector2(humide, suie) } };
+  const U = { uBruit: { value: bruit() }, uSale: { value: new THREE.Vector2(humide, suie) }, uGl: SLIME_G };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde; varying vec3 vNMonde;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMonde = (modelMatrix * vec4(position, 1.0)).xyz; vNMonde = mat3(modelMatrix) * objectNormal;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vMonde; varying vec3 vNMonde; uniform sampler2D uBruit; uniform vec2 uSale; float mouille, dessus;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMonde; varying vec3 vNMonde; uniform sampler2D uBruit; uniform vec2 uSale; uniform float uGl; float mouille, dessus;' + LUEURS_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
         dessus = smoothstep(0.6, 0.95, abs(normalize(vNMonde).y));
         vec2 mur = vec2(vMonde.x + vMonde.z, vMonde.y);
@@ -93,7 +114,9 @@ function salir(mat, { humide = 0.8, suie = 0.8 } = {}) {
         diffuseColor.rgb *= 1.0 - 0.4 * mouille;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, mix(0.32, 0.12, dessus), mouille);`)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, mouille * dessus * 0.85));');
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, mouille * dessus * 0.85));')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * lueurs(vMonde, normal) * uGl;`);
   };
   return mat;
 }
