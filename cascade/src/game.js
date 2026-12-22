@@ -1898,7 +1898,7 @@ export class Game {
       if (gmode === 'fossile' && this.fossil) {
         hud.prompt(this.fossil.prompt());
         ctl.length = 0;
-        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Utiliser l\'outil'], ['E', 'door', 'Ramasser · vendre · acheter · pupitre de la pince'], ['Tab', 'next', 'Outil suivant (1 petit marteau · 2 masse · 3 jet d\'eau · 4 pelle · 5 scanner)'], ['G', 'pray', 'Prier (à genoux)']);
+        ctl.push(['ZQSD', 'walk', 'Marcher'], ['Clic G', 'hammer', 'Utiliser l\'outil'], ['E', 'door', 'Ramasser · vendre · acheter · pupitre de la pince'], ['Tab', 'next', 'Outil suivant (1 petit marteau · 2 masse · 3 jet d\'eau · 4 pelle · 5 scanner)'], ['G', 'pray', 'Prier (à genoux)'], ...(IS_MOBILE ? [] : [['M', 'music', 'Volume de la musique']]));
       }
       hud.controls(ctl);
       hud.speed(null);

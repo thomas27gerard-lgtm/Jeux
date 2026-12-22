@@ -86,6 +86,7 @@ async function start(solo, startLv = 0, gm = gmSel) {
   game = new Game({ renderer, hud, net, solo, myName: myName(), startLv, gm });
   window.__game = game;
   touch?.show(true);
+  $('son-btn').classList.toggle('hidden', !IS_MOBILE || !aMusique());
   lock();
 }
 // sur téléphone, chaque bouton de l'écran titre passe en plein écran (à l'horizontale)
@@ -111,6 +112,7 @@ $('lvmenu-close').onclick = () => toggleLvMenu(false);
 $('lvmenu-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; game.hostLoad(+b.dataset.lv); toggleLvMenu(false); };
 addEventListener('keydown', (e) => {
   if (e.code === 'F5' && game && (game.st.gm || 'cascade') !== 'cascade') { e.preventDefault(); return; }
+  if (e.key.toLowerCase() === 'm' && !e.repeat && aMusique() && !lvMenuOpen()) { sonMenu(); return; }  // e.key : la lettre M, pas la place de la touche (clavier AZERTY)
   if (e.code === 'F5' && game) { e.preventDefault(); toggleLvMenu(); return; }
   if (e.code === 'Escape' && lvMenuOpen()) { toggleLvMenu(false); return; }
   if (lvMenuOpen()) return;
@@ -149,6 +151,16 @@ addEventListener('mousemove', (e) => {
   input.yaw -= e.movementX * sens;
   input.pitch = Math.max(-1.35, Math.min(1.35, input.pitch - e.movementY * sens));
 });
+// Le réglage de la musique (Lindomitus) : touche M, ou Échap, ou le bouton 🎵 sur téléphone
+const aMusique = () => game?.st.gm === 'fossile';
+function sonMenu(open = $('son').classList.contains('hidden')) {
+  $('son').classList.toggle('hidden', !open);
+  if (open) { $('son-vol').value = Math.round(A.getMusicVolume() * 100); $('son-val').textContent = `${$('son-vol').value} %`; keys.clear(); mouseL = mouseR = false; document.exitPointerLock?.(); }
+  else lock();
+}
+$('son-vol').oninput = (e) => { A.setMusicVolume(e.target.value / 100); $('son-val').textContent = `${e.target.value} %`; };
+$('son-vol').onchange = (e) => e.target.blur(); // sinon le clavier ne répond plus au jeu
+$('son-btn').onclick = () => sonMenu();
 function lock() { if (!TEST && !IS_MOBILE) canvas.requestPointerLock?.(); }
 // --- Téléphone : joystick, regard au doigt, boutons ---
 const touch = IS_MOBILE ? setupTouch({
@@ -164,6 +176,7 @@ touch?.show(false);
 hud.onControls = (list) => touch?.setButtons(list);
 document.addEventListener('pointerlockchange', () => {
   $('click-to-play').classList.toggle('hidden', IS_MOBILE || document.pointerLockElement === canvas || !game);
+  if (document.pointerLockElement === canvas) $('son').classList.add('hidden'); else if (aMusique() && !lvMenuOpen()) { if ($('son').classList.contains('hidden')) sonMenu(true); }
 });
 
 function readInput() {

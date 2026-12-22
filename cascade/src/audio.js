@@ -400,7 +400,19 @@ export function crack(pos, snd = 0, n = 1) {
 }
 
 // ---------- cathédrale de Lindomitus : musique et ambiance ----------
-let music = null, musicWant = false;
+let music = null, musicWant = false, musicVol = 0.32, musicGain = null;
+// le réglage du joueur, de 0 à 1 (70 % au départ : Thomas trouvait la musique trop forte), gardé dans le navigateur
+let musicUser = 0.7;
+try { const v = parseFloat(localStorage.getItem('tass-musique')); if (v >= 0 && v <= 1) musicUser = v; } catch { /* rien */ }
+export const getMusicVolume = () => musicUser;
+export function setMusicVolume(v) {
+  musicUser = Math.max(0, Math.min(1, v)); try { localStorage.setItem('tass-musique', musicUser); } catch { /* rien */ }
+  applyMusicVolume();
+}
+// une fois la musique branchée sur l'analyseur (musicLevel), on règle APRÈS lui : les lumières de la cathédrale réagissent toujours pareil
+function applyMusicVolume() {
+  if (musicGain) { musicGain.gain.value = musicUser; if (music) music.volume = musicVol; } else if (music) music.volume = musicVol * musicUser;
+}
 // la bande son (fichier copié depuis le PC de Thomas, jamais sur GitHub) ; s'il manque, rien ne joue
 export function playMusic(url = 'assets/music/lindomitus.mp3', vol = 0.32) {
   musicWant = true;
@@ -411,7 +423,7 @@ export function playMusic(url = 'assets/music/lindomitus.mp3', vol = 0.32) {
     const retry = () => { if (musicWant && music?.paused) music.play().catch(() => {}); };
     addEventListener('pointerdown', retry); addEventListener('keydown', retry);
   }
-  music.volume = vol;
+  musicVol = vol; applyMusicVolume();
   music.play().catch(() => {});
 }
 export function stopMusic() { musicWant = false; music?.pause(); }
@@ -481,7 +493,7 @@ let musicAn = null, musicBuf = null;
 export function musicLevel() {
   if (!ctx || !music || music.paused) return 0;
   if (!musicAn) {
-    try { const src = ctx.createMediaElementSource(music); musicAn = ctx.createAnalyser(); musicAn.fftSize = 512; musicAn.smoothingTimeConstant = 0.85; src.connect(musicAn); musicAn.connect(ctx.destination); musicBuf = new Uint8Array(musicAn.frequencyBinCount); }
+    try { const src = ctx.createMediaElementSource(music); musicAn = ctx.createAnalyser(); musicAn.fftSize = 512; musicAn.smoothingTimeConstant = 0.85; src.connect(musicAn); musicGain = ctx.createGain(); musicAn.connect(musicGain); musicGain.connect(ctx.destination); applyMusicVolume(); musicBuf = new Uint8Array(musicAn.frequencyBinCount); }
     catch { musicAn = false; }
   }
   if (!musicAn) return 0;
