@@ -106,5 +106,10 @@ Tout se règle dans `src/quete.js` (prix, niveaux, gains, tâches des tablettes)
 
 - **Quête des 5 tablettes** : remplir la tâche affichée en haut à gauche, commander un rocher de la bonne taille, déterrer la tablette et la poser sur l'autel devant la statue. Chaque tablette débloque un rocher plus gros.
 - **La grande prière** : les 5 tablettes posées, tout le monde prie (G) devant l'autel. Une nouvelle ère commence : gains doublés, pierre plus dure, rien n'est perdu.
-- **Boutique** : 4 socles, 12 améliorations. On regarde une ligne du panneau, E achète.
+- **Boutique** : 4 socles, 13 améliorations. On regarde une ligne du panneau, E achète.
+- **Pépites d'or** : elles tombent de la pierre, se ramassent une à une (E, bourse), se versent dans le chariot et se vendent à la manivelle. Les déchets ne se vendent pas : la pelle les emporte dans la fosse, sinon les tas ralentissent.
+- **Une seule chose en main** : les outils sont sur la table (`src/objets.js`), F pour poser. La masse s'achète après le premier rocher.
+- **Moines** : on peut se taper ; à 0 de vie on ne fait plus de dégâts, prier (G) soigne. La gelée verte contamine de près : un autre moine asperge au jet d'eau (bassin quand on est seul), puis prière.
+- **Rocher creusé** (`src/creux.js`) : on passe dessous une fois le bas miné, les morceaux détachés tombent.
+- **Dans tous les modes** : clic molette = ping (`src/repere.js`), M = volume du son. Tab = scores (Lindomitus).
 - **Sauvegarde** : dans le navigateur de celui qui crée la partie. L'écran titre permet de repartir de zéro.

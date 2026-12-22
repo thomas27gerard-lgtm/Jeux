@@ -86,7 +86,7 @@ async function start(solo, startLv = 0, gm = gmSel) {
   game = new Game({ renderer, hud, net, solo, myName: myName(), startLv, gm });
   window.__game = game;
   touch?.show(true);
-  $('son-btn').classList.toggle('hidden', !IS_MOBILE || !aMusique());
+  $('son-btn').classList.toggle('hidden', !IS_MOBILE || !aSon());
   lock();
 }
 // sur téléphone, chaque bouton de l'écran titre passe en plein écran (à l'horizontale)
@@ -95,7 +95,7 @@ if (IS_MOBILE) for (const id of ['solo', 'levels', 'enter', 'create', 'join']) $
 // --- Commandes ---
 const keys = new Set();
 const input = { yaw: 0, pitch: 0, mx: 0, mz: 0, sprint: false, brake: false, horn: false };
-let seatFlag = null, mineFlag = false, nextFlag = false, prevFlag = false, jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
+let pingFlag = false, seatFlag = null, mineFlag = false, nextFlag = false, prevFlag = false, jumpFlag = false, enterFlag = false, startFlag = false, chaseFlag = false, flipFlag = false, hornFlag = false, lampFlag = false, xFlag = false, mouseL = false, mouseR = false;
 const sens = 0.0023;
 // Menu des essais (F5) : l'hôte (ou le joueur solo) peut sauter à n'importe quel essai
 const lvMenuOpen = () => !$('lvmenu').classList.contains('hidden');
@@ -112,7 +112,7 @@ $('lvmenu-close').onclick = () => toggleLvMenu(false);
 $('lvmenu-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; game.hostLoad(+b.dataset.lv); toggleLvMenu(false); };
 addEventListener('keydown', (e) => {
   if (e.code === 'F5' && game && (game.st.gm || 'cascade') !== 'cascade') { e.preventDefault(); return; }
-  if (e.key.toLowerCase() === 'm' && !e.repeat && aMusique() && !lvMenuOpen()) { sonMenu(); return; }  // e.key : la lettre M, pas la place de la touche (clavier AZERTY)
+  if (e.key.toLowerCase() === 'm' && !e.repeat && aSon() && !lvMenuOpen()) { sonMenu(); return; }  // e.key : la lettre M, pas la place de la touche (clavier AZERTY)
   if (e.code === 'F5' && game) { e.preventDefault(); toggleLvMenu(); return; }
   if (e.code === 'Escape' && lvMenuOpen()) { toggleLvMenu(false); return; }
   if (lvMenuOpen()) return;
@@ -129,6 +129,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyN') nextFlag = true;
     if (e.code === 'KeyG') mineFlag = true;
     if (e.code === 'KeyP') prevFlag = true;
+    if (e.code === 'Ping') pingFlag = true; // le bouton des téléphones
     if (e.code === 'Tab') seatFlag = 'next';
     if (/^Digit[1-5]$/.test(e.code)) seatFlag = +e.code.slice(5) - 1;
   }
@@ -143,6 +144,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) { lock(); return; }
   if (e.button === 0) { mouseL = true; hornFlag = true; }
   if (e.button === 2) mouseR = true;
+  if (e.button === 1) { e.preventDefault(); pingFlag = true; } // clic molette : montrer quelque chose
 });
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseL = false; if (e.button === 2) mouseR = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
@@ -151,15 +153,16 @@ addEventListener('mousemove', (e) => {
   input.yaw -= e.movementX * sens;
   input.pitch = Math.max(-1.35, Math.min(1.35, input.pitch - e.movementY * sens));
 });
-// Le réglage de la musique (Lindomitus) : touche M, ou Échap, ou le bouton 🎵 sur téléphone
-const aMusique = () => game?.st.gm === 'fossile';
+// Le réglage du son (tous les modes) : touche M, ou Échap, ou le bouton 🎵 sur téléphone
+const aSon = () => !!game;
 function sonMenu(open = $('son').classList.contains('hidden')) {
   $('son').classList.toggle('hidden', !open);
-  if (open) { $('son-vol').value = Math.round(A.getMusicVolume() * 100); $('son-val').textContent = `${$('son-vol').value} %`; keys.clear(); mouseL = mouseR = false; document.exitPointerLock?.(); }
+  if (open) { $('son-mus').classList.toggle('hidden', game?.st.gm !== 'fossile'); $('bruit-vol').value = Math.round(A.getSfxVolume() * 100); $('bruit-val').textContent = `${$('bruit-vol').value} %`; $('son-vol').value = Math.round(A.getMusicVolume() * 100); $('son-val').textContent = `${$('son-vol').value} %`; keys.clear(); mouseL = mouseR = false; document.exitPointerLock?.(); }
   else lock();
 }
 $('son-vol').oninput = (e) => { A.setMusicVolume(e.target.value / 100); $('son-val').textContent = `${e.target.value} %`; };
-$('son-vol').onchange = (e) => e.target.blur(); // sinon le clavier ne répond plus au jeu
+$('bruit-vol').oninput = (e) => { A.setSfxVolume(e.target.value / 100); $('bruit-val').textContent = `${e.target.value} %`; };
+$('bruit-vol').onchange = $('son-vol').onchange = (e) => e.target.blur(); // sinon le clavier ne répond plus au jeu
 $('son-btn').onclick = () => sonMenu();
 function lock() { if (!TEST && !IS_MOBILE) canvas.requestPointerLock?.(); }
 // --- Téléphone : joystick, regard au doigt, boutons ---
@@ -176,7 +179,7 @@ touch?.show(false);
 hud.onControls = (list) => touch?.setButtons(list);
 document.addEventListener('pointerlockchange', () => {
   $('click-to-play').classList.toggle('hidden', IS_MOBILE || document.pointerLockElement === canvas || !game);
-  if (document.pointerLockElement === canvas) $('son').classList.add('hidden'); else if (aMusique() && !lvMenuOpen()) { if ($('son').classList.contains('hidden')) sonMenu(true); }
+  if (document.pointerLockElement === canvas) $('son').classList.add('hidden'); else if (aSon() && !lvMenuOpen()) { if ($('son').classList.contains('hidden')) sonMenu(true); }
 });
 
 function readInput() {
@@ -201,6 +204,7 @@ function readInput() {
   input.minePressed = mineFlag; mineFlag = false;
   input.prevPressed = prevFlag; prevFlag = false;
   input.seatPressed = seatFlag; seatFlag = null;
+  input.pingPressed = pingFlag; pingFlag = false; input.tabHeld = k('Tab');
   touch?.apply();
 }
 
@@ -252,7 +256,7 @@ window.__test = {
   shot() { return canvas.toDataURL('image/jpeg', 0.85); },
   input, keys, start,
   press(code) { keys.add(code); }, release(code) { keys.delete(code); },
-  flag(name) { if (name === 'enter') enterFlag = true; if (name === 'start') startFlag = true; if (name === 'chase') chaseFlag = true; if (name === 'horn') hornFlag = true; if (name === 'lamp') lampFlag = true; if (name === 'x') xFlag = true; if (name === 'jump') jumpFlag = true; if (name === 'mine') mineFlag = true; if (name === 'flip') flipFlag = true; if (name === 'seat') seatFlag = 'next'; if (/^seat\d$/.test(name)) seatFlag = +name.slice(4); },
+  flag(name) { if (name === 'enter') enterFlag = true; if (name === 'ping') pingFlag = true; if (name === 'start') startFlag = true; if (name === 'chase') chaseFlag = true; if (name === 'horn') hornFlag = true; if (name === 'lamp') lampFlag = true; if (name === 'x') xFlag = true; if (name === 'jump') jumpFlag = true; if (name === 'mine') mineFlag = true; if (name === 'flip') flipFlag = true; if (name === 'seat') seatFlag = 'next'; if (/^seat\d$/.test(name)) seatFlag = +name.slice(4); },
   mouse(l, r) { mouseL = !!l; mouseR = !!r; },
 };
 

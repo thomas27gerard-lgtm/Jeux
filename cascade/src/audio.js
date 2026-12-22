@@ -1,5 +1,5 @@
 // Sons fabriqués à la volée (WebAudio) : moteurs, klaxons, chocs, crissements, sonneries du labo.
-let ctx = null, master = null, sfx = null, noiseBuf = null;
+let ctx = null, master = null, sfx = null, noiseBuf = null, volBruits = null;
 const engines = new Map();
 
 export function initAudio() {
@@ -7,7 +7,7 @@ export function initAudio() {
   // « balanced » : une réserve de son un peu plus grande, pour que la musique ne décroche pas quand l'ordinateur est chargé
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'balanced' });
   // les bruitages ne dépassent jamais PLAFOND, quel que soit leur nombre : avec la musique (0.32 au plus) la somme reste sous 1, donc rien ne sature
-  const plafond = ctx.createWaveShaper(); plafond.curve = courbePlafond(); plafond.connect(ctx.destination);
+  const plafond = ctx.createWaveShaper(); plafond.curve = courbePlafond(); volBruits = ctx.createGain(); volBruits.gain.value = getSfxVolume(); plafond.connect(volBruits); volBruits.connect(ctx.destination);
   const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -10; lim.knee.value = 4; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
   const rattrape = ctx.createGain(); rattrape.gain.value = 0.52; lim.connect(rattrape); rattrape.connect(plafond); // annule le gain que le navigateur ajoute tout seul au limiteur
   master = ctx.createGain(); master.gain.value = 0.85; master.connect(lim);
@@ -523,6 +523,14 @@ export function musicLevel() {
   musicAn.getByteFrequencyData(musicBuf);
   let s = 0; for (let i = 1; i < 24; i++) s += musicBuf[i]; return s / (23 * 255);
 }
+
+// un joueur montre quelque chose : deux notes claires (trois pour un objet)
+export function repere(objet) { if (!ctx) return; [880, 1320, ...(objet ? [1760] : [])].forEach((f, i) => tone(f, 0.22, { type: 'triangle', gain: 0.2, at: i * 0.09 })); }
+// le réglage des bruitages, de 0 à 1 (gardé dans le navigateur)
+let sfxUser = 1;
+try { const v = parseFloat(localStorage.getItem('tass-bruits')); if (v >= 0 && v <= 1) sfxUser = v; } catch { /* rien */ }
+export const getSfxVolume = () => sfxUser;
+export function setSfxVolume(v) { sfxUser = Math.max(0, Math.min(1, v)); try { localStorage.setItem('tass-bruits', sfxUser); } catch { /* rien */ } if (volBruits) volBruits.gain.value = sfxUser; }
 
 // clap de cinéma : un claquement sec de bois
 export function clap(pos) { if (!ctx) return; const p = panner(pos); noise(0.05, { type: 'bandpass', freq: 2200, gain: 0.9, dest: p }); tone(320, 0.05, { type: 'square', gain: 0.15, dest: p }); }

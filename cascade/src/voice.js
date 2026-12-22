@@ -55,8 +55,8 @@ export const LINES = {
   fossile_intro: ["Bienvenue, frères. Lindomitus nous envoie un rocher. Lavez la gelée, frappez la pierre, rapportez ses trésors au reliquaire. Et ne passez pas sous la pince."],
   fo_rocher: ['Rocher numéro {n}. Lindomitus l\'envoie du fond du tunnel. Personne ne sait d\'où.', 'Rocher numéro {n}. Plus lourd, plus dur, plus sacré. Au travail.', 'Rocher numéro {n}. La pince repart dans le noir. Ne la suivez pas.'],
   fo_trouve: ['Un trésor est tombé. Ramassez-le avant de marcher dessus.', 'Une relique de l\'Ordre ancien. Portez-la à Lindomitus.', 'En voilà un. Offrez-le à la statue.'],
-  fo_casse: ['Vous avez cassé un trésor. Il avait traversé l\'espace. Pas vos coups de marteau.', 'Trésor détruit. Lindomitus a vu.', 'Il est en miettes. Le petit marteau, c\'est la touche 1. Je dis ça, je ne dis rien.'],
-  fo_abime: ['Attention, vous tapez sur le trésor. Prenez le petit marteau, touche 1.', 'Doucement près des trésors. Le marteau, c\'est pour la pierre.'],
+  fo_casse: ['Vous avez cassé un trésor. Il avait traversé l\'espace. Pas vos coups de marteau.', 'Trésor détruit. Lindomitus a vu.', 'Il est en miettes. Le petit marteau, il est sur la table. Je dis ça, je ne dis rien.'],
+  fo_abime: ['Attention, vous tapez sur le trésor. Prenez le petit marteau, sur la table.', 'Doucement près des trésors. Le marteau, c\'est pour la pierre.'],
   fo_vendu: ['Vendu. L\'argent va dans la caisse commune.', 'Expertise terminée. Une pièce de plus pour le reliquaire.', 'Gloire à Lindomitus. Et à la caisse.'],
   fo_jackpot: ['Pièce exceptionnelle ! Les moines pleurent de joie. C\'est gênant.', 'Énorme vente. Achetez-vous un meilleur marteau.'],
   fo_achat: ['Amélioration achetée. Votre marteau vous dit merci.', 'Bon investissement. Le rocher a peur, maintenant.'],
@@ -138,7 +138,7 @@ export class Voice {
         speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(txt);
         u.lang = 'fr-FR'; if (voice) u.voice = voice;
-        u.rate = 1.08; u.pitch = 0.82; u.volume = 1;
+        u.rate = 1.08; u.pitch = 0.82; u.volume = A.getSfxVolume();
         u.onend = done;
         setTimeout(() => { if (tok === this.token) speechSynthesis.speak(u); }, 160);
       } catch {}
