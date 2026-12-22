@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matériaux de la cathédrale</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0a10; overflow: hidden; }
+  body { font: 14px/1.4 Georgia, 'Times New Roman', serif; color: #d9cdb4; }
+  canvas { display: block; touch-action: none; }
+  #vues { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 2px; max-width: calc(100vw - 24px); overflow-x: auto; }
+  #vues button { font: inherit; white-space: nowrap; color: inherit; background: #14110fdd; border: 1px solid #4a3526; padding: 9px 14px; cursor: pointer; }
+  #vues button:hover { background: #2a1d14; }
+  #vues button:focus-visible { outline: 2px solid #7dff6a; outline-offset: -2px; }
+  #vues button[aria-pressed="true"] { color: #ffcf7a; border-color: #a8692c; }
+  #message { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; background: #0b0a10; transition: opacity .8s; }
+  #message.fini { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="message" role="status">Allumage des bougies…</div>
+<nav id="vues" aria-label="Points de vue"></nav>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
