@@ -4,6 +4,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARCHERS, FORT } from './batiments.ts';
+import type { Cavaliers } from './cavalier.ts';
 import { RAMPE } from './engins.ts';
 import { type City, voxelAt } from './moteur/world.ts';
 import { ENGINS, type Parc } from './parc.ts';
@@ -76,19 +77,6 @@ function archer(): THREE.BufferGeometry {
     peindre(arc, BOIS), boite(0.14, 0.14, 0.6, BOIS, -0.24, -0.08, 1.24, 0.3), boite(0.7, 0.02, 0.02, 0xd8c7a0, 0.4, 0.1, 1.36),
   ])!;
 }
-/** Un cheval caparaçonné et son chevalier (vers x), sans les jambes. */
-function monture(): THREE.BufferGeometry {
-  const [ROBE, DRAP, OR, ACIER] = [0x5a3a22, 0x7a1f1a, 0xd9b13b, 0x9aa2ab];
-  return mergeGeometries([
-    boite(1.75, 0.6, 0.66, ROBE, 0, 0, 1.25), boite(1.5, 0.7, 0.5, DRAP, -0.08, 0, 1.2), boite(1.52, 0.72, 0.08, OR, -0.08, 0, 0.98),
-    boite(0.36, 0.34, 0.95, ROBE, 0.98, 0, 1.72, 0.55), boite(0.66, 0.28, 0.3, ROBE, 1.4, 0, 2.05, 0.35), boite(0.1, 0.1, 0.7, 0x20150e, 0.8, 0, 1.95, 0.55),
-    boite(0.5, 0.1, 0.12, 0x20150e, -1.05, 0, 1.3, -0.9),
-    boite(0.36, 0.52, 0.72, ACIER, -0.08, 0, 2.0), boite(0.4, 0.4, 0.5, DRAP, -0.06, 0, 1.85), boule(0.18, ACIER, -0.05, 0, 2.55), boite(0.12, 0.08, 0.26, DRAP, -0.1, 0, 2.8),
-    boite(0.18, 0.18, 0.7, ACIER, 0.1, 0.36, 1.55, -0.4), boite(0.18, 0.18, 0.7, ACIER, 0.1, -0.36, 1.55, -0.4),
-    boite(0.08, 0.5, 0.66, OR, 0.2, 0.42, 2.0), boite(2.7, 0.07, 0.07, 0x7a4a22, 0.95, -0.42, 2.0), boite(0.32, 0.1, 0.1, 0xd9dde2, 2.35, -0.42, 2.0),
-  ])!;
-}
-const jambe = () => mergeGeometries([boite(0.18, 0.17, 0.95, 0x4a2f1b, 0, 0, -0.45), boite(0.22, 0.2, 0.14, 0x18120d, 0.02, 0, -0.9)])!;
 const fleche = () => mergeGeometries([boite(1.5, 0.05, 0.05, 0xb98a55, -0.6, 0, 0), boite(0.24, 0.1, 0.1, 0x30343a, 0.22, 0, 0), boite(0.34, 0.02, 0.2, 0xf4f0e6, -1.2, 0, 0), boite(0.34, 0.2, 0.02, 0xd0281c, -1.2, 0, 0)])!;
 
 export class Siege {
@@ -114,11 +102,11 @@ export class Siege {
   private flecheSuivante = 0;
   private readonly plantees: THREE.Mesh[][] = [[], []];
   private readonly iArchers: THREE.InstancedMesh;
-  private readonly iMontures: THREE.InstancedMesh;
-  private readonly iJambes: THREE.InstancedMesh;
+  /** Une par pose du galop. */
+  private readonly iMontures: THREE.InstancedMesh[];
   private readonly iFleches: THREE.InstancedMesh;
 
-  constructor(monde: MondeSiege) {
+  constructor(monde: MondeSiege, modele: Cavaliers) {
     this.monde = monde;
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
     const lot = (g: THREE.BufferGeometry, n: number, ombre = true) => {
@@ -131,8 +119,8 @@ export class Siege {
       return i;
     };
     this.iArchers = lot(archer().scale(1.25, 1.25, 1.25), ARCHERS.length);
-    this.iMontures = lot(monture().scale(1.15, 1.15, 1.15), HORDE.max);
-    this.iJambes = lot(jambe().scale(1.15, 1.15, 1.15), 4 * HORDE.max);
+    this.iMontures = modele.galop.map((g) => lot(g, HORDE.max));
+    for (const i of this.iMontures) i.setColorAt(0, new THREE.Color());
     this.iFleches = lot(fleche(), FLECHES, false);
     this.object.visible = false;
   }
@@ -501,19 +489,21 @@ export class Siege {
     if (!this.actif) return;
     const [m, q, un, cache] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1), new THREE.Matrix4().makeScale(0, 0, 0)];
     const Z = new THREE.Vector3(0, 0, 1);
-    let [a, h, j] = [0, 0, 0];
+    const teinte = new THREE.Color();
+    let a = 0;
+    const n = this.iMontures.map(() => 0);
     ARCHERS.forEach(([x, y, z], k) => {
       if (!this.vivants[k]) return;
       const recul = Math.max(0, this.recharges[k] - TIR.recharge + 0.4) * 0.4;
       this.iArchers.setMatrixAt(a++, m.compose(new THREE.Vector3(x - Math.cos(this.caps[k]) * recul, y - Math.sin(this.caps[k]) * recul, z), q.setFromAxisAngle(Z, this.caps[k]), un));
     });
     for (const c of this.cavaliers) {
-      const saute = Math.abs(Math.sin(c.pas)) * 0.22;
-      q.setFromEuler(new THREE.Euler(0, Math.sin(c.pas * 2) * 0.05, c.cap, 'ZYX'));
-      const corps = new THREE.Matrix4().compose(new THREE.Vector3(c.x, c.y, saute), q, un);
-      this.iMontures.setMatrixAt(h++, corps);
-      for (const [n, [x, y]] of [[0.72, 0.24], [0.72, -0.24], [-0.72, 0.24], [-0.72, -0.24]].entries())
-        this.iJambes.setMatrixAt(j++, m.makeRotationY(Math.sin(c.pas + (n < 2 ? 0 : 2) + (n % 2) * 0.6) * 0.75).setPosition(x, y, 1.1).premultiply(corps));
+      // À l'arrêt (il frappe), il piaffe
+      const k = Math.floor((c.pas / (2 * Math.PI)) * n.length) % n.length;
+      const i = this.iMontures[k];
+      i.setMatrixAt(n[k], m.compose(new THREE.Vector3(c.x, c.y, 0), q.setFromAxisAngle(Z, c.cap), un));
+      // Des robes plus ou moins sombres
+      i.setColorAt(n[k]++, teinte.setScalar(0.62 + 0.38 * ((c.id * 0.618) % 1)));
     }
     const X = new THREE.Vector3(1, 0, 0);
     this.vols.forEach((f, k) => {
@@ -524,10 +514,12 @@ export class Siege {
       p.z -= (G / 2) * t * t;
       this.iFleches.setMatrixAt(k, m.compose(p, q.setFromUnitVectors(X, new THREE.Vector3(f.v.x, f.v.y, f.v.z - G * t).normalize()), un));
     });
-    for (const [i, n] of [[this.iArchers, a], [this.iMontures, h], [this.iJambes, j], [this.iFleches, FLECHES]] as const) {
-      i.count = n;
-      i.visible = n > 0;
+    for (const [i, combien] of [[this.iArchers, a], [this.iFleches, FLECHES], ...this.iMontures.map((o, k) => [o, n[k]] as const)] as const) {
+      // (Toujours une au moins, invisible : la carte graphique est prête quand la première horde sort)
+      if (!combien) i.setMatrixAt(0, cache);
+      i.count = Math.max(1, combien);
       i.instanceMatrix.needsUpdate = true;
+      if (i.instanceColor) i.instanceColor.needsUpdate = true;
     }
   }
 }

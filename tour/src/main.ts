@@ -33,6 +33,7 @@ import { Disque, PLATEAU, versBatiment, versMonde } from './plateau.ts';
 import { ASPIRE, dansLeTrou, TROU } from './trou.ts';
 import { Panne } from './panne.ts';
 import { Carnage } from './carnage.ts';
+import { chargerCavaliers } from './cavalier.ts';
 import { Siege } from './siege.ts';
 import { horloge, ouvrirZone, reglerPlateau, reglerZone, ZONE } from './zone.ts';
 import { Voiture } from './conduite.ts';
@@ -42,7 +43,7 @@ const view = new CityRenderer(document.querySelector('#view') as HTMLCanvasEleme
 const sons = new Sounds();
 const ui = new Interface();
 const reseau = new Reseau();
-await chargerModeles();
+const [cavaliers] = await Promise.all([chargerCavaliers(), chargerModeles()]);
 const parc = new Parc();
 const labo = new Labo();
 const bouclier = new Bouclier();
@@ -52,7 +53,7 @@ const pings = new Pings();
 const disque = new Disque();
 const campagne = new Campagne();
 /** Les pantins, le sang : ce qui arrive aux chevaliers percutés. */
-const carnage = new Carnage(parc, () => city);
+const carnage = new Carnage(parc, () => city, cavaliers);
 carnage.onEcrase = (i, at, v) => {
   sons.craquer(distance(at));
   if (i === monEngin) secousse = Math.max(secousse, Math.min(0.5, 0.2 + v / 90));
@@ -82,7 +83,7 @@ const siege = new Siege({
   son: { fleche: (d) => sons.fleche(d), pique: (d, m) => sons.pique(d, m), corne: () => sons.corne(), sabots: (d, n) => sons.sabots(d, n) },
   choc: (qui, at, cap, v, i) => choc(qui, at, cap, v, i),
   poussiere: (at, f) => ambiance.fumee.impact(at, f, BETON),
-});
+}, cavaliers);
 /** Un cavalier ou un archer se fait percuter : le pantin, le sang, le bruit, et la secousse pour celui qui conduit. */
 const serie = { n: 0, t: 0 };
 function choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: number[], i: number): void {
@@ -93,7 +94,7 @@ function choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: num
   const d = distance(milieu);
   if (qui === 'cavalier') {
     carnage.tomber('cheval', at, cap, elan.clone().multiplyScalar(0.82), force * 0.8);
-    carnage.tomber('cavalier', at.clone().setZ(at.z + 0.85), cap, elan.clone().setZ(v[2] + 1.5), force);
+    carnage.tomber('cavalier', at, cap, elan.clone().setZ(v[2] + 1.5), force);
   } else carnage.tomber('archer', at, cap, elan, force);
   if (i < 0) return void sons.craquer(d);
   carnage.gicler(milieu, elan, force);

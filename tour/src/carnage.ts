@@ -4,6 +4,7 @@
 // calcule chez soi, rien ne passe par le réseau.
 import * as THREE from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { type Cavaliers, TAILLE } from './cavalier.ts';
 import { type City, VOXEL, voxelAt } from './moteur/world.ts';
 import { ENGINS, type Parc } from './parc.ts';
 import { dansLeTrou } from './trou.ts';
@@ -14,7 +15,7 @@ const GRANDES = 400;
 const G = 14;
 const H = 1 / 60;
 /** [point a, point b, épaisseur, largeur, couleur, dépasse aux bouts] ; les bâtons `lien` ne se voient pas. */
-type Baton = { a: number; b: number; l: number; e: number; w: number; c: number; bout: number; coupe: boolean; lien: boolean; raide: number };
+type Baton = { a: number; b: number; l: number; e: number; w: number; c: number; bout: number; coupe: boolean; lien: boolean; raide: number; /** Le dessus du membre : il tourne avec lui. */ h?: THREE.Vector3 };
 interface Pantin {
   p: Float32Array;
   o: Float32Array;
@@ -23,6 +24,8 @@ interface Pantin {
   /** De quel côté est la largeur du corps : la différence de ces deux points. */
   travers: [number, number];
   tete: number;
+  /** Le premier de ses membres dessinés (voir cavalier.ts), ou -1 : des boîtes. */
+  membres: number;
   casque: number;
   echelle: number;
   /** Les plaies ouvertes : le point, et combien de temps elles giclent encore (s). */
@@ -34,18 +37,19 @@ interface Pantin {
 }
 export type Sorte = 'cavalier' | 'cheval' | 'archer';
 
-const [ACIER, DRAP, ROBE, CUIR, PEAU, OR, BOIS, SANG] = [0x9aa2ab, 0x7a1f1a, 0x5a3a22, 0x3a2a20, 0xe0ac82, 0xd9b13b, 0x7a4a22, 0x5c0404];
+const [ACIER, ROBE, CUIR, PEAU, OR, BOIS, SANG] = [0x9aa2ab, 0x6b4527, 0x3a2a20, 0xe0ac82, 0xd9b13b, 0x7a4a22, 0x5c0404];
 
 /** Debout, vers x : tête, cou, bassin, coude et main gauches, droits, genou et pied gauches, droits. */
 const HOMME = [[0.02, 0, 1.66], [0, 0, 1.42], [0, 0, 0.86], [0.06, 0.34, 1.16], [0.24, 0.32, 0.92], [0.06, -0.34, 1.16], [0.24, -0.32, 0.92], [0.05, 0.13, 0.46], [0, 0.13, 0.05], [0.05, -0.13, 0.46], [0, -0.13, 0.05]];
-/** Croupe, garrot, tête, museau, genoux et sabots (avant g, d, arrière g, d), queue. */
-const CHEVAL = [[-0.7, 0, 1.25], [0.68, 0, 1.28], [1.15, 0, 2.0], [1.68, 0, 1.85], [0.74, 0.24, 0.68], [0.74, -0.24, 0.68], [-0.72, 0.24, 0.68], [-0.72, -0.24, 0.68], [0.72, 0.24, 0.06], [0.72, -0.24, 0.06], [-0.76, 0.24, 0.06], [-0.76, -0.24, 0.06], [-1.25, 0, 0.8]];
+/** Le cheval : croupe, garrot, tête, museau, genoux et sabots (avant g, d, arrière g, d), queue. Le chevalier : comme HOMME, en selle. */
 
 export class Carnage {
   readonly object = new THREE.Group();
   private readonly parc: Parc;
   private readonly city: () => City;
   private readonly corps: Pantin[] = [];
+  private readonly modele: Cavaliers;
+  private readonly iMembres: THREE.InstancedMesh[];
   private readonly iPieces: THREE.InstancedMesh;
   private readonly iTetes: THREE.InstancedMesh;
   private readonly iGouttes: THREE.InstancedMesh;
@@ -61,8 +65,9 @@ export class Carnage {
   private readonly quandEcrase = new Float32Array(ENGINS);
   private temps = 0;
 
-  constructor(parc: Parc, city: () => City) {
+  constructor(parc: Parc, city: () => City, modele: Cavaliers) {
     this.parc = parc;
+    this.modele = modele;
     this.city = city;
     const lot = (g: THREE.BufferGeometry, m: THREE.Material, n: number, ombre: boolean, vers: THREE.Object3D = this.object) => {
       const i = new THREE.InstancedMesh(g, m, n);
@@ -77,6 +82,16 @@ export class Carnage {
       return i;
     };
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.62 });
+    // Chaque membre, ramené au repère de son bâton
+    const chair = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
+    this.iMembres = modele.membres.map((g, k) => {
+      const cheval = k < 12;
+      const l = cheval ? modele.cheval : modele.chevalier;
+      const [a, b] = (cheval ? OS_CHEVAL : OS_HOMME)[cheval ? k : k - 12];
+      const u = V.fromArray(l[b]).sub(P.fromArray(l[a]));
+      repere(M, u.normalize(), dessus(u, new THREE.Vector3())).setPosition(P.fromArray(l[a]).add(E.fromArray(l[b])).multiplyScalar(0.5 * TAILLE));
+      return lot(g.clone().applyMatrix4(M.invert()), chair, CORPS, true);
+    });
     this.iPieces = lot(new RoundedBoxGeometry(1, 1, 1, 2, 0.16), mat, PIECES, true);
     this.iTetes = lot(new THREE.SphereGeometry(1, 12, 9), mat, 2 * CORPS, true);
     this.iGouttes = lot(new THREE.SphereGeometry(1, 6, 5), new THREE.MeshStandardMaterial({ color: 0x8a0606, roughness: 0.25 }), GOUTTES, false);
@@ -109,8 +124,8 @@ export class Carnage {
   /** `v` : l'élan reçu (m/s) ; `dechire` : 0 (il tombe entier) à 1 (en morceaux). */
   tomber(sorte: Sorte, at: THREE.Vector3, cap: number, v: THREE.Vector3, dechire: number): void {
     const cheval = sorte === 'cheval';
-    const modele = cheval ? CHEVAL : HOMME;
-    const s = sorte === 'archer' ? 1.25 : 1.15;
+    const modele = cheval ? this.modele.cheval : sorte === 'cavalier' ? this.modele.chevalier : HOMME;
+    const s = sorte === 'archer' ? 1.25 : TAILLE;
     const l = modele.map((q) => [...q]);
     const batons: Baton[] = [];
     const baton = (a: number, b: number, e: number, w: number, c: number, bout = 0.06, lien = false, raide = 1) =>
@@ -122,22 +137,21 @@ export class Carnage {
       for (const k of [0, 1]) baton(1, 4 + k, 0.24, 0.22, ROBE, 0.1), baton(4 + k, 8 + k, 0.16, 0.16, 0x4a2f1b);
       for (const k of [2, 3]) baton(0, 4 + k, 0.28, 0.24, ROBE, 0.1), baton(4 + k, 8 + k, 0.16, 0.16, 0x4a2f1b);
       baton(0, 12, 0.1, 0.12, 0x20150e);
-      for (const [a, b, r] of [[0, 2, 0.2], [1, 3, 0.2], [4, 5, 0.6], [6, 7, 0.6], [0, 4, 0.25], [0, 5, 0.25], [1, 6, 0.25], [1, 7, 0.25], [8, 9, 0.05], [10, 11, 0.05]]) baton(a, b, 0, 0, 0, 0, true, r);
+      for (const [a, b, r] of [[0, 2, 0.45], [1, 3, 0.35], [4, 5, 0.6], [6, 7, 0.6], [0, 4, 0.25], [0, 5, 0.25], [1, 6, 0.25], [1, 7, 0.25], [8, 9, 0.05], [10, 11, 0.05]]) baton(a, b, 0, 0, 0, 0, true, r);
     } else {
       const [habit, jambe] = sorte === 'archer' ? [0xb3261e, CUIR] : [ACIER, ACIER];
       baton(0, 1, 0.15, 0.15, PEAU, 0);
-      baton(1, 2, 0.32, 0.5, sorte === 'archer' ? habit : DRAP, 0.1);
+      baton(1, 2, 0.32, 0.5, habit, 0.1);
       for (const k of [3, 5]) baton(1, k, 0.15, 0.15, habit, 0.05), baton(k, k + 1, 0.12, 0.12, habit, 0.08);
       for (const k of [7, 9]) baton(2, k, 0.2, 0.19, jambe, 0.06), baton(k, k + 1, 0.16, 0.16, jambe, 0.08);
       for (const [a, b, r] of [[0, 2, 0.5], [3, 5, 0.15], [7, 9, 0.25], [1, 7, 0.15], [1, 9, 0.15], [3, 2, 0.1], [5, 2, 0.1]]) baton(a, b, 0, 0, 0, 0, true, r);
       // Ce qu'il lâche : sa lance, ou son arc
-      const n = l.length;
-      if (sorte === 'cavalier') l.push([-0.5, -0.45, 1.1], [2, -0.45, 1.2]);
-      else l.push([0.5, 0.15, 0.9], [0.5, 0.15, 1.8]);
-      baton(n, n + 1, 0.07, 0.07, BOIS);
+      if (sorte === 'archer') l.push([0.5, 0.15, 0.9], [0.5, 0.15, 1.8]);
+      baton(l.length - 2, l.length - 1, 0.07, 0.07, BOIS);
     }
-    const corps: Pantin = { p: new Float32Array(3 * (l.length + 8)), o: new Float32Array(3 * (l.length + 8)), n: l.length, batons, travers: cheval ? [4, 5] : [3, 5], tete: cheval ? -1 : 0, casque: sorte === 'archer' ? 0xb3261e : ACIER, echelle: s, plaies: [], sang: Math.min(1, 0.25 + dechire), dort: 0, t: 0, trace: 0 };
+    const corps: Pantin = { p: new Float32Array(3 * (l.length + 8)), o: new Float32Array(3 * (l.length + 8)), n: l.length, batons, travers: cheval ? [4, 5] : [3, 5], tete: cheval ? -1 : 0, membres: cheval ? 0 : sorte === 'cavalier' ? 12 : -1, casque: 0xb3261e, echelle: s, plaies: [], sang: Math.min(1, 0.25 + dechire), dort: 0, t: 0, trace: 0 };
     const [cs, sn] = [Math.cos(cap), Math.sin(cap)];
+    if (corps.membres >= 0) for (const q of batons) if (!q.lien) q.h = dessus(V.fromArray(l[q.b]).sub(P.fromArray(l[q.a])).normalize(), new THREE.Vector3()).applyAxisAngle(Z, cap);
     const roule = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(3 + v.length() * 0.18);
     const vit = Math.hypot(v.x, v.y);
     for (let k = 0; k < l.length; k++) {
@@ -314,7 +328,7 @@ export class Carnage {
         for (let k = 0; k < c.n; k++) {
           const [a, b, d] = [3 * k, 3 * k + 1, 3 * k + 2];
           for (const m of pres) this.pousser(p, o, a, m);
-          const r = k < 3 ? 0.17 : 0.08;
+          const r = c.tete < 0 && k < 2 ? 0.3 : k < 3 ? 0.17 : 0.08;
           if (p[d] < r && p[d] > -1.2 && !dansLeTrou(p[a], p[b], -0.2)) {
             const chute = o[d] - p[d];
             p[d] = r;
@@ -410,8 +424,10 @@ export class Carnage {
       this.iPieces.setMatrixAt(n, M);
       this.iPieces.setColorAt(n++, C.setHex(couleur).lerp(ROUGE, sang));
     };
+    const combien = this.iMembres.map(() => 0);
     for (const c of this.corps) {
       const { p } = c;
+      let membre = c.membres;
       const lat = V.set(p[3 * c.travers[0]] - p[3 * c.travers[1]], p[3 * c.travers[0] + 1] - p[3 * c.travers[1] + 1], p[3 * c.travers[0] + 2] - p[3 * c.travers[1] + 2]).normalize();
       for (const [k, q] of c.batons.entries()) {
         if (q.lien) continue;
@@ -420,16 +436,30 @@ export class Carnage {
         u.subVectors(b, a);
         const l = u.length() || 1e-3;
         u.divideScalar(l);
-        h.crossVectors(u, lat);
+        // Un membre garde son dessus ; le tronc, lui, suit les épaules
+        if (q.h && k > 1) h.copy(q.h).addScaledVector(u, -q.h.dot(u));
+        else h.crossVectors(u, lat);
         if (h.lengthSq() < 0.01) h.crossVectors(u, Math.abs(u.z) < 0.9 ? Z : X);
         h.normalize();
         w.crossVectors(h, u);
         P.addVectors(a, b).multiplyScalar(0.5);
         const sale = c.sang * (0.15 + 0.35 * ((k * 0.37) % 1)) + (q.coupe ? 0.25 : 0);
-        piece(q.c, sale, l + 2 * q.bout, q.w, q.e);
-        // Le drap du cheval, la ceinture du chevalier
-        if (k === 0 && c.tete < 0) piece(DRAP, sale, l * 0.9, q.w * 1.14, q.e * 0.72);
-        if (k === 1 && c.tete === 0) piece(OR, sale, l * 0.12, q.w * 1.07, q.e * 1.07);
+        if (q.h) {
+          q.h.copy(h);
+          const i = this.iMembres[membre];
+          const j = combien[membre++]++;
+          if (j < CORPS) {
+            i.setMatrixAt(j, M.makeBasis(u, w, h).setPosition(P));
+            i.setColorAt(j, C.setHex(0xffffff).lerp(TREMPE, Math.min(0.85, sale * 1.3)));
+          }
+        } else piece(q.c, sale, l + 2 * q.bout, q.w, q.e);
+        // L'encolure pliée ne montre pas le vide du poitrail
+        if (k === 0 && c.tete < 0) {
+          P.copy(b).addScaledVector(u, 0.08).addScaledVector(h, 0.12);
+          piece(ROBE, sale, 0.34, 0.3, 0.5);
+        }
+        // La ceinture de l'archer
+        if (k === 1 && c.membres < 0) piece(OR, sale, l * 0.12, q.w * 1.07, q.e * 1.07);
         if (q.coupe) {
           // La chair à vif, et l'os
           const du = k === 0 && c.tete === 0 ? 1 : -1;
@@ -439,7 +469,7 @@ export class Carnage {
           piece(0xe8dcc4, 0.15, 0.12, q.w * 0.3, q.e * 0.3);
         }
       }
-      if (c.tete === 0 && t + 2 <= 2 * CORPS) {
+      if (c.membres < 0 && t + 2 <= 2 * CORPS) {
         const s = c.echelle;
         a.fromArray(p, 0);
         const cou = c.batons[0];
@@ -457,7 +487,7 @@ export class Carnage {
       const v = q.v.length();
       this.iGouttes.setMatrixAt(g++, M.compose(q.p, Q.setFromUnitVectors(X, V.copy(q.v).divideScalar(v || 1)), E.set(q.r * (1 + Math.min(2.2, v * 0.11)), q.r, q.r)));
     }
-    for (const [i, k] of [[this.iPieces, n], [this.iTetes, t], [this.iGouttes, g]] as const) {
+    for (const [i, k] of [[this.iPieces, n], [this.iTetes, t], [this.iGouttes, g], ...this.iMembres.map((m, j) => [m, Math.min(CORPS, combien[j])] as const)] as const) {
       if (!k) i.setMatrixAt(0, RIEN);
       i.count = Math.max(1, k);
       i.instanceMatrix.needsUpdate = true;
@@ -468,6 +498,17 @@ export class Carnage {
 const [M, P, E, V, C, Q] = [new THREE.Matrix4(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Color(), new THREE.Quaternion()];
 const RIEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const [X, Z, ROUGE] = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Color(SANG)];
+/** Un membre plein de sang (multiplie ses couleurs). */
+const TREMPE = new THREE.Color(0.55, 0.03, 0.02);
+/** Les bâtons qu'on voit, dans l'ordre de `tomber`. */
+const OS_CHEVAL = [[0, 1], [1, 2], [2, 3], [1, 4], [4, 8], [1, 5], [5, 9], [0, 6], [6, 10], [0, 7], [7, 11], [0, 12]];
+const OS_HOMME = [[0, 1], [1, 2], [1, 3], [3, 4], [1, 5], [5, 6], [2, 7], [7, 8], [2, 9], [9, 10], [11, 12]];
+/** Le dessus d'un membre au repos (corps droit, vers x) : perpendiculaire à `u` et à la largeur du corps. */
+const dessus = (u: THREE.Vector3, h: THREE.Vector3) => {
+  h.set(-u.z, 0, u.x);
+  return (h.lengthSq() < 0.01 ? h.set(-u.y, u.x, 0) : h).normalize();
+};
+const repere = (m: THREE.Matrix4, u: THREE.Vector3, h: THREE.Vector3) => m.makeBasis(u, new THREE.Vector3().crossVectors(h, u), h);
 
 /** Une éclaboussure (blanche : la couleur vient de chaque tache). */
 export function eclaboussure(jets = 15): HTMLCanvasElement {
