@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Démolition à 6</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏗️</text></svg>" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1014; color: #f3efe6; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+      #view { display: block; width: 100vw; height: 100vh; }
+      /* The loader: here in the page so it shows at once, before any script runs (loader.ts drives it) */
+      #loader {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(ellipse at 50% 40%, #1d2029, #0b0c10 70%);
+        transition: opacity 500ms ease;
+      }
+      #loader.done {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #loader .card {
+        width: min(380px, 86vw);
+      }
+      #loader h1 {
+        margin: 0 0 4px;
+        font-size: 30px;
+        letter-spacing: -0.01em;
+      }
+      #loader .sub {
+        margin: 0 0 22px;
+        font-size: 13px;
+        opacity: 0.6;
+      }
+      #loader .track {
+        height: 6px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+      }
+      #loader .fill {
+        height: 100%;
+        width: 0;
+        border-radius: 3px;
+        background: linear-gradient(90deg, #ff8a3d, #ffb347);
+        box-shadow: 0 0 12px rgba(255, 150, 60, 0.6);
+        transition: width 350ms ease-out;
+      }
+      #loader .row {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 10px;
+        font-size: 12.5px;
+      }
+      #loader .phase {
+        opacity: 0.8;
+      }
+      #loader .pct {
+        font-variant-numeric: tabular-nums;
+        opacity: 0.6;
+      }
+      #loader .steps {
+        margin: 18px 0 0;
+        padding: 0;
+        list-style: none;
+        font-size: 12px;
+        line-height: 1.9;
+      }
+      #loader .steps li {
+        opacity: 0.35;
+        transition: opacity 300ms;
+      }
+      #loader .steps li::before {
+        content: '';
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        margin-right: 10px;
+        border-radius: 50%;
+        border: 1.5px solid currentColor;
+        vertical-align: 0;
+      }
+      #loader .steps li.now {
+        opacity: 1;
+      }
+      #loader .steps li.now::before {
+        border-color: #ffb347;
+        animation: pulse 900ms ease-in-out infinite;
+      }
+      #loader .steps li.done {
+        opacity: 0.7;
+      }
+      #loader .steps li.done::before {
+        background: #ffb347;
+        border-color: #ffb347;
+      }
+      @keyframes pulse {
+        50% {
+          box-shadow: 0 0 0 4px rgba(255, 179, 71, 0.25);
+        }
+      }
+      #loader .error {
+        display: none;
+        margin-top: 16px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: rgba(255, 90, 60, 0.12);
+        border: 1px solid rgba(255, 120, 80, 0.35);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      #loader.failed .error {
+        display: block;
+      }
+      #loader.failed .fill {
+        background: #b0493a;
+        box-shadow: none;
+      }
+      #loader .error a {
+        color: #ffb38f;
+      }
+      #loader .error small {
+        display: block;
+        margin-top: 6px;
+        opacity: 0.6;
+        word-break: break-word;
+      }
+
+      .cache { display: none !important; }
+      #menu { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: flex-start; background: linear-gradient(90deg, rgba(10,11,15,.88), rgba(10,11,15,.35) 60%, transparent); }
+      #menu .carte { width: min(400px, 86vw); margin-left: max(5vw, 20px); }
+      #menu h1 { font-size: 46px; line-height: 1; margin: 0 0 10px; letter-spacing: -.02em; }
+      #menu p { margin: 0 0 20px; opacity: .8; line-height: 1.45; }
+      #menu label { display: block; font-size: 13px; opacity: .7; margin-bottom: 5px; }
+      input { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.4); color: inherit; font: inherit; user-select: text; }
+      button { padding: 13px 16px; border: 0; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer; color: #1b1206; background: #ffb347; }
+      button.doux { background: rgba(255,255,255,.14); color: inherit; }
+      button:hover { filter: brightness(1.12); }
+      button:disabled { opacity: .5; cursor: default; }
+      .rang { display: flex; gap: 10px; margin-top: 12px; }
+      .rang > * { flex: 1; }
+      #code { text-transform: uppercase; letter-spacing: .3em; text-align: center; font-weight: 700; }
+      #erreur { min-height: 20px; margin-top: 12px; color: #ff9d80; }
+      #hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; text-shadow: 0 1px 4px rgba(0,0,0,.75); }
+      .bloc { position: absolute; background: rgba(12,13,17,.55); border-radius: 12px; padding: 11px 14px; backdrop-filter: blur(5px); }
+      #but { top: 16px; left: 50%; transform: translateX(-50%); width: min(500px, 60vw); }
+      .jauge { display: grid; grid-template-columns: 95px 1fr 120px; align-items: center; gap: 10px; font-size: 14px; margin: 4px 0; }
+      .jauge i { display: block; height: 9px; border-radius: 5px; background: rgba(255,255,255,.16); overflow: hidden; }
+      .jauge b { display: block; height: 100%; width: 0; background: #ffb347; border-radius: 5px; transition: width .3s; }
+      .jauge.trou b { background: linear-gradient(90deg, #7a3cff, #ff7a3c); }
+      .jauge span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+      #partie { top: 16px; left: 16px; font-size: 14px; line-height: 1.6; }
+      #partie b { font-size: 20px; letter-spacing: .14em; }
+      #engins { bottom: 16px; left: 16px; font-size: 14px; }
+      #engins div { padding: 4px 8px; border-radius: 7px; display: flex; gap: 9px; align-items: center; }
+      #engins div.moi { background: rgba(255,179,71,.3); }
+      #engins kbd, #aide kbd { font: inherit; font-weight: 700; background: rgba(255,255,255,.17); border-radius: 5px; padding: 1px 7px; }
+      #engins small { opacity: .75; }
+      #aide { bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 14px; white-space: nowrap; }
+      #compteur { bottom: 16px; right: 16px; text-align: right; min-width: 130px; }
+      #compteur b { font-size: 38px; font-variant-numeric: tabular-nums; line-height: 1; }
+      #compteur .barre { height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); margin-top: 7px; overflow: hidden; }
+      #compteur .barre div { height: 100%; background: #5ac8fa; }
+      #compteur .barre.sante div { background: #7ddc6a; }
+      #annonce { position: absolute; top: 21%; width: 100%; text-align: center; font-size: clamp(22px, 3vw, 38px); font-weight: 800; opacity: 0; transition: opacity .25s; }
+      #gros { position: absolute; top: 34%; width: 100%; text-align: center; font-size: 120px; font-weight: 900; opacity: 0; }
+      #images { position: absolute; top: 16px; right: 16px; font-size: 12px; opacity: .65; text-align: right; }
+      #fin { position: fixed; inset: 0; z-index: 8; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(8,9,13,.6); text-align: center; }
+      #fin h2 { font-size: 54px; margin: 0 0 10px; }
+      #fin p { font-size: 18px; line-height: 1.6; margin: 0 0 22px; }
+      @media (min-width: 2000px) { #hud .bloc, #images { zoom: 1.3; } }
+      @media (max-width: 1100px) { #aide { bottom: 200px; } }
+    </style>
+  </head>
+  <body>
+    <div id="loader">
+      <div class="card">
+        <h1>Démolition à 6</h1>
+        <p class="sub">Chaque cube est un vrai objet physique, calculé par ta carte graphique</p>
+        <div class="track"><div class="fill"></div></div>
+        <div class="row"><span class="phase">Démarrage…</span><span class="pct">0%</span></div>
+        <ul class="steps"></ul>
+        <div class="error"></div>
+      </div>
+    </div>
+    <canvas id="view"></canvas>
+    <div id="hud" class="cache">
+      <div id="but" class="bloc">
+        <div class="jauge"><span>Tour debout</span><i><b id="jtour"></b></i><span id="ttour"></span></div>
+        <div class="jauge trou"><span>Trou noir</span><i><b id="jtrou"></b></i><span id="ttrou"></span></div>
+      </div>
+      <div id="partie" class="bloc"></div>
+      <div id="engins" class="bloc"></div>
+      <div id="aide" class="bloc"></div>
+      <div id="compteur" class="bloc"></div>
+      <div id="images"></div>
+      <div id="annonce"></div>
+      <div id="gros"></div>
+    </div>
+    <div id="menu" class="cache">
+      <div class="carte">
+        <h1>Démolition à 6</h1>
+        <p>Une tour géante, 2 voitures, 1 grue, 2 rampes, 2 bulldozers et un trou noir. Cassez tout, puis faites tout disparaître.</p>
+        <label for="nom">Ton nom</label>
+        <input id="nom" maxlength="16" autocomplete="off" />
+        <div class="rang"><button id="creer">Créer une partie</button></div>
+        <div class="rang"><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Code de la partie" /><button id="rejoindre">Rejoindre</button></div>
+        <div class="rang"><button id="solo" class="doux">Jouer seul</button><button id="autres" class="doux">Les autres jeux</button></div>
+        <div id="erreur"></div>
+      </div>
+    </div>
+    <div id="fin" class="cache"><h2>Chantier terminé !</h2><p id="bilan"></p><button id="suivant">Chantier suivant</button></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

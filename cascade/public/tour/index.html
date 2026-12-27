@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Démolition à 6</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏗️</text></svg>" />
+    <style>html,body{color:#f3efe6;-webkit-user-select:none;user-select:none;background:#0e1014;height:100%;margin:0;font-family:Segoe UI,system-ui,sans-serif;overflow:hidden}#view{width:100vw;height:100vh;display:block}#loader{z-index:20;background:radial-gradient(at 50% 40%,#1d2029,#0b0c10 70%);justify-content:center;align-items:center;transition:opacity .5s;display:flex;position:fixed;inset:0}#loader.done{opacity:0;pointer-events:none}#loader .card{width:min(380px,86vw)}#loader h1{letter-spacing:-.01em;margin:0 0 4px;font-size:30px}#loader .sub{opacity:.6;margin:0 0 22px;font-size:13px}#loader .track{background:#ffffff1a;border-radius:3px;height:6px;overflow:hidden}#loader .fill{background:linear-gradient(90deg,#ff8a3d,#ffb347);border-radius:3px;width:0;height:100%;transition:width .35s ease-out;box-shadow:0 0 12px #ff963c99}#loader .row{justify-content:space-between;margin-top:10px;font-size:12.5px;display:flex}#loader .phase{opacity:.8}#loader .pct{font-variant-numeric:tabular-nums;opacity:.6}#loader .steps{margin:18px 0 0;padding:0;font-size:12px;line-height:1.9;list-style:none}#loader .steps li{opacity:.35;transition:opacity .3s}#loader .steps li:before{content:"";vertical-align:0;border:1.5px solid;border-radius:50%;width:7px;height:7px;margin-right:10px;display:inline-block}#loader .steps li.now{opacity:1}#loader .steps li.now:before{border-color:#ffb347;animation:.9s ease-in-out infinite pulse}#loader .steps li.done{opacity:.7}#loader .steps li.done:before{background:#ffb347;border-color:#ffb347}@keyframes pulse{50%{box-shadow:0 0 0 4px #ffb34740}}#loader .error{background:#ff5a3c1f;border:1px solid #ff785059;border-radius:10px;margin-top:16px;padding:12px 14px;font-size:13px;line-height:1.5;display:none}#loader.failed .error{display:block}#loader.failed .fill{box-shadow:none;background:#b0493a}#loader .error a{color:#ffb38f}#loader .error small{opacity:.6;word-break:break-word;margin-top:6px;display:block}.cache{display:none!important}#menu{z-index:10;background:linear-gradient(90deg,#0a0b0fe0,#0a0b0f59 60%,#0000);justify-content:flex-start;align-items:center;display:flex;position:fixed;inset:0}#menu .carte{width:min(400px,86vw);margin-left:max(5vw,20px)}#menu h1{letter-spacing:-.02em;margin:0 0 10px;font-size:46px;line-height:1}#menu p{opacity:.8;margin:0 0 20px;line-height:1.45}#menu label{opacity:.7;margin-bottom:5px;font-size:13px;display:block}input{box-sizing:border-box;width:100%;color:inherit;font:inherit;-webkit-user-select:text;user-select:text;background:#0006;border:1px solid #fff3;border-radius:10px;padding:12px 14px}button{font:inherit;cursor:pointer;color:#1b1206;background:#ffb347;border:0;border-radius:10px;padding:13px 16px;font-weight:700}button.doux{color:inherit;background:#ffffff24}button:hover{filter:brightness(1.12)}button:disabled{opacity:.5;cursor:default}.rang{gap:10px;margin-top:12px;display:flex}.rang>*{flex:1}#code{text-transform:uppercase;letter-spacing:.3em;text-align:center;font-weight:700}#erreur{color:#ff9d80;min-height:20px;margin-top:12px}#hud{z-index:5;pointer-events:none;text-shadow:0 1px 4px #000000bf;position:fixed;inset:0}.bloc{-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);background:#0c0d118c;border-radius:12px;padding:11px 14px;position:absolute}#but{width:min(500px,60vw);top:16px;left:50%;transform:translate(-50%)}.jauge{grid-template-columns:95px 1fr 120px;align-items:center;gap:10px;margin:4px 0;font-size:14px;display:grid}.jauge i{background:#ffffff29;border-radius:5px;height:9px;display:block;overflow:hidden}.jauge b{background:#ffb347;border-radius:5px;width:0;height:100%;transition:width .3s;display:block}.jauge.trou b{background:linear-gradient(90deg,#7a3cff,#ff7a3c)}.jauge span:last-child{text-align:right;font-variant-numeric:tabular-nums}#partie{font-size:14px;line-height:1.6;top:16px;left:16px}#partie b{letter-spacing:.14em;font-size:20px}#engins{font-size:14px;bottom:16px;left:16px}#engins div{border-radius:7px;align-items:center;gap:9px;padding:4px 8px;display:flex}#engins div.moi{background:#ffb3474d}#engins kbd,#aide kbd{font:inherit;background:#ffffff2b;border-radius:5px;padding:1px 7px;font-weight:700}#engins small{opacity:.75}#aide{white-space:nowrap;font-size:14px;bottom:16px;left:50%;transform:translate(-50%)}#compteur{text-align:right;min-width:130px;bottom:16px;right:16px}#compteur b{font-variant-numeric:tabular-nums;font-size:38px;line-height:1}#compteur .barre{background:#ffffff29;border-radius:3px;height:6px;margin-top:7px;overflow:hidden}#compteur .barre div{background:#5ac8fa;height:100%}#compteur .barre.sante div{background:#7ddc6a}#annonce{text-align:center;opacity:0;width:100%;font-size:clamp(22px,3vw,38px);font-weight:800;transition:opacity .25s;position:absolute;top:21%}#gros{text-align:center;opacity:0;width:100%;font-size:120px;font-weight:900;position:absolute;top:34%}#images{opacity:.65;text-align:right;font-size:12px;position:absolute;top:16px;right:16px}#fin{z-index:8;text-align:center;background:#08090d99;flex-direction:column;justify-content:center;align-items:center;display:flex;position:fixed;inset:0}#fin h2{margin:0 0 10px;font-size:54px}#fin p{margin:0 0 22px;font-size:18px;line-height:1.6}@media (min-width:2000px){#hud .bloc,#images{zoom:1.3}}@media (max-width:1100px){#aide{bottom:200px}}</style>
+    <script type="module" crossorigin src="./assets/index-BG8sBa47.js"></script>
+  </head>
+  <body>
+    <div id="loader">
+      <div class="card">
+        <h1>Démolition à 6</h1>
+        <p class="sub">Chaque cube est un vrai objet physique, calculé par ta carte graphique</p>
+        <div class="track"><div class="fill"></div></div>
+        <div class="row"><span class="phase">Démarrage…</span><span class="pct">0%</span></div>
+        <ul class="steps"></ul>
+        <div class="error"></div>
+      </div>
+    </div>
+    <canvas id="view"></canvas>
+    <div id="hud" class="cache">
+      <div id="but" class="bloc">
+        <div class="jauge"><span>Tour debout</span><i><b id="jtour"></b></i><span id="ttour"></span></div>
+        <div class="jauge trou"><span>Trou noir</span><i><b id="jtrou"></b></i><span id="ttrou"></span></div>
+      </div>
+      <div id="partie" class="bloc"></div>
+      <div id="engins" class="bloc"></div>
+      <div id="aide" class="bloc"></div>
+      <div id="compteur" class="bloc"></div>
+      <div id="images"></div>
+      <div id="annonce"></div>
+      <div id="gros"></div>
+    </div>
+    <div id="menu" class="cache">
+      <div class="carte">
+        <h1>Démolition à 6</h1>
+        <p>Une tour géante, 2 voitures, 1 grue, 2 rampes, 2 bulldozers et un trou noir. Cassez tout, puis faites tout disparaître.</p>
+        <label for="nom">Ton nom</label>
+        <input id="nom" maxlength="16" autocomplete="off" />
+        <div class="rang"><button id="creer">Créer une partie</button></div>
+        <div class="rang"><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Code de la partie" /><button id="rejoindre">Rejoindre</button></div>
+        <div class="rang"><button id="solo" class="doux">Jouer seul</button><button id="autres" class="doux">Les autres jeux</button></div>
+        <div id="erreur"></div>
+      </div>
+    </div>
+    <div id="fin" class="cache"><h2>Chantier terminé !</h2><p id="bilan"></p><button id="suivant">Chantier suivant</button></div>
+  </body>
+</html>

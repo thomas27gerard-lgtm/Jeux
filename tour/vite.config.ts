@@ -1,0 +1,9 @@
+import { defineConfig } from 'vite';
+
+// Construit dans cascade/public/tour : le serveur du site sert le jeu sous /tour/, à côté des autres.
+export default defineConfig({
+  base: './',
+  resolve: { dedupe: ['three'] },
+  server: { proxy: { '/ws': { target: 'ws://localhost:8789', ws: true } } },
+  build: { target: 'es2022', outDir: '../cascade/public/tour', emptyOutDir: true, chunkSizeWarningLimit: 3000 },
+});

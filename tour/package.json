@@ -1,0 +1,27 @@
+{
+  "name": "demolition-a-6",
+  "version": "0.1.0",
+  "description": "Démolition à 6 : jeu coop dans le navigateur, on fonce en voiture sur une tour en cubes pour la faire tomber",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5330 --strictPort",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --no-warnings --test tests/*.test.ts",
+    "serveur": "node ../cascade/server/server.js",
+    "start": "vite build && node ../cascade/server/server.js"
+  },
+  "dependencies": {
+    "three": "0.186.0",
+    "three-avbd": "^0.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "@types/three": "0.186.0",
+    "@webgpu/types": "^0.1.74",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.0",
+    "webgpu": "0.6.1"
+  }
+}

@@ -1,0 +1,110 @@
+// Ce qui s'affiche par-dessus le jeu : menu, objectifs, engins, aide, annonces.
+import { GENRES, NOMS } from './parc.ts';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const AIDES = {
+  voiture: '<kbd>ZQSD</kbd> conduire &nbsp;<kbd>Maj</kbd> turbo &nbsp;<kbd>Espace</kbd> frein à main &nbsp;<kbd>R</kbd> retour au départ',
+  grue: '<kbd>ZQSD</kbd> rouler &nbsp;<kbd>←→</kbd> tourner la flèche &nbsp;<kbd>↑↓</kbd> allonger &nbsp;<kbd>Espace</kbd> prendre ou poser une rampe &nbsp;<kbd>A</kbd><kbd>E</kbd> tourner la rampe',
+  bull: '<kbd>ZQSD</kbd> pousser les gravats dans le trou noir &nbsp;<kbd>Maj</kbd> plus vite &nbsp;<kbd>R</kbd> retour au départ',
+};
+const texte = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export class Interface {
+  private minuteur = 0;
+  private dernier = new Map<string, string>();
+  constructor() {
+    const nom = $<HTMLInputElement>('nom');
+    try {
+      nom.value = localStorage.getItem('demolition-nom') ?? '';
+    } catch {
+      // pas de stockage
+    }
+    const code = new URLSearchParams(location.search).get('code');
+    if (code) $<HTMLInputElement>('code').value = code.toUpperCase();
+    $('autres').onclick = () => (location.href = '../');
+  }
+  /** Le menu : `jouer` rend une promesse, son échec s'affiche. */
+  menu(jouer: (quoi: 'create' | 'join' | 'solo', nom: string, code: string) => Promise<void>): void {
+    $('menu').classList.remove('cache');
+    const lancer = (quoi: 'create' | 'join' | 'solo') => async () => {
+      const nom = $<HTMLInputElement>('nom').value.trim() || 'Joueur';
+      const code = $<HTMLInputElement>('code').value.trim().toUpperCase();
+      if (quoi === 'join' && code.length !== 4) return void ($('erreur').textContent = 'Le code fait 4 lettres.');
+      try {
+        localStorage.setItem('demolition-nom', nom);
+      } catch {
+        // pas de stockage
+      }
+      const boutons = document.querySelectorAll<HTMLButtonElement>('#menu button');
+      boutons.forEach((b) => (b.disabled = true));
+      $('erreur').textContent = quoi === 'solo' ? '' : 'Connexion…';
+      try {
+        await jouer(quoi, nom, code);
+        this.jeu();
+      } catch (e) {
+        $('erreur').textContent = (e as Error).message;
+      }
+      boutons.forEach((b) => (b.disabled = false));
+    };
+    $('creer').onclick = lancer('create');
+    $('rejoindre').onclick = lancer('join');
+    $('solo').onclick = lancer('solo');
+    $('code').onkeydown = (e) => {
+      if (e.key === 'Enter') void lancer('join')();
+    };
+  }
+  jeu(): void {
+    $('menu').classList.add('cache');
+    $('hud').classList.remove('cache');
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+  private mettre(id: string, html: string): void {
+    if (this.dernier.get(id) === html) return;
+    this.dernier.set(id, html);
+    $(id).innerHTML = html;
+  }
+  but(debout: number, seuil: number, avales: number, objectif: number): void {
+    $('jtour').style.width = `${debout * 100}%`;
+    this.mettre('ttour', debout <= seuil ? 'démolie !' : `${Math.ceil(debout * 100)} %`);
+    $('jtrou').style.width = `${Math.min(100, (100 * avales) / objectif)}%`;
+    this.mettre('ttrou', `${avales.toLocaleString('fr')} / ${objectif.toLocaleString('fr')}`);
+  }
+  partie(code: string, joueurs: { name: string; online: boolean }[]): void {
+    const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
+    this.mettre('partie', code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo');
+  }
+  engins(moi: number, qui: string[][]): void {
+    this.mettre('engins', NOMS.map((n, i) => `<div class="${i === moi ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || 'libre'}</small></div>`).join(''));
+  }
+  aide(i: number, conduit: boolean): void {
+    const commun = ' &nbsp;<kbd>V</kbd> regarder la tour &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> heure';
+    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>5</kbd>' : (conduit ? AIDES[GENRES[i]] : 'Tu es passager. <kbd>1</kbd> à <kbd>5</kbd> pour changer d’engin') + commun);
+  }
+  compteur(html: string): void {
+    this.mettre('compteur', html);
+    $('compteur').classList.toggle('cache', !html);
+  }
+  images(t: string): void {
+    this.mettre('images', t);
+  }
+  annoncer(t: string, ms = 2600): void {
+    const a = $('annonce');
+    a.textContent = t;
+    a.style.opacity = '1';
+    clearTimeout(this.minuteur);
+    this.minuteur = window.setTimeout(() => (a.style.opacity = '0'), ms);
+  }
+  gros(t: string): void {
+    const g = $('gros');
+    g.textContent = t;
+    g.getAnimations().forEach((a) => a.cancel());
+    g.animate([{ opacity: 1, transform: 'scale(1.4)' }, { opacity: 1, transform: 'scale(1)', offset: 0.3 }, { opacity: 0, transform: 'scale(.9)' }], { duration: 950 });
+  }
+  fin(bilan: string | null, hote: boolean, suivant?: () => void): void {
+    $('fin').classList.toggle('cache', bilan === null);
+    if (bilan === null) return;
+    $('bilan').innerHTML = bilan + (hote ? '' : '<br>L’hôte lance le chantier suivant.');
+    $('suivant').classList.toggle('cache', !hote);
+    $('suivant').onclick = () => suivant?.();
+  }
+}

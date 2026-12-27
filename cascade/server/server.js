@@ -1,5 +1,5 @@
 // Serveur de Totally Accurate Stunt Simulator : sert le jeu (dossier dist/) et relaie les messages entre
-// les joueurs d'une même partie (code à 4 lettres, 4 joueurs max).
+// les joueurs d'une même partie (code à 4 lettres, 4 joueurs max ; 6 pour « Démolition à 6 », servi sous /tour/).
 // Le navigateur de l'« hôte » gère la manche (chrono, score) ;
 // si l'hôte part, un autre joueur prend le relais automatiquement.
 import http from 'node:http';
@@ -10,20 +10,28 @@ import { WebSocketServer } from 'ws';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
+const TOUR = path.join(__dirname, '..', 'public', 'tour'); // « Démolition à 6 », construit par ../tour (npm run build)
 const PORT = process.env.PORT || 8789;
 const MAX_PLAYERS = 4;
+const MAX_PAR_JEU = { tour: 6 }; // jeux à part, avec leur propre page
 const RECONNECT_MS = 60000;
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.fbx': 'application/octet-stream', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.fbx': 'application/octet-stream', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.svg': 'image/svg+xml', '.hdr': 'application/octet-stream' };
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/sante') { res.end('ok'); return; }
   let p = path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
-  let file = path.join(DIST, p);
+  let file = path.join(DIST, p), accueil = path.join(DIST, 'index.html');
   if (!file.startsWith(DIST)) { res.writeHead(403); res.end(); return; }
+  if (url.pathname === '/tour') { res.writeHead(302, { Location: '/tour/' + url.search }); res.end(); return; }
+  if (url.pathname.startsWith('/tour/')) {
+    file = path.join(TOUR, path.normalize(decodeURIComponent(url.pathname.slice(6))));
+    accueil = path.join(TOUR, 'index.html');
+    if (!file.startsWith(TOUR)) { res.writeHead(403); res.end(); return; }
+  }
   fs.stat(file, (err, st) => {
-    if (err || st.isDirectory()) file = path.join(DIST, 'index.html');
+    if (err || st.isDirectory()) file = accueil;
     fs.readFile(file, (e, data) => {
       if (e) { res.writeHead(404); res.end('Introuvable'); return; }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=3600' });
@@ -63,7 +71,7 @@ function pickHost(room) {
 function freeSlot(room, wanted) {
   const used = new Set([...room.players.values()].map((p) => p.slot));
   if (wanted != null && !used.has(wanted)) return wanted;
-  for (let i = 0; i < MAX_PLAYERS; i++) if (!used.has(i)) return i;
+  for (let i = 0; i < room.max; i++) if (!used.has(i)) return i;
   return -1;
 }
 
@@ -77,11 +85,13 @@ wss.on('connection', (ws) => {
     if (!me) {
       // première étape : créer, rejoindre ou se reconnecter
       if (m.t === 'create') {
-        code = newCode(); room = { players: new Map(), hostId: null, created: Date.now() }; rooms.set(code, room);
+        const jeu = Object.hasOwn(MAX_PAR_JEU, m.jeu) ? m.jeu : null;
+        code = newCode(); room = { players: new Map(), hostId: null, created: Date.now(), jeu, max: MAX_PAR_JEU[jeu] || MAX_PLAYERS }; rooms.set(code, room);
       } else if (m.t === 'join' || m.t === 'rejoin') {
         code = String(m.code || '').toUpperCase().slice(0, 4);
         room = rooms.get(code);
         if (!room) { send(ws, { t: 'error', msg: 'Partie introuvable. Vérifie le code.' }); return; }
+        if ((m.jeu || null) !== room.jeu) { send(ws, { t: 'error', msg: room.jeu ? 'Ce code est celui de « Démolition à 6 » : ouvre ce jeu-là pour le rejoindre.' : 'Ce code est celui d\'un autre jeu du site.' }); room = null; return; }
         if (m.t === 'rejoin' && m.token) {
           const old = [...room.players.values()].find((p) => p.token === m.token);
           if (old) {
@@ -94,7 +104,7 @@ wss.on('connection', (ws) => {
             return;
           }
         }
-        if ([...room.players.values()].length >= MAX_PLAYERS) { send(ws, { t: 'error', msg: 'La partie est pleine (4 joueurs).' }); return; }
+        if ([...room.players.values()].length >= room.max) { send(ws, { t: 'error', msg: `La partie est pleine (${room.max} joueurs).` }); return; }
       } else return;
       const slot = freeSlot(room, m.slot);
       me = { id: nextId++, token: Math.random().toString(36).slice(2) + Date.now().toString(36), name: String(m.name || 'Joueur').slice(0, 16), slot, ws };
