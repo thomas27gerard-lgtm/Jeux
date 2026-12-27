@@ -17,7 +17,7 @@ export const VOXEL = 0.25;
 export const FLOORS = { ground: 18, storey: 12 } as const;
 
 /** What a voxel is made of: its look (render.ts) and the dust it throws (particles). */
-export const Mat = { Concrete: 0, Glass: 1, Brick: 2, Steel: 3, Roof: 4, LitGlass: 5, Plaster: 6, Trim: 7, Leaf: 8, Neon: 9, Wood: 10 } as const;
+export const Mat = { Concrete: 0, Glass: 1, Brick: 2, Steel: 3, Roof: 4, LitGlass: 5, Plaster: 6, Trim: 7, Leaf: 8, Neon: 9, Wood: 10, Rouge: 11, Jaune: 12 } as const;
 export type Mat = (typeof Mat)[keyof typeof Mat];
 
 /**
@@ -112,6 +112,9 @@ export const BASE: Record<Mat, number> = {
   [Mat.Trim]: 0xe2dccf,
   [Mat.Leaf]: 0x4a7a30,
   [Mat.Neon]: 0xd8302a,
+  // (Démolition à 6: the tower's strong columns, and its weak points)
+  [Mat.Rouge]: 0xd01812,
+  [Mat.Jaune]: 0xffc400,
   [Mat.Wood]: 0x6b4a30,
 };
 
@@ -359,7 +362,7 @@ export function buildCity(seed = 7): City {
             if (slab) put(x, y, z, Mat.Concrete);
             const cx = (x - ML) % 16;
             const cy = (y - MF) % 16;
-            if (d >= 4 && cx < 2 && cy < 2 && x - ML > 4 && y - MF > 4) put(x, y, z, Mat.Concrete);
+            if (d >= 4 && cx < 2 && cy < 2 && x - ML > 4 && y - MF > 4) put(x, y, z, Mat.Rouge);
             const [kx, ky] = [x - ML - (W - 18), y - MF - (D - 18)];
             const core = kx >= 0 && kx < 14 && ky >= 0 && ky < 16;
             const coreWall = core && (kx === 0 || kx === 13 || ky === 0);
@@ -411,6 +414,11 @@ export function buildCity(seed = 7): City {
             continue;
           }
           const mullion = inStorey >= 4 && inStorey < 10;
+          // (Démolition à 6: every third storey, yellow blocks between the windows: the weak points)
+          if (s % 3 === 1 && !mullion && Math.floor(a / 8) % 2 === 0) {
+            put(x, y, z, Mat.Jaune);
+            continue;
+          }
           put(x, y, z, mullion ? Mat.Trim : outer ? Mat.Plaster : Mat.Plaster, outer && !mullion ? RENDER : undefined);
         }
       }

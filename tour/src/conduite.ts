@@ -1,0 +1,387 @@
+// La conduite des voitures : exactement celle des autres jeux (Cascades, Crash-Trou). C'est le même fichier,
+// cascade/src/vehicle.js (ressorts, pneus, moteur, boîte auto), dans un monde cannon-es réglé pareil. Ce monde-ci ne
+// contient que ce qui arrête une voiture : le sol et son trou, les rampes, le bouclier ; et ses roues portent aussi
+// sur les planchers de la tour. cannon a y en haut et z devant : jeu (x, y, z) = cannon (z, x, y).
+import * as CANNON from 'cannon-es';
+import * as THREE from 'three/webgpu';
+// @ts-expect-error : le fichier des autres jeux, en JavaScript
+import { Vehicle } from '../../cascade/src/vehicle.js';
+import { HALL } from './carte.ts';
+import { PENTE, RAMPE, type Rampe } from './engins.ts';
+import { Dummy } from './mannequin.ts';
+import { REDRESSE } from './modeles.ts';
+import { type City, raycast } from './moteur/world.ts';
+import { dansLeTrou, PANS } from './trou.ts';
+import { CarMesh } from './voiture3d.ts';
+import { ZONE } from './zone.ts';
+
+/** La voiture de cascade (cascade/src/physics.js, VEH.car) : mêmes réglages. */
+const V = {
+  hx: 0.9, hy: 0.33, hz: 2.05, wheelR: 0.36, rest: 0.35, mass: 1000, spawnY: 0.8,
+  wheels: [[-0.8, -0.08, 1.32], [0.8, -0.08, 1.32], [-0.8, -0.08, -1.3], [0.8, -0.08, -1.3]],
+  grip: 1.2, drive: [0, 1], brakeShare: [1, 0.6], brakeTorque: 2600, handbrake: 4500, antiRoll: 9000, turningCircle: 10.4,
+  comHeight: 0.7, tireHeight: 0.42, dragArea: 0.64,
+  engine: { torque: 310, idle: 900, max: 7000, brake: 30, inertia: 0.12, gears: [3.2, 2.05, 1.5, 1.16, 0.93], reverse: 3.4, final: 5.8, shiftUp: 6300, shiftDown: 3200 },
+};
+export const MASSE = V.mass;
+/** Ce qui heurte la tour : longueur, largeur, hauteur (m). */
+export const TAILLE = [4.2, 1.9, 1.35];
+/** Le milieu de la caisse au-dessus du sol, roues posées (m). */
+export const ASSIETTE = 0.7;
+/** La poussée de la roquette (m/s²) et sa durée (s) ; l'élan donné par une plaque de boost (m/s). */
+export const ROQUETTE = { poussee: 17, duree: 3 } as const;
+export const ELAN = 13;
+
+const [G_VOITURE, G_FIXE, G_RAMPE] = [1, 8, 16];
+const versCannon = (p: { x: number; y: number; z: number }) => new CANNON.Vec3(p.y, p.z, p.x);
+
+/** Le sol, les rampes et le bouclier, pour les voitures. */
+export class Circuit {
+  readonly world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+  readonly bouclier: CANNON.Body;
+  city: City | null = null;
+  private readonly rampes: { corps: CANNON.Body; rampe: Rampe; cle: string }[] = [];
+
+  constructor(rampes: Rampe[]) {
+    const w = this.world;
+    w.broadphase = new CANNON.SAPBroadphase(w);
+    w.allowSleep = false;
+    w.defaultContactMaterial.friction = 0.25;
+    w.defaultContactMaterial.restitution = 0.15;
+    (w.solver as CANNON.GSSolver).iterations = 10;
+    const F = HALL.demi + 40;
+    for (const [x0, y0, x1, y1] of PANS.dalles(F)) this.fixe([x1 - x0, y1 - y0, 6], [(x0 + x1) / 2, (y0 + y1) / 2, -3]);
+    for (const { x, y, cap, long, large } of PANS.coins) this.fixe([long, large, 6], [x, y, -3], cap);
+    const h = HALL.demi;
+    for (const s of [-1, 1]) {
+      this.fixe([4, 2 * h, 60], [s * (h + 2), 0, 30]);
+      this.fixe([2 * h, 4, 60], [0, s * (h + 2), 30]);
+    }
+    this.bouclier = this.fixe([ZONE.x1 - ZONE.x0, ZONE.y1 - ZONE.y0, ZONE.haut], [(ZONE.x0 + ZONE.x1) / 2, (ZONE.y0 + ZONE.y1) / 2, ZONE.haut / 2]);
+    for (const rampe of rampes) {
+      // Le plan incliné, son dos et ses flancs
+      const corps = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: G_RAMPE, collisionFilterMask: G_VOITURE });
+      const [L, l, H] = [RAMPE.long, RAMPE.large, RAMPE.haut];
+      const coins = [
+        [-L / 2, -l / 2, 0], [L / 2, -l / 2, 0], [L / 2, l / 2, 0], [-L / 2, l / 2, 0], [L / 2, -l / 2, H], [L / 2, l / 2, H],
+      ].map(([x, y, z]) => versCannon({ x, y, z }));
+      corps.addShape(new CANNON.ConvexPolyhedron({ vertices: coins, faces: [[0, 3, 2, 1], [0, 4, 5, 3], [1, 2, 5, 4], [0, 1, 4], [3, 5, 2]] }));
+      this.world.addBody(corps);
+      this.rampes.push({ corps, rampe, cle: '' });
+    }
+  }
+  private fixe(taille: number[], au: number[], cap = 0): CANNON.Body {
+    const b = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: G_FIXE, collisionFilterMask: G_VOITURE });
+    b.addShape(new CANNON.Box(new CANNON.Vec3(taille[1] / 2, taille[2] / 2, taille[0] / 2)));
+    b.position.set(au[1], au[2], au[0]);
+    b.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), cap);
+    this.world.addBody(b);
+    return b;
+  }
+  /** Les rampes sont où la grue les a mises ; en l'air, elles ne gênent pas. */
+  suivre(): void {
+    for (const r of this.rampes) {
+      const p = r.rampe.position;
+      const cle = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(1)},${r.rampe.heading.toFixed(3)}`;
+      if (cle === r.cle) continue;
+      r.cle = cle;
+      r.corps.position.copy(p.z > 0.3 ? new CANNON.Vec3(0, -500, 0) : versCannon(p));
+      r.corps.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), r.rampe.heading);
+      r.corps.aabbNeedsUpdate = true;
+      r.corps.updateAABB();
+    }
+  }
+  /**
+   * La hauteur de rampe (m) sous les deux essieux d'une voiture engagée dessus, ou null. Au bout, la pente se
+   * prolonge pour l'essieu avant tant que l'arrière la touche : la voiture décolle droit.
+   */
+  sousEssieux(p: THREE.Vector3, cap: number): [number, number] | null {
+    for (const { rampe } of this.rampes) {
+      const r = rampe.position;
+      if (r.z > 0.3 || Math.hypot(p.x - r.x, p.y - r.y) > RAMPE.long) continue;
+      const [c, s] = [Math.cos(rampe.heading), Math.sin(rampe.heading)];
+      const [dx, dy] = [p.x - r.x, p.y - r.y];
+      const [u, v] = [dx * c + dy * s, -dx * s + dy * c];
+      if (Math.abs(v) > RAMPE.large / 2 + 0.6) continue;
+      const a = 1.31 * Math.cos(cap - rampe.heading);
+      const h = (w: number) => Math.max(0, (w + RAMPE.long / 2) * PENTE);
+      if (Math.min(u + a, u - a) > RAMPE.long / 2 || Math.max(u + a, u - a) < -RAMPE.long / 2) continue;
+      const l: [number, number] = [h(u + a), h(u - a)];
+      if (p.z < (l[0] + l[1]) / 2 - 0.9) continue;
+      return l;
+    }
+    return null;
+  }
+  /** Le rayon d'une roue : le monde cannon, puis les planchers et les murs encore debout de la tour. */
+  raycastClosest(de: CANNON.Vec3, a: CANNON.Vec3, options: CANNON.RayOptions, r: CANNON.RaycastResult): boolean {
+    this.world.raycastClosest(de, a, { ...options, collisionFilterMask: G_FIXE | G_RAMPE }, r);
+    if (!this.city || Math.abs(de.x) > 20 || Math.abs(de.z) > 20) return r.hasHit;
+    const d = a.vsub(de);
+    const long = d.length();
+    const h = raycast(this.city, [de.z, de.x, de.y], [d.z / long, d.x / long, d.y / long], r.hasHit ? r.distance : long);
+    if (!h || h.voxel < 0 || h.t <= 0 || h.normal[2] < 0.5) return r.hasHit;
+    r.hasHit = true;
+    r.distance = h.t;
+    r.hitPointWorld.set(de.x + (d.x / long) * h.t, de.y + (d.y / long) * h.t, de.z + (d.z / long) * h.t);
+    r.hitNormalWorld.set(h.normal[1], h.normal[2], h.normal[0]);
+    r.body = null;
+    return true;
+  }
+}
+
+export interface Pilotage {
+  gaz: number;
+  tourne: number;
+  frein: boolean;
+}
+interface Controleur {
+  simulate(inp: object, dt: number): void;
+  reset(): void;
+  skid(): number;
+  frontSteer(): number;
+  rpm: number;
+  gear: number;
+  brake: number;
+  speedForward: number;
+  wheels: { isGrounded: boolean; shownAngularVelocity: number }[];
+}
+
+export class Voiture {
+  readonly object = new THREE.Group();
+  /** Le point au sol sous son milieu ; sa vitesse à plat ; sa vitesse verticale. */
+  readonly position = new THREE.Vector3();
+  readonly velocity = new THREE.Vector2();
+  vz = 0;
+  heading = 0;
+  yawRate = 0;
+  readonly q = new THREE.Quaternion();
+  steer = 0;
+  skid = 0;
+  revs = 0;
+  gear = 1;
+  roll = 0;
+  auSol = true;
+  freine = false;
+  /** Roquette sur le toit : le carburant qui reste (s), 0 sans roquette ; allumée ou non. */
+  roquette = 0;
+  allumee = false;
+  readonly corps: CANNON.Body;
+  /** Elle vient de cogner le bouclier (m/s). */
+  cogne = 0;
+  private engagee = false;
+  private readonly circuit: Circuit;
+  private readonly controle: Controleur;
+  private readonly mesh: InstanceType<typeof CarMesh>;
+  private readonly pilote: Dummy;
+  private readonly fusee: THREE.Group;
+  private readonly avant = new THREE.Vector3();
+  private readonly qAvant = new THREE.Quaternion();
+  private readonly vu = { p: new THREE.Vector3(), v: new THREE.Vector2() };
+
+  constructor(circuit: Circuit, couleur: number, id: number) {
+    this.circuit = circuit;
+    const b = (this.corps = new CANNON.Body({ mass: V.mass, angularDamping: 0.08, linearDamping: 0.005, collisionFilterGroup: G_VOITURE, collisionFilterMask: G_FIXE | G_RAMPE }));
+    b.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, 0.28, V.hz)), new CANNON.Vec3(0, 0.13, 0));
+    b.addShape(new CANNON.Box(new CANNON.Vec3(0.78, 0.25, 1)), new CANNON.Vec3(0, 0.66, -0.2));
+    b.addEventListener('collide', (e: { body: CANNON.Body; contact: CANNON.ContactEquation }) => {
+      if (e.body === circuit.bouclier) this.cogne = Math.max(this.cogne, Math.abs(e.contact.getImpactVelocityAlongNormal()));
+    });
+    circuit.world.addBody(b);
+    this.controle = new Vehicle(circuit, b, V) as Controleur;
+    this.mesh = new CarMesh(this.object, { hex: couleur }, id);
+    this.mesh.group.quaternion.copy(REDRESSE);
+    this.pilote = new Dummy(this.mesh.group, id, '');
+    this.pilote.pose('sit', 0, 0, true);
+    this.pilote.group.position.set(0.42, -0.05, 0);
+    this.pilote.group.visible = false;
+    this.fusee = roquette3D();
+    this.fusee.position.set(-0.45, 0, 1.36);
+    this.object.add(this.fusee);
+  }
+  set conducteur(la: boolean) {
+    this.pilote.group.visible = la;
+  }
+  get forward(): THREE.Vector2 {
+    return new THREE.Vector2(Math.cos(this.heading), Math.sin(this.heading));
+  }
+  get speed(): number {
+    return this.velocity.dot(this.forward);
+  }
+  place(x: number, y: number, cap: number, z = 0): void {
+    const b = this.corps;
+    b.position.copy(versCannon({ x, y, z: z + ASSIETTE }));
+    b.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), cap);
+    b.velocity.setZero();
+    b.angularVelocity.setZero();
+    b.force.setZero();
+    b.torque.setZero();
+    this.controle.reset();
+    this.cogne = 0;
+    this.lire();
+    this.avant.copy(this.position);
+    this.qAvant.copy(this.q);
+  }
+  lancer(vx: number, vy: number, vz = 0): void {
+    this.corps.velocity.set(vy, vz, vx);
+    this.lire();
+  }
+  /** Du monde cannon vers le jeu. */
+  private lire(): void {
+    const { position: p, quaternion: q, velocity: v, angularVelocity: w } = this.corps;
+    this.position.set(p.z, p.x, p.y - ASSIETTE);
+    this.q.set(q.z, q.x, q.y, q.w);
+    this.velocity.set(v.z, v.x);
+    this.vz = v.y;
+    this.yawRate = w.y;
+    const f = new THREE.Vector3(1, 0, 0).applyQuaternion(this.q);
+    if (Math.hypot(f.x, f.y) > 0.05) this.heading = Math.atan2(f.y, f.x);
+    this.vu.p.copy(this.position);
+    this.vu.v.copy(this.velocity);
+  }
+  /** Ce que le jeu a changé (un choc, la limite du terrain) passe dans le monde cannon. */
+  ecrire(): void {
+    const { position: p, velocity: v } = this.corps;
+    p.z += this.position.x - this.vu.p.x;
+    p.x += this.position.y - this.vu.p.y;
+    p.y += this.position.z - this.vu.p.z;
+    v.z += this.velocity.x - this.vu.v.x;
+    v.x += this.velocity.y - this.vu.v.y;
+    this.vu.p.copy(this.position);
+    this.vu.v.copy(this.velocity);
+  }
+  /** Prête à avancer d'un pas : la conduite (gaz, volant, frein à main), la roquette. */
+  piloter(dt: number, k: Pilotage, conduite: boolean): void {
+    this.ecrire();
+    const b = this.corps;
+    // Engagée sur une rampe, seules ses roues la touchent ; par le côté ou par derrière, c'est un mur
+    const loin = new THREE.Vector3(this.position.x + this.velocity.x * 0.05, this.position.y + this.velocity.y * 0.05, this.position.z);
+    this.engagee = !!(this.circuit.sousEssieux(this.position, this.heading) ?? this.circuit.sousEssieux(loin, this.heading));
+    b.collisionFilterMask = this.engagee ? G_FIXE : G_FIXE | G_RAMPE;
+    this.controle.simulate({ th: k.gaz, brake: 0, hand: k.frein ? 1 : 0, steer: k.tourne, idleBrake: k.gaz === 0 && !k.frein ? (conduite ? 70 : 900) : 0, neutral: !conduite }, dt);
+    if (this.allumee && this.roquette > 0) {
+      this.roquette = Math.max(0, this.roquette - dt);
+      const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
+      f.y = Math.max(0, f.y);
+      b.velocity.vadd(f.scale(ROQUETTE.poussee * dt), b.velocity);
+    }
+  }
+  /** Le monde cannon a avancé. */
+  apres(dt: number): void {
+    const c = this.controle;
+    this.lire();
+    if (this.engagee) this.monter();
+    this.steer = c.frontSteer();
+    this.skid = Math.min(1, c.skid() / 6);
+    this.revs = c.rpm / V.engine.max;
+    this.gear = c.gear;
+    this.auSol = c.wheels.some((w) => w.isGrounded);
+    this.freine = c.brake > 0.05;
+    this.roll += c.wheels[2].shownAngularVelocity * dt;
+  }
+  /** Sur la rampe, elle ne s'enfonce pas dans la pente : elle la suit sans perdre son élan. */
+  private monter(): void {
+    const h = this.circuit.sousEssieux(this.position, this.heading);
+    if (!h || this.renversee) return;
+    const b = this.corps;
+    const veut = (h[0] + h[1]) / 2 - 0.04;
+    const pente = Math.atan2(h[0] - h[1], 2.62);
+    if (this.position.z > veut) return;
+    b.position.y += veut - this.position.z;
+    const cap = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.heading);
+    cap.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -pente));
+    this.q.slerp(cap, 0.5);
+    b.quaternion.set(this.q.y, this.q.z, this.q.x, this.q.w);
+    b.angularVelocity.scale(0.5, b.angularVelocity);
+    // La vitesse tourne pour suivre la pente (à plat, vers l'avant ou vers l'arrière)
+    const plat = this.velocity.length();
+    const vite = Math.hypot(plat, this.vz);
+    const monte = Math.sign(this.speed) * pente;
+    if (Math.atan2(this.vz, plat) < monte && plat > 0.5) {
+      const k = (vite * Math.cos(monte)) / plat;
+      b.velocity.set(b.velocity.x * k, vite * Math.sin(monte), b.velocity.z * k);
+    }
+    this.lire();
+  }
+  /** Freinée net par un mur : retour là où elle était, avec un petit rebond. */
+  bloquer(p: THREE.Vector3, rebond: number): void {
+    const b = this.corps;
+    b.position.copy(versCannon({ x: p.x, y: p.y, z: p.z + ASSIETTE }));
+    b.velocity.scale(-rebond, b.velocity);
+    b.angularVelocity.scale(0.3, b.angularVelocity);
+    this.lire();
+  }
+  /** Garde cette part de son élan. */
+  ralentir(part: number): void {
+    this.corps.velocity.scale(part, this.corps.velocity);
+    this.lire();
+  }
+  /** Suivie de loin : la pose reçue devient la sienne. */
+  imposer(): void {
+    const b = this.corps;
+    b.position.copy(versCannon({ x: this.position.x, y: this.position.y, z: this.position.z + ASSIETTE }));
+    b.quaternion.set(this.q.y, this.q.z, this.q.x, this.q.w);
+    b.velocity.set(this.velocity.y, this.vz, this.velocity.x);
+    b.angularVelocity.setZero();
+    this.vu.p.copy(this.position);
+    this.vu.v.copy(this.velocity);
+  }
+  /** Sur le toit ou le flanc. */
+  get renversee(): boolean {
+    return new THREE.Vector3(0, 0, 1).applyQuaternion(this.q).z < 0.35;
+  }
+  begin(): void {
+    this.avant.copy(this.position);
+    this.qAvant.copy(this.q);
+  }
+  draw(alpha: number): void {
+    this.object.position.lerpVectors(this.avant, this.position, alpha);
+    this.object.position.z += ASSIETTE;
+    this.object.quaternion.slerpQuaternions(this.qAvant, this.q, alpha);
+    this.mesh.animer(this.roll, this.steer, this.revs, this.freine, this.gear < 0);
+    this.fusee.visible = this.roquette > 0;
+  }
+  private point(x: number, y: number, z: number): THREE.Vector3 {
+    return new THREE.Vector3(x, y, z).applyQuaternion(this.object.quaternion).add(this.object.position);
+  }
+  /** Les pneus arrière au sol ; les pots ; la tuyère de la roquette ; et la direction de l'arrière. */
+  pneus(): THREE.Vector3[] {
+    return [0.8, -0.8].map((y) => this.point(-1.3, y, -ASSIETTE));
+  }
+  pots(): THREE.Vector3[] {
+    return [0.5, -0.5].map((y) => this.point(-2.2, y, -0.18));
+  }
+  tuyere(): THREE.Vector3[] {
+    return [this.point(-1.4, 0, 1.36)];
+  }
+  get arriere(): THREE.Vector3 {
+    return new THREE.Vector3(-1, 0, 0).applyQuaternion(this.object.quaternion);
+  }
+  auDessusDuTrou(): boolean {
+    return dansLeTrou(this.position.x, this.position.y);
+  }
+}
+
+/** La roquette (m) : pointe rouge, corps blanc, ailerons, sangles. Le long de x. */
+export function roquette3D(): THREE.Group {
+  const g = new THREE.Group();
+  const blanc = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.35, metalness: 0.2 });
+  const rouge = new THREE.MeshStandardMaterial({ color: 0xe0281c, roughness: 0.4 });
+  const noir = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.5, metalness: 0.5 });
+  const met = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y = 0, z = 0) => {
+    const o = new THREE.Mesh(geo, m);
+    o.position.set(x, y, z);
+    o.castShadow = true;
+    g.add(o);
+    return o;
+  };
+  met(new THREE.CylinderGeometry(0.2, 0.2, 1.5, 20).rotateZ(Math.PI / 2), blanc, 0);
+  met(new THREE.ConeGeometry(0.2, 0.5, 20).rotateZ(-Math.PI / 2), rouge, 1);
+  met(new THREE.CylinderGeometry(0.12, 0.19, 0.2, 16, 1, true).rotateZ(-Math.PI / 2), noir, -0.84);
+  for (const x of [-0.35, 0.4]) met(new THREE.CylinderGeometry(0.21, 0.21, 0.12, 20).rotateZ(Math.PI / 2), rouge, x);
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2 + Math.PI / 4;
+    met(new THREE.BoxGeometry(0.4, 0.03, 0.26), rouge, -0.6, Math.sin(a) * 0.28, Math.cos(a) * 0.28).rotation.x = -a;
+  }
+  for (const x of [-0.45, 0.35]) met(new THREE.BoxGeometry(0.08, 0.5, 0.2), noir, x, 0, -0.18);
+  return g;
+}

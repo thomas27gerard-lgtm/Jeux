@@ -1,40 +1,25 @@
-// Le ciel, la fumée, la poussière et la qualité du dessin (repris de main.ts de three-voxel-destruction, MIT).
+// La lumière du labo, la fumée, la poussière et la qualité du dessin (repris de main.ts de three-voxel-destruction, MIT).
 import * as THREE from 'three/webgpu';
 import { CAP_MIN, type DeviceProfile, type Quality } from './moteur/calibrate.ts';
 import { Particles } from './moteur/particles.ts';
 import type { CityRenderer } from './moteur/render.ts';
-import { CitySky } from './moteur/sky.ts';
 
-/** Les heures du jour : un ciel Polyhaven (CC0) chacune, et sa lumière. */
-const CIELS: { hour: number; name: string; exposure: number; elevation?: number; sun?: number }[] = [
-  { hour: 7.5, name: 'morning', exposure: 1 },
-  { hour: 12, name: 'noon', exposure: 1 },
-  { hour: 14.5, name: 'afternoon', exposure: 1 },
-  { hour: 17, name: 'late_afternoon', exposure: 1 },
-  { hour: 18.8, name: 'sunset', exposure: 1 },
-  { hour: 19.6, name: 'dusk_2', exposure: 0.9, elevation: -3, sun: 0.35 },
-  { hour: 21.5, name: 'night', exposure: 0.6, elevation: -25, sun: 0 },
+/** Deux éclairages : tous les néons, ou les projecteurs seuls. */
+const ECLAIRAGES = [
+  { nom: 'Plein éclairage', soleil: 2.6, couleur: new THREE.Color(1, 0.98, 0.94), ambiance: 0.95, brume: new THREE.Color(0.4, 0.43, 0.48), expo: 1 },
+  { nom: 'Projecteurs seuls', soleil: 1.9, couleur: new THREE.Color(1, 0.86, 0.66), ambiance: 0.2, brume: new THREE.Color(0.05, 0.06, 0.09), expo: 1.05 },
 ];
-interface InfoCiel {
-  file: string;
-  sun: number[];
-  sunIrradiance: number;
-}
-const LUMIERE = 0.2;
 const CHARGES = [1, 0.7, 0.45];
-const VENT = new THREE.Vector3(1.6, 0.8, 0);
+const VENT = new THREE.Vector3(0.3, 0.15, 0);
 
 export class Ambiance {
   readonly fumee: Particles;
-  heure = 14.5;
+  eclairage = 0;
   qualite: Quality = 'high';
   profil: DeviceProfile | null = null;
   /** Cubes libres au plus, pour cette carte graphique, allégé quand ça rame. */
   plafond = 8000;
   imageMs = 16;
-  private readonly ciel: CitySky;
-  private index: Record<string, InfoCiel> | null = null;
-  private soleil = 3;
   private readonly couleur = new THREE.Color();
   private niveauFumee: Quality = 'high';
   private charge = 0;
@@ -51,60 +36,29 @@ export class Ambiance {
     this.fumee = new Particles(view.renderer, undefined, view.sceneDepth);
     view.smokeScene.add(this.fumee.object);
     view.scene.add(this.fumee.flash);
-    this.ciel = new CitySky(view.sunDirection);
-    view.scene.add(this.ciel.object);
   }
-  async demarrer(): Promise<void> {
-    this.index = await fetch('hdri/index.json')
-      .then((r) => (r.ok ? (r.json() as Promise<Record<string, InfoCiel>>) : null))
-      .catch(() => null);
-    this.ciel.update(this.view.camera, 0);
-    this.reglerHeure(this.heure);
+  demarrer(): void {
+    this.regler(0);
   }
-  heureSuivante(): number {
-    const h = (CIELS.find((s) => s.hour > this.heure + 0.01) ?? CIELS[0]).hour;
-    this.reglerHeure(h);
-    return h;
+  /** Change d'éclairage, et dit son nom. */
+  suivant(): string {
+    this.regler((this.eclairage + 1) % ECLAIRAGES.length);
+    return ECLAIRAGES[this.eclairage].nom;
   }
-  private reglerHeure(hour: number): void {
-    this.heure = hour;
-    const { view, ciel } = this;
-    const jour = (hour - 6.3) / 12.8;
-    const azimut = Math.PI * (0.15 - jour * 1.1);
-    const p = CIELS.reduce((a, s) => (Math.abs(s.hour - hour) < Math.abs(a.hour - hour) ? s : a));
-    const info = this.index?.[p.name];
-    const temps = performance.now() / 1000;
-    if (!info) {
-      const e = Math.max(-0.4, Math.sin(Math.PI * jour) * 0.95);
-      view.sunDirection.set(Math.cos(e) * Math.cos(azimut), Math.cos(e) * Math.sin(azimut), Math.sin(e)).normalize();
-      ciel.sun.copy(view.sunDirection);
-      ciel.update(view.camera, temps);
-      this.soleil = ciel.sunIntensity();
-      view.setEnvironment(ciel.horizon, ciel.sunColor, this.soleil);
-      return;
-    }
-    const [x, y, z] = info.sun;
-    const tour = azimut - Math.atan2(y, x);
-    const e = p.elevation === undefined ? Math.asin(Math.max(-1, Math.min(1, z))) : (p.elevation * Math.PI) / 180;
-    const plat = Math.cos(e) / Math.max(1e-6, Math.hypot(x, y));
-    view.sunDirection.set((x * Math.cos(tour) - y * Math.sin(tour)) * plat, (x * Math.sin(tour) + y * Math.cos(tour)) * plat, Math.sin(e)).normalize();
-    this.soleil = info.sunIrradiance * LUMIERE * (p.sun ?? 1);
-    ciel.sun.copy(view.sunDirection);
-    ciel.update(view.camera, temps);
-    view.renderer.toneMappingExposure = p.exposure;
-    view
-      .loadSky(info.file)
-      .then((t) => {
-        if (this.heure === hour) view.setSkyLight(t, tour, LUMIERE * 1.75);
-      })
-      .catch(() => view.setEnvironment(ciel.horizon, ciel.sunColor, ciel.sunIntensity()));
+  private regler(n: number): void {
+    this.eclairage = n;
+    const e = ECLAIRAGES[n];
+    const { view } = this;
+    view.sunDirection.set(0.52, -0.3, 0.8).normalize();
+    view.renderer.toneMappingExposure = e.expo;
+    view.hemi.intensity = n ? 0.05 : 0.35;
+    view.setHall(e.ambiance, e.couleur);
   }
 
   reglerQualite(q: Quality, resolution = 1): void {
     this.qualite = this.niveauFumee = q;
     this.view.baseResolution = resolution;
     this.view.setQuality(q);
-    this.ciel.setQuality(q);
     this.fumee.setQuality(q);
   }
   appliquer(p: DeviceProfile): void {
@@ -118,16 +72,17 @@ export class Ambiance {
     this.fumee.explosion(at, rayon);
   }
   image(dt: number, sim: number): void {
-    const { view, ciel, fumee } = this;
-    this.couleur.copy(ciel.sunColor).multiplyScalar(0.45 * ciel.sunIntensity());
+    const { view, fumee } = this;
+    const e = ECLAIRAGES[this.eclairage];
+    this.couleur.copy(e.couleur).multiplyScalar(0.45 * e.soleil);
     fumee.sunColour.value.copy(this.couleur);
-    fumee.skyAmbient.value.copy(ciel.horizon).multiplyScalar(0.75);
+    fumee.skyAmbient.value.copy(e.brume).multiplyScalar(1.1);
     fumee.update(sim, view.camera, view.sunDirection, VENT);
-    ciel.update(view.camera, performance.now() / 1000);
     this.adapter(dt);
   }
   eclairer(foyer: THREE.Vector3): void {
-    this.view.update(foyer, this.ciel.sunColor, this.soleil, this.ciel.horizon);
+    const e = ECLAIRAGES[this.eclairage];
+    this.view.update(foyer, e.couleur, e.soleil, e.brume);
   }
   chronometrer(device: GPUDevice, debut: number): void {
     if (this.mesure) return;

@@ -1,7 +1,8 @@
 // Copie le chariot élévateur, la mini-grue et 2 sons déjà préparés pour Crash-Trou (dossier ../crash/public/assets)
 // vers public/assets/. Ces fichiers ne vont jamais sur GitHub (public/assets est dans .gitignore).
 // On ne lit que la copie de Crash-Trou. S'ils n'y sont pas, le jeu utilise ses engins dessinés à la main.
-import { existsSync, mkdirSync, copyFileSync, statSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, copyFileSync, renameSync, statSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +22,21 @@ for (const f of FILES) {
   copyFileSync(a, b); n++;
 }
 console.log(n ? `Engins 3D : ${n} fichier(s) prêts.` : 'Engins 3D : pas trouvés (lance Crash-Trou une fois), le jeu utilise ses engins dessinés à la main.');
+
+// Le bulldozer 3D de Démolition à 6 : sorti du pack d'engins du PC de Thomas (jamais sur GitHub non plus).
+const PACK = 'C:\\JEUX\\JEUX canon\\texture\\Heavy_Machinery_glb.zip', BULL = join(DST, 'models', 'bulldozer.glb');
+if (!existsSync(BULL) && existsSync(PACK)) {
+  const sortie = join(DST, 'models', 'bulldozer_001.glb');
+  mkdirSync(dirname(BULL), { recursive: true });
+  try {
+    // (le tar de Windows sait lire les .zip, et range tout à plat avec --strip-components)
+    const tar = 'C:\\Windows\\System32\\tar.exe';
+    const nom = execFileSync(tar, ['-tf', PACK], { encoding: 'utf8' }).split(/\r?\n/).find((l) => /bulldozer_001\.glb$/i.test(l));
+    if (nom) execFileSync(tar, ['-xf', PACK, '-C', dirname(BULL), `--strip-components=${nom.split('/').length - 1}`, nom]);
+    if (existsSync(sortie)) renameSync(sortie, BULL);
+  } catch (e) { console.log('Bulldozer 3D : ' + e.message); }
+}
+console.log(existsSync(BULL) ? 'Bulldozer 3D : prêt.' : 'Bulldozer 3D : pas trouvé, Démolition à 6 garde le sien en cubes.');
 
 // La bande son provisoire de « Gloire à Lindomitus » : le premier .mp3 du dossier JEUX INDOMITUS du PC de Thomas.
 const MUS = [process.env.LINDOMITUS_MUSIQUE, 'C:\\JEUX\\JEUX INDOMITUS'].filter(Boolean).find((d) => existsSync(d));

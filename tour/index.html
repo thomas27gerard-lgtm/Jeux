@@ -151,7 +151,7 @@
       .jauge { display: grid; grid-template-columns: 95px 1fr 120px; align-items: center; gap: 10px; font-size: 14px; margin: 4px 0; }
       .jauge i { display: block; height: 9px; border-radius: 5px; background: rgba(255,255,255,.16); overflow: hidden; }
       .jauge b { display: block; height: 100%; width: 0; background: #ffb347; border-radius: 5px; transition: width .3s; }
-      .jauge.trou b { background: linear-gradient(90deg, #7a3cff, #ff7a3c); }
+      .jauge.trou b { background: linear-gradient(90deg, #5a6472, #cfd6de); }
       .jauge span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
       #partie { top: 16px; left: 16px; font-size: 14px; line-height: 1.6; }
       #partie b { font-size: 20px; letter-spacing: .14em; }
@@ -160,7 +160,7 @@
       #engins div.moi { background: rgba(255,179,71,.3); }
       #engins kbd, #aide kbd { font: inherit; font-weight: 700; background: rgba(255,255,255,.17); border-radius: 5px; padding: 1px 7px; }
       #engins small { opacity: .75; }
-      #aide { bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 14px; white-space: nowrap; }
+      #aide { bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 14px; line-height: 1.7; width: max-content; max-width: calc(100vw - 48px); text-align: center; }
       #compteur { bottom: 16px; right: 16px; text-align: right; min-width: 130px; }
       #compteur b { font-size: 38px; font-variant-numeric: tabular-nums; line-height: 1; }
       #compteur .barre { height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); margin-top: 7px; overflow: hidden; }
@@ -191,7 +191,7 @@
     <div id="hud" class="cache">
       <div id="but" class="bloc">
         <div class="jauge"><span>Tour debout</span><i><b id="jtour"></b></i><span id="ttour"></span></div>
-        <div class="jauge trou"><span>Trou noir</span><i><b id="jtrou"></b></i><span id="ttrou"></span></div>
+        <div class="jauge trou"><span>Dans le trou</span><i><b id="jtrou"></b></i><span id="ttrou"></span></div>
       </div>
       <div id="partie" class="bloc"></div>
       <div id="engins" class="bloc"></div>
@@ -204,7 +204,7 @@
     <div id="menu" class="cache">
       <div class="carte">
         <h1>Démolition à 6</h1>
-        <p>Une tour géante, 2 voitures, 1 grue, 2 rampes, 2 bulldozers et un trou noir. Cassez tout, puis faites tout disparaître.</p>
+        <p>Une tour géante dans un labo de crash test. Sautez le bouclier bleu en voiture, visez les blocs jaunes, évitez les colonnes rouges, et poussez tout dans le trou.</p>
         <label for="nom">Ton nom</label>
         <input id="nom" maxlength="16" autocomplete="off" />
         <div class="rang"><button id="creer">Créer une partie</button></div>

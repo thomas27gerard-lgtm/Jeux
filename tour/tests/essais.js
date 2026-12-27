@@ -10,3 +10,27 @@ window.saut = async (y, suite = 5) => {
   await va(3.2); j.force.set(0, vide); const p = await va(suite), m = j.mesures(); return [y, m.debout, m.coupsVus, m.gravats, m.libres, p];
 };
 window.voir = (x, y, z, a, b, c) => { const j = window.jeu; j.camera.fixe = true; j.view.camera.position.set(x, y, z); j.view.camera.lookAt(a, b, c); };
+// Une vraie tentative, du départ : rampe à xr sur la ligne y, avec ou sans roquette, n fois de suite.
+window.essai = async (xr, y, roq, n = 1, L = [], S = 1) => {
+  const j = window.jeu, c = j.parc.voitures[0], cap = S > 0 ? Math.PI : 0; if (xr) j.parc.rampes[0].place(S * xr, y, cap);
+  for (let k = 0; k < n; k++) {
+    j.parc.auDepart(0); j.placer(0, S * 135, y, cap, 0);
+    const q = { ...vide, gaz: 1, frein: false }, m0 = j.mesures(); j.force.set(0, q);
+    let e = 0, s = 0, imp = null, haut = 0;
+    for (let t = 0; t < 9; t += 0.05) {
+      await va(0.05); const x = S * c.position.x, v = Math.hypot(c.velocity.length(), c.vz);
+      if (roq) c.roquette = Math.max(c.roquette, x > 80 ? 3 : 0); q.boost = !!roq && x < 80;
+      if (x > xr + 6) e = v; if (x > xr - 5.5) s = v; haut = Math.max(haut, c.position.z);
+      if (x < 13 && !imp) imp = [+c.position.z.toFixed(1), +v.toFixed(1)];
+      if (x < 25 && v < 1) break;
+    }
+    j.force.set(0, vide); const p = await va(3), m = j.mesures();
+    L.push({ entree: +e.toFixed(1), sortie: +s.toFixed(1), haut: +haut.toFixed(1), imp, fin: [+c.position.x.toFixed(1), +c.position.y.toFixed(1), +c.position.z.toFixed(1)], debout: m.debout, coups: m.coupsVus - m0.coupsVus, grav: m.gravats, p });
+  }
+  return L;
+};
+// Faire tomber la tour tout de suite (ses blocs jaunes sautent).
+window.tomber = async (sec = 8) => { const c = []; for (const x of [-7, 7]) for (const y of [-7, 7]) for (const z of [8.5, 9.8]) c.push([x, y, z, 2.4, 6, 0.1, 0]); window.jeu.frapper(c, 0); await va(0.5); window.jeu.frapper(c, 0); return [await va(sec), window.jeu.mesures().debout]; };
+// Combien de cubes tombés dans la zone du bouclier, et dehors.
+window.zone = () => { const p = window.jeu.physics; let a = 0, b = 0; for (const v of p.rubble) Math.max(Math.abs(p.rest[7 * v]), Math.abs(p.rest[7 * v + 1])) < 13 ? a++ : b++; return { dedans: a, dehors: b, libres: p.loose }; };
+window.aller = async (i, k, sec) => { const j = window.jeu; j.force.set(i, { ...vide, frein: false, ...k }); const p = await va(sec); j.force.set(i, vide); const m = j.parc.tous[i]; return [m.position.x, m.position.y, m.position.z, m.heading].map((a) => +a.toFixed(2)).concat(p); };

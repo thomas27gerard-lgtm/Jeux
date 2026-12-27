@@ -14,7 +14,7 @@
 
 import { Bond, type CityPhysics, type Motion, turning } from './physics.ts';
 import type { Structure } from './structure.ts';
-import { buildingsNear, type City, FLOORS, isGlass, State, VOXEL } from './world.ts';
+import { buildingsNear, type City, FLOORS, isGlass, Mat, State, VOXEL } from './world.ts';
 
 export interface Hit {
   at: number[];
@@ -48,8 +48,12 @@ export interface BlastResult {
 /** A blast's pressure breaks windows out to this many times its radius. */
 const PRESSURE = 3;
 
+/** (Démolition à 6) How far into a blast (a share of its radius) a voxel of each material breaks: 1 unless given. The red columns only at its heart, the yellow blocks well past it. */
+const TOUGH: Partial<Record<number, number>> = { [Mat.Rouge]: 0.42, [Mat.Jaune]: 1.5 };
+
 /** Fixed voxels within `radius` of `at`. */
-function within(city: City, at: ArrayLike<number>, radius: number): number[] {
+function within(city: City, at: ArrayLike<number>, reach: number): number[] {
+  const radius = reach * 1.5;
   const out: number[] = [];
   const lo = [at[0] - radius, at[1] - radius, at[2] - radius];
   const hi = [at[0] + radius, at[1] + radius, at[2] + radius];
@@ -65,7 +69,7 @@ function within(city: City, at: ArrayLike<number>, radius: number): number[] {
           const v = b.cells[x + b.w * (y + b.d * z)];
           if (v < 0 || city.state[v] !== State.Fixed) continue;
           const p = city.position.subarray(3 * v, 3 * v + 3);
-          if ((p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2 + (p[2] - at[2]) ** 2 <= radius * radius) out.push(v);
+          if ((p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2 + (p[2] - at[2]) ** 2 <= (reach * (TOUGH[city.material[v]] ?? 1)) ** 2) out.push(v);
         }
       }
     }

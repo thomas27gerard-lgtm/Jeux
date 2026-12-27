@@ -1,7 +1,6 @@
 // Les chantiers : la grande tour aux arches et l'immeuble du coin (celui de la démo d'origine), le terrain
-// autour (une rocade et six avenues qui mènent à la tour), et où tout attend au début.
-import { buildCity, type City, M, Mat, tree, lamp, type WorldBuilder, worldBuilder } from './moteur/world.ts';
-import { TROU } from './trou.ts';
+// autour (le sol du labo, avec six pistes qui mènent à la tour), et où tout attend au début.
+import { buildCity, type City, M, Mat, type WorldBuilder, worldBuilder } from './moteur/world.ts';
 
 export interface Chantier {
   city: City;
@@ -15,10 +14,10 @@ interface Niveau {
   construire: () => Chantier;
 }
 
-/** La rocade (rayon, m), la largeur des routes, et la limite du terrain. */
-export const ROCADE = 150;
-export const ROUTE = 18;
+/** La limite du terrain (rayon, m), le hall (demi-côté et hauteur), la largeur des pistes. */
 export const LIMITE = 172;
+export const HALL = { demi: 186, haut: 86 } as const;
+export const PISTE = 18;
 
 /** Où les engins attendent : [x, y, cap]. Les voitures 0 et 1, la grue 2, les bulldozers 3 et 4. */
 export const DEPARTS: [number, number, number][] = [
@@ -28,6 +27,22 @@ export const DEPARTS: [number, number, number][] = [
   [-24, -36, Math.PI / 2],
   [24, -36, Math.PI / 2],
 ];
+/** Les plaques de boost : [x, y, sens]. Deux par piste, vers la tour. */
+export const PLAQUES: [number, number, number][] = [0, 1, 2, 3, 4, 5].flatMap((k) => {
+  const a = (k * Math.PI) / 3;
+  return [118, 78].map((r): [number, number, number] => [Math.cos(a) * r, Math.sin(a) * r, a + Math.PI]);
+});
+export const PLAQUE = { long: 7, large: 6 } as const;
+/** Les roquettes à ramasser : [x, y]. Au départ des voitures, puis sur les pistes. */
+export const ROQUETTES: [number, number][] = [
+  [128, 0],
+  [60, 104],
+  [-60, 104],
+  [-128, 0],
+  [-60, -104],
+  [60, -104],
+];
+
 /** Où les deux rampes sont livrées : à côté de la grue, à installer. */
 export const RAMPES: [number, number, number][] = [
   [68, 30, Math.PI / 2],
@@ -35,7 +50,7 @@ export const RAMPES: [number, number, number][] = [
 ];
 
 export const NIVEAUX: Niveau[] = [
-  { nom: 'La tour aux arches', marge: 2.6, construire: tourAuxArches },
+  { nom: 'La tour aux arches', marge: 2.4, construire: tourAuxArches },
   {
     nom: 'L’immeuble du coin',
     marge: 1.5,
@@ -82,10 +97,16 @@ function tourAuxArches(): Chantier {
       chaque(BASE, (x, y) => {
         if (!socle(x, y, z)) return;
         const bord = !socle(x + 2, y, z) || !socle(x - 2, y, z) || !socle(x, y + 2, z) || !socle(x, y - 2, z) || (z >= 2 && !socle(x, y, z - 2)) || z >= CORNICHE - 1;
-        // Un plancher dans les piles, pour les tenir
-        if (!bord && z % 16 !== 15) return;
         const face = Math.max(Math.abs(x), Math.abs(y)) > BASE - 1;
         const a = Math.abs(x) > Math.abs(y) ? y : x;
+        // Au cœur de chaque pile, une grosse colonne rouge : très solide
+        const [px, py] = [Math.abs(Math.abs(x) - 28), Math.abs(Math.abs(y) - 28)];
+        if (px < 2 && py < 2) return put(x, y, z, Mat.Rouge);
+        // Ses points faibles : des blocs jaunes, au-dessus du bouclier, sur les faces et tenus aux colonnes
+        const jaune = z >= 32 && z < 41 && Math.floor((z - 32) / 3) !== 1;
+        if (jaune && ((bord && Math.abs(Math.abs(a) - 28) < 4) || (px < 2 || py < 2))) return put(x, y, z, Mat.Jaune);
+        // Un plancher dans les piles, pour les tenir
+        if (!bord && z % 16 !== 15) return;
         const lisere = face && sousArche(a, z, ARC + 3, NAISSANCE);
         const joint = z % 8 === 7;
         put(x, y, z, lisere ? Mat.Trim : Mat.Plaster, lisere ? 0xf1e6cc : joint ? PIERRE_OMBRE : PIERRE);
@@ -129,7 +150,10 @@ function tourAuxArches(): Chantier {
         }
         if (d >= 2) {
           if (k === 0) put(x, y, z, Mat.Concrete);
-          else if ((Math.abs(Math.abs(x) - 9) < 1 && Math.abs(Math.abs(y) - 9) < 1) || (Math.max(Math.abs(x), Math.abs(y)) < 4 && Math.max(Math.abs(x), Math.abs(y)) > 2.6)) put(x, y, z, Mat.Concrete);
+          else if (Math.abs(Math.abs(x) - 9.5) < 1.1 && Math.abs(Math.abs(y) - 9.5) < 1.1) put(x, y, z, Mat.Rouge);
+          else if ((Math.max(Math.abs(x), Math.abs(y)) < 4 && Math.max(Math.abs(x), Math.abs(y)) > 2.6)) put(x, y, z, Mat.Concrete);
+          // Un étage sur trois est fragile : des piles de blocs jaunes derrière les pilastres
+          else if (e % 3 === 0 && k < 10 && d < 5 && Math.abs(Math.abs(a) - 13) < 2) put(x, y, z, Mat.Jaune);
           return;
         }
         // Une horloge à l'avant-dernier niveau, haute de deux étages
@@ -145,7 +169,9 @@ function tourAuxArches(): Chantier {
         const fenetre = k > 1 && !pilastre && sousArche(travee, k, Math.abs(a) < 6 ? 4.2 : 3.2, 7);
         if (fenetre) {
           if (d >= 1) put(x, y, z, (Math.imul(e * 31 + Math.floor((a + 40) / 8) * 7 + (Math.abs(x) > Math.abs(y) ? 3 : 0), 2654435761) >>> 29) < 2 ? Mat.LitGlass : Mat.Glass);
-        } else put(x, y, z, Mat.Plaster, k === ETAGE - 1 ? PIERRE_OMBRE : PIERRE);
+        } else if (e % 3 === 0 && pilastre && k > 1 && k < 10 && Math.abs(a) < FUT - 3) put(x, y, z, Mat.Jaune);
+        else if (Math.abs(a) > FUT - 2 && k < ETAGE - 1) put(x, y, z, e % 3 === 0 ? Mat.Plaster : Mat.Rouge, e % 3 === 0 ? PIERRE : undefined);
+        else put(x, y, z, Mat.Plaster, k === ETAGE - 1 ? PIERRE_OMBRE : PIERRE);
       });
     }
     // Le beffroi : une dalle, quatre grandes arches ouvertes, la cloche pendue à une poutre
@@ -177,54 +203,56 @@ function tourAuxArches(): Chantier {
   return { city: w.finish({ pitch: 46, street: 16, blocks: 0 }), tours: [0] };
 }
 
-/** Autour : des arbres et des lampadaires entre les avenues, loin des lignes de saut et du trou. */
+/** Autour, entre les pistes et loin du trou : du matériel d'essai qui se casse (caisses, blocs de mousse, cibles, plots). */
 function decor(w: WorldBuilder): void {
-  for (const [r, deg, k] of [
-    [78, 30, 1],
-    [92, 92, 2],
-    [70, 150, 3],
-    [96, 208, 4],
-    [100, 328, 5],
-    [110, 148, 6],
-  ])
-    tree(w, Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r, k);
-  for (const x of [34, 74, 112]) lamp(w, x, 12);
-  // Deux piles de caisses, pour le plaisir de les traverser
-  for (const [cx, cy] of [
-    [-62, 10],
-    [36, 60],
-  ])
-    w.place(Math.round(cx * M), Math.round(cy * M), 16, 8, 16, (put) => {
+  const au = (r: number, deg: number): [number, number] => [Math.round(Math.cos((deg * Math.PI) / 180) * r * M), Math.round(Math.sin((deg * Math.PI) / 180) * r * M)];
+  // Des piles de caisses
+  for (const [r, deg] of [
+    [62, 170],
+    [70, 62 + 28],
+    [92, 210],
+  ]) {
+    const [x, y] = au(r, deg);
+    w.place(x, y, 16, 8, 16, (put) => {
       for (let e = 0; e < 4; e++) for (let c = 0; c < 4 - e; c++) w.box(put, e * 2 + c * 4, 0, e * 4, e * 2 + c * 4 + 4, 8, e * 4 + 4, Mat.Wood, (c + e) % 2 ? 0xa87c4c : 0x8f6438);
     });
-}
-
-/**
- * Le dessin du sol pour render.ts setTrack : par point d'une grille `taille` × `taille` sur ± `etendue` m, la
- * distance au milieu de la route la plus proche, l'avancée le long d'elle (pour les bordures), virage ou non, sens.
- */
-export function champ(taille: number, etendue: number): Float32Array {
-  const out = new Float32Array(taille * taille * 4);
-  for (let j = 0; j < taille; j++)
-    for (let i = 0; i < taille; i++) {
-      const x = -etendue + ((i + 0.5) * 2 * etendue) / taille;
-      const y = -etendue + ((j + 0.5) * 2 * etendue) / taille;
-      const r = Math.hypot(x, y);
-      const a = Math.atan2(y, x);
-      let [d, long, virage] = [Math.abs(r - ROCADE), a * ROCADE, 1];
-      // Les six avenues, du centre à la rocade
-      const secteur = Math.round(a / (Math.PI / 3)) * (Math.PI / 3);
-      const [u, v] = [r * Math.cos(a - secteur), r * Math.sin(a - secteur)];
-      if (u < ROCADE && Math.abs(v) < d) [d, long, virage] = [Math.abs(v), u, 0];
-      // La place au pied de la tour, et l'esplanade du chantier autour du trou
-      const place = Math.min(r - 30, Math.max(Math.abs(x - TROU.x), Math.abs(y - TROU.y) - 6) - 20) + ROUTE / 2;
-      if (place < d) [d, long, virage] = [Math.max(0, place), r, 0];
-      const o = 4 * (i + taille * j);
-      // (Le signe : + à l'intérieur de la rocade, pour que le gravier soit dehors)
-      out[o] = virage ? (r < ROCADE ? d : -d) : d;
-      out[o + 1] = long;
-      out[o + 2] = virage;
-      out[o + 3] = 1;
-    }
-  return out;
+  }
+  // Des murs de mousse bleue
+  for (const [r, deg] of [
+    [84, 30],
+    [96, 150],
+    [104, 330],
+    [84, 270 - 62],
+  ]) {
+    const [x, y] = au(r, deg);
+    w.place(x - 10, y - 10, 20, 20, 12, (put) => {
+      for (let z = 0; z < 12; z++) for (let b = 0; b < 20; b++) for (let e = 0; e < 4; e++) put(deg % 60 ? b : e, deg % 60 ? e : b, z, Mat.Plaster, (Math.floor(b / 4) + Math.floor(z / 4)) % 2 ? 0x2a4fb0 : 0x4f77d8);
+    });
+  }
+  // Des cibles de crash test : un disque à quartiers noir et jaune sur un pied
+  for (const [r, deg] of [
+    [112, 26],
+    [112, 94],
+    [112, 146],
+    [112, 214],
+    [112, 326],
+  ]) {
+    const [x, y] = au(r, deg);
+    w.place(x - 10, y - 10, 20, 20, 24, (put) => {
+      const long = Math.abs(Math.cos((deg * Math.PI) / 180)) < 0.5;
+      const pose = (a: number, e: number, z: number, m: Mat, c: number) => put(long ? a : 9 + e, long ? 9 + e : a, z, m, c);
+      for (let a = 0; a < 20; a++)
+        for (let z = 0; z < 24; z++) {
+          const [u, v] = [a - 9.5, z - 13.5];
+          if (z < 5 && Math.abs(Math.abs(u) - 5) < 1) for (const e of [0, 1]) pose(a, e, z, Mat.Steel, 0x2c3034);
+          if (Math.hypot(u, v) < 10) for (const e of [0, 1]) pose(a, e, z, Mat.Plaster, Math.hypot(u, v) > 9 ? 0x111111 : u * v > 0 ? 0x151515 : 0xffd21a);
+        }
+    });
+  }
+  // Des plots orange le long de la piste principale
+  for (let k = 0; k < 7; k++)
+    for (const c of [-1, 1])
+      w.place(Math.round((52 + k * 12) * M), Math.round(c * 11 * M), 3, 3, 4, (put) => {
+        for (let z = 0; z < 4; z++) for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) if (z === 0 || (x === 1 && y === 1)) put(x, y, z, Mat.Plaster, z === 2 ? 0xf6f6f0 : 0xff6a1a);
+      });
 }

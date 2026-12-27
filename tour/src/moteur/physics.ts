@@ -8,7 +8,7 @@ import { GpuSolver3D, gpuParams3D, REF_UP } from 'three-avbd/advanced';
 import { Rigid } from 'three-avbd/advanced';
 import { Solver } from 'three-avbd/advanced';
 import { sphere } from 'three-avbd/advanced';
-import { TROU } from '../trou.ts';
+import { dansLeTrou, PANS, TROU } from '../trou.ts';
 import { type City, Mat, State, VOXEL, voxelAt } from './world.ts';
 
 /** Bodies kept spare for things thrown into the world. */
@@ -18,10 +18,10 @@ export const SPARE = 256;
  * broadphase tests up to 64 large bodies against everything, and past that the largest left size its grid cells
  * (metres, not a voxel's), which made a demolition's collision detection some 20 times slower while they fell.
  */
-// (Démolition à 6: 58, as the ground is four bodies round the pit, and its lid)
-export const PROXIES = 58;
-/** Bodies before the voxels: the ground in four pieces round the pit, and the lid over it. */
-const GROUND = 5;
+// (Démolition à 6: 54, as the ground is eight bodies round the pit, and its lid)
+export const PROXIES = 54;
+/** Bodies before the voxels: the ground in pieces round the pit (four slabs, four corners), and the lid over it. */
+const GROUND = 9;
 /** Bodies the solver holds for `city`: the ground, a body per voxel, the spares, the sections'. */
 export const bodyCapacity = (city: City): number => GROUND + city.count + SPARE + PROXIES;
 /** A section carried as one body: its voxels, their offsets from its centre, and how they bond when it breaks. */
@@ -181,14 +181,12 @@ export class CityPhysics {
     this.rest = new Float32Array(city.count * 7);
     const ref = new Solver();
     // The ground (body 0): in orbit there's none, so it waits far off, out of everything's way
-    // (Démolition à 6: a pinwheel of four slabs leaving a square pit, closed by a lid until it opens)
+    // (Démolition à 6: a pinwheel of four slabs and four corners set at 45°, leaving an eight-sided pit, closed by a lid until it opens)
     const slab = (x0: number, y0: number, x1: number, y1: number, depth: number) => new Rigid(ref, [x1 - x0, y1 - y0, depth], 0, 0.8, [(x0 + x1) / 2, (y0 + y1) / 2, -depth / 2]);
-    const F = 2000;
-    const [hx0, hx1, hy0, hy1] = [TROU.x - TROU.demi, TROU.x + TROU.demi, TROU.y - TROU.demi, TROU.y + TROU.demi];
-    slab(-F, hy1, hx1, F, 20);
-    slab(hx1, hy0, F, F, 20);
-    slab(hx0, -F, F, hy0, 20);
-    slab(-F, -F, hx0, hy1, 20);
+    const half = PANS.demi;
+    const [hx0, hx1, hy0, hy1] = [TROU.x - half, TROU.x + half, TROU.y - half, TROU.y + half];
+    for (const [x0, y0, x1, y1] of PANS.dalles(2000)) slab(x0, y0, x1, y1, 20);
+    for (const { x, y, cap, long, large } of PANS.coins) new Rigid(ref, [long, large, 20], 0, 0.8, [x, y, -10]).positionAng.set([0, 0, Math.sin(cap / 2), Math.cos(cap / 2)]);
     slab(hx0, hy0, hx1, hy1, 1);
     for (let v = 0; v < city.count; v++) new Rigid(ref, CUBE, 0, 0.7, city.position.subarray(3 * v, 3 * v + 3));
     // Spares wait parked, fixed
@@ -644,7 +642,7 @@ export class CityPhysics {
   /** (Démolition à 6) The pit's lid goes: what lay on it falls in. */
   openPit(): void {
     this.solver.rewriteFixed([this.solver.gpuIndex(GROUND - 1)], [0, 0, PARKED_Z * 2], [1, 1, 1], 0.7);
-    const over = [...this.rubble].filter((v) => Math.abs(this.rest[7 * v] - TROU.x) < TROU.demi && Math.abs(this.rest[7 * v + 1] - TROU.y) < TROU.demi);
+    const over = [...this.rubble].filter((v) => dansLeTrou(this.rest[7 * v], this.rest[7 * v + 1]));
     this.wakeVoxels(over);
   }
 

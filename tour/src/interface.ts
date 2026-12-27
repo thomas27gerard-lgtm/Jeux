@@ -3,9 +3,10 @@ import { GENRES, NOMS } from './parc.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const AIDES = {
-  voiture: '<kbd>ZQSD</kbd> conduire &nbsp;<kbd>Maj</kbd> turbo &nbsp;<kbd>Espace</kbd> frein à main &nbsp;<kbd>R</kbd> retour au départ',
-  grue: '<kbd>ZQSD</kbd> rouler &nbsp;<kbd>←→</kbd> tourner la flèche &nbsp;<kbd>↑↓</kbd> allonger &nbsp;<kbd>Espace</kbd> prendre ou poser une rampe &nbsp;<kbd>A</kbd><kbd>E</kbd> tourner la rampe',
-  bull: '<kbd>ZQSD</kbd> pousser les gravats dans le trou noir &nbsp;<kbd>Maj</kbd> plus vite &nbsp;<kbd>R</kbd> retour au départ',
+  voiture: '<kbd>ZQSD</kbd> conduire &nbsp;<kbd>Espace</kbd> frein à main &nbsp;<kbd>Maj</kbd> roquette &nbsp;<kbd>R</kbd> retour au départ',
+  grue: '<kbd>ZQSD</kbd> rouler &nbsp;<kbd>←→</kbd> tourner la flèche &nbsp;<kbd>↑↓</kbd> allonger &nbsp;<kbd>Espace</kbd> prendre ou poser une rampe &nbsp;<kbd>A</kbd><kbd>R</kbd> tourner la rampe',
+  bull: '<kbd>ZQSD</kbd> pousser les blocs dans le trou &nbsp;<kbd>↑↓</kbd> lame &nbsp;<kbd>Maj</kbd> plus vite &nbsp;<kbd>R</kbd> retour au départ',
+  pied: '<kbd>ZQSD</kbd> marcher et pousser &nbsp;<kbd>Clic</kbd> ou <kbd>F</kbd> grand coup de pelle &nbsp;<kbd>Maj</kbd> courir &nbsp;<kbd>Espace</kbd> sauter',
 };
 const texte = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -74,11 +75,11 @@ export class Interface {
     this.mettre('partie', code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo');
   }
   engins(moi: number, qui: string[][]): void {
-    this.mettre('engins', NOMS.map((n, i) => `<div class="${i === moi ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || 'libre'}</small></div>`).join(''));
+    this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => `<div class="${i === Math.min(moi, 5) ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < 5 ? 'libre' : '')}</small></div>`).join(''));
   }
   aide(i: number, conduit: boolean): void {
-    const commun = ' &nbsp;<kbd>V</kbd> regarder la tour &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> heure';
-    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>5</kbd>' : (conduit ? AIDES[GENRES[i]] : 'Tu es passager. <kbd>1</kbd> à <kbd>5</kbd> pour changer d’engin') + commun);
+    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < 5 ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> regarder la tour &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
+    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>6</kbd>' : (conduit ? AIDES[GENRES[i]] : 'Tu es passager. <kbd>1</kbd> à <kbd>6</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {
     this.mettre('compteur', html);

@@ -1,7 +1,17 @@
 # Démolition à 6
 
-Jeu coop (6 joueurs max) : une grande tour aux arches faite de 117 000 cubes, 2 voitures, 1 grue, 2 rampes,
-2 bulldozers et un trou noir. Tout se fait en même temps. Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
+Jeu coop (6 joueurs max) dans un gigantesque labo de crash test : une grande tour aux arches faite de 126 000 cubes,
+2 voitures, 1 grue, 2 rampes, 2 bulldozers, des joueurs à pied et un trou rond dans le sol. Tout se fait en même temps.
+Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
+
+- Un bouclier bleu protège le pied de la tour : ni voiture ni engin n'y entre. La grue pose les rampes, les voitures
+  sautent par-dessus (plaques de boost et roquettes pour aller plus vite).
+- Les blocs jaunes de la tour cassent facilement et la portent : c'est là qu'il faut frapper. Les colonnes rouges
+  sont très solides (`src/moteur/structure.ts`, `src/moteur/destruction.ts`).
+- À pied (le mannequin de crash test), on sort les blocs du bouclier ; les bulldozers les poussent dans le trou.
+- La conduite des voitures est celle des autres jeux : `src/conduite.ts` se sert de `../cascade/src/vehicle.js`.
+- Les modèles 3D du bulldozer et de la grue ne sont pas sur GitHub (`cascade/scripts/copier-assets.mjs` les prépare) ;
+  sans eux, le jeu prend ses engins en cubes.
 
 - `npm install`, `npm test`, `npm run build` : le jeu construit va dans `../cascade/public/tour` (à commiter : c'est
   lui que le serveur de `cascade` sert sous `/tour/`, et que la mise en ligne emporte).
@@ -12,4 +22,4 @@ Jeu coop (6 joueurs max) : une grande tour aux arches faite de 117 000 cubes, 2 
 
 - Moteur (`src/moteur`) : [three-voxel-destruction](https://github.com/sbobyn/three-voxel-destruction), licence MIT
   (`src/moteur/LICENSE`), adapté ; physique [three-avbd](https://www.npmjs.com/package/three-avbd).
-- Textures et ciels : CC0 (voir le projet d'origine).
+- Textures : CC0 (voir le projet d'origine).

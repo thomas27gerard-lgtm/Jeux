@@ -8,7 +8,7 @@
 // over some 1,500 chunks, not 80,000 voxels (and a crush cascade ran it two dozen times a
 // readback). The chunks are the fragments a falling section breaks into (destruction.ts).
 
-import { type Building, type City, isGlass, Mat, random, State } from './world.ts';
+import { type Building, type City, Mat, random, State } from './world.ts';
 
 export interface Chunk {
   building: number;
@@ -39,7 +39,16 @@ const CELL: Record<Mat, number> = {
   [Mat.Leaf]: 8,
   [Mat.Neon]: 6,
   [Mat.Wood]: 6,
+  [Mat.Rouge]: 6,
+  [Mat.Jaune]: 5,
 };
+
+/**
+ * (Démolition à 6) What a voxel carries of the load above, a plain one 1: the red columns and the yellow blocks much
+ * more. The red ones hardly break (destruction.ts TOUGH), the yellow ones easily do: that's where to strike.
+ */
+const CARRY: Partial<Record<number, number>> = { [Mat.Glass]: 0, [Mat.LitGlass]: 0, [Mat.Rouge]: 4, [Mat.Jaune]: 5 };
+const carries = (m: number): number => CARRY[m] ?? 1;
 
 /**
  * How many times its design load a storey gives way at, per share of what carries it still
@@ -63,8 +72,8 @@ export class Structure {
   /** Each object's chunks, and its fixed voxels per layer (overloaded). */
   private readonly byBuilding: number[][];
   private readonly layers: Int32Array[];
-  /** Of those, glass (weight, but it carries nothing). */
-  private readonly glass: Int32Array[];
+  /** What each layer can carry: its voxels by their strength (glass: weight, but it carries nothing). */
+  private readonly strength: Int32Array[];
   /** Each layer as built: what carries it (fixed voxels, glass aside), and the voxels above it. */
   private design: { carry: Int32Array; above: Float64Array }[];
   private readonly damaged = new Set<number>();
@@ -85,7 +94,7 @@ export class Structure {
     this.chunk = new Int32Array(city.count).fill(-1);
     this.byBuilding = city.buildings.map(() => []);
     this.layers = city.buildings.map((b) => new Int32Array(b.h));
-    this.glass = city.buildings.map((b) => new Int32Array(b.h));
+    this.strength = city.buildings.map((b) => new Int32Array(b.h));
     const rnd = random(seed);
     city.buildings.forEach((b, i) => this.cut(i, b, rnd));
     // Faces between chunks, each counted once (towards +x, +y, +z)
@@ -96,7 +105,7 @@ export class Structure {
       const [x, y] = [c % b.w, Math.floor(c / b.w) % b.d];
       const layer = b.w * b.d;
       this.layers[city.building[v]][Math.floor(c / layer)]++;
-      if (isGlass(city.material[v])) this.glass[city.building[v]][Math.floor(c / layer)]++;
+      this.strength[city.building[v]][Math.floor(c / layer)] += carries(city.material[v]);
       for (const u of [x + 1 < b.w ? b.cells[c + 1] : -1, y + 1 < b.d ? b.cells[c + b.w] : -1, c + layer < b.cells.length ? b.cells[c + layer] : -1]) {
         if (u < 0 || city.state[u] !== State.Fixed || this.chunk[u] === this.chunk[v]) continue;
         bump(this.chunks[this.chunk[v]].edges, this.chunk[u], 1);
@@ -104,7 +113,7 @@ export class Structure {
       }
     }
     this.design = city.buildings.map((b, i) => {
-      const carry = this.layers[i].map((n, z) => n - this.glass[i][z]);
+      const carry = this.strength[i].slice();
       const above = new Float64Array(b.h);
       for (let z = b.h - 2; z >= 0; z--) above[z] = above[z + 1] + this.layers[i][z + 1];
       return { carry, above };
@@ -218,7 +227,7 @@ export class Structure {
       const c = city.cell[v];
       const layer = b.w * b.d;
       this.layers[ch.building][Math.floor(c / layer)]--;
-      if (isGlass(city.material[v])) this.glass[ch.building][Math.floor(c / layer)]--;
+      this.strength[ch.building][Math.floor(c / layer)] -= carries(city.material[v]);
       if (this.holds(v)) ch.ground--;
       this.neighbours(b, c, (u) => {
         if (city.state[u] !== State.Fixed || done.has(u)) return;
@@ -325,13 +334,13 @@ export class Structure {
     if (this.city.weightless) return [];
     const b = this.city.buildings[i];
     const count = this.layers[i];
-    const glass = this.glass[i];
+    const strength = this.strength[i];
     const design = this.design[i];
     let [worst, ratio, above] = [-1, 1, 0];
     for (let z = b.h - 1; z >= 0; z--) {
       // Load against strength, each as a share of the design's (a layer that never carried
       // anything, a car's glass, holds nothing up)
-      const carry = count[z] - glass[z];
+      const carry = strength[z];
       if (design.carry[z] > 0 && count[z] > 0 && above > 0) {
         const r = carry > 0 ? (above / design.above[z]) * (design.carry[z] / carry) / this.margin : Infinity;
         if (r > ratio) [worst, ratio] = [z, r];

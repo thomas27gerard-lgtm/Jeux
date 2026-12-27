@@ -1,24 +1,34 @@
-// Le parc d'engins : 2 voitures, 1 grue, 2 bulldozers et 2 rampes. Chacun est conduit par un seul ordinateur (celui
-// de son conducteur, ou l'hôte s'il est vide), les autres le suivent. Tout ce qui roule est aussi une boîte dans le
-// solveur, pour bousculer les gravats.
+// Le parc : 2 voitures, 1 grue, 2 bulldozers, 2 rampes, et les joueurs à pied. Chacun est conduit par un seul
+// ordinateur (celui de son conducteur, ou l'hôte s'il est vide), les autres le suivent. Tout ce qui bouge est aussi
+// une boîte dans le solveur, pour bousculer les gravats.
 import * as THREE from 'three/webgpu';
-import { DEPARTS, LIMITE, RAMPES } from './carte.ts';
-import { BULL, Bulldozer, Grue, GRUE, PENTE, RAMPE, Rampe } from './engins.ts';
-import { Car, CAR_MASS, CAR_SIZE, CLEARANCE, type Drive, sweep } from './moteur/car.ts';
+import { DEPARTS, LIMITE, PLAQUE, PLAQUES, RAMPES, ROQUETTES } from './carte.ts';
+import { Circuit, ELAN, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
+import { BULL, Bulldozer, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe } from './engins.ts';
+import { CLEARANCE, sweep } from './moteur/car.ts';
 import { Flames } from './moteur/flames.ts';
 import type { CityPhysics } from './moteur/physics.ts';
 import { SkidMarks } from './moteur/skids.ts';
 import { type City, isGlass, Mat, State, VOXEL, voxelAt } from './moteur/world.ts';
 import { dansLeTrou, TROU } from './trou.ts';
+import { profondeur, ZONE } from './zone.ts';
 
-export type Genre = 'voiture' | 'grue' | 'bull';
-export const GENRES: Genre[] = ['voiture', 'voiture', 'grue', 'bull', 'bull'];
+export type Genre = 'voiture' | 'grue' | 'bull' | 'pied';
+/** Les engins (0 à 4), puis un joueur à pied par place dans la partie (5 à 10). */
+export const ENGINS = 5;
+export const GENRES: Genre[] = ['voiture', 'voiture', 'grue', 'bull', 'bull', 'pied', 'pied', 'pied', 'pied', 'pied', 'pied'];
 export const NOMS = ['Voiture rouge', 'Voiture bleue', 'Grue', 'Bulldozer jaune', 'Bulldozer orange'];
 const COULEURS = [0xd8322a, 0x2b7de0];
 /** Rayon d'encombrement (m), pour que les engins se poussent entre eux. */
-const RAYON = [1.9, 1.9, 3.4, 3, 3];
+const RAYON = GENRES.map((g) => ({ voiture: 1.9, grue: 3.8, bull: 3.5, pied: 0.6 })[g]);
+/** Ce que pèse un cube debout quand une voiture le percute : les blocs jaunes cèdent, les colonnes rouges arrêtent tout. */
+const POIDS: Partial<Record<number, number>> = { [Mat.Leaf]: 2, [Mat.Wood]: 6, [Mat.Jaune]: 9, [Mat.Rouge]: 220 };
+const poids = (m: number) => (isGlass(m as Mat) ? 6 : (POIDS[m] ?? 42));
+const MASSE = 1300;
+/** Un cube ou un engin plus bas que ça (m) est au fond du trou. */
+export const FOND = -5.4;
 
-/** Ce que veut le conducteur, de -1 à 1. `a`/`b` : la grue (tourner, allonger). */
+/** Ce que veut le conducteur, de -1 à 1. `a`/`b` : la grue (tourner, allonger) ; `b` : la lame du bulldozer ; `cap` : où regarde le joueur à pied. */
 export interface Commandes {
   gaz: number;
   tourne: number;
@@ -26,6 +36,7 @@ export interface Commandes {
   boost: boolean;
   a: number;
   b: number;
+  cap?: number;
 }
 export const REPOS: Commandes = { gaz: 0, tourne: 0, frein: false, boost: false, a: 0, b: 0 };
 
@@ -43,19 +54,26 @@ export interface Monde {
   /** Un choc encaissé (vitesse, m/s), pour le son et les étincelles. */
   heurt(i: number, at: THREE.Vector3, vitesse: number, passe: boolean): void;
   lourd(i: number): void;
-  exploser(i: number, at: THREE.Vector3): void;
+  /** L'engin bute contre le bouclier bleu. */
+  bouclier(i: number, at: THREE.Vector3, vitesse: number): void;
+  /** Une plaque de boost, une roquette ramassée. */
+  elan(i: number, quoi: 'plaque' | 'roquette'): void;
   avale(i: number): void;
   /** Un engin d'un autre joueur est bousculé. */
   bousculer(i: number, dx: number, dy: number, vx: number, vy: number): void;
   maitre(i: number): boolean;
+  /** Quelqu'un le conduit. */
+  conduit(i: number): boolean;
 }
 
-type Machine = Car | Grue | Bulldozer;
+type Machine = Voiture | Grue | Bulldozer | Pieton;
 interface Etat {
   /** Vitesse verticale, en l'air ou non, inclinaison. */
   vz: number;
   vol: boolean;
-  boost: number;
+  /** Depuis quand (s) la voiture est sur le toit ; sa dernière plaque de boost. */
+  toit: number;
+  plaque: number;
   /** Hors jeu jusqu'à (s) : explosé ou avalé. */
   mort: number;
   tombe: boolean;
@@ -64,21 +82,31 @@ interface Etat {
   charge: number;
   effort: number;
   /** Suivi d'un engin conduit ailleurs : où il va. */
-  cible: { p: THREE.Vector3; v: THREE.Vector3; cap: number; w: number; tilt: number; vieux: number } | null;
+  cible: { p: THREE.Vector3; v: THREE.Vector3; cap: number; w: number; q: THREE.Quaternion | null; vieux: number } | null;
   dernierLourd: number;
 }
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
+/** L'emprise au sol : arrière, avant, demi-largeur (m). */
+const BULL_RECT = [-3.2, 5, 3.1] as const;
+const GRUE_RECT = [-4.7, 4.7, 2.2] as const;
+
 export class Parc {
-  readonly voitures = COULEURS.map((c) => new Car(c));
-  readonly grue = new Grue();
-  readonly bulls = [new Bulldozer(0xf0b41c), new Bulldozer(0xf06a1c)];
-  readonly tous: Machine[] = [...this.voitures, this.grue, ...this.bulls];
   readonly rampes = RAMPES.map(() => new Rampe());
-  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, boost: 1, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9 }));
-  readonly flammes = this.voitures.map((v) => new Flames(v.exhausts().at.length));
+  /** Chaque voiture roule dans son propre monde de conduite. */
+  readonly circuits = COULEURS.map(() => new Circuit(this.rampes));
+  readonly voitures = COULEURS.map((c, i) => new Voiture(this.circuits[i], c, i));
+  readonly grue = new Grue();
+  readonly bulls = [new Bulldozer(0xf0b41c), new Bulldozer(0xf06a1c, 0xff8a55)];
+  readonly pietons = [0, 1, 2, 3, 4, 5].map((k) => new Pieton(k));
+  readonly tous: Machine[] = [...this.voitures, this.grue, ...this.bulls, ...this.pietons];
+  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9 }));
+  readonly flammes = this.voitures.map(() => new Flames(2));
+  readonly feux = this.voitures.map(() => new Flames(1));
   readonly traces = this.voitures.map(() => new SkidMarks(2));
+  /** Quand chaque roquette posée au sol revient (s). */
+  readonly roquettes = ROQUETTES.map(() => 0);
   readonly object = new THREE.Group();
   temps = 0;
   private slotsRampes: number[] = [];
@@ -87,10 +115,9 @@ export class Parc {
   monde!: Monde;
 
   constructor() {
-    for (const m of this.tous) this.object.add(m.object);
-    for (const v of this.voitures) this.object.add(v.bits.object);
-    for (const r of this.rampes) this.object.add(r.object);
-    for (const f of [...this.flammes, ...this.traces]) this.object.add(f.object);
+    for (const m of [...this.tous, ...this.rampes]) this.object.add(m.object);
+    for (const f of [...this.flammes, ...this.feux, ...this.traces]) this.object.add(f.object);
+    for (const f of this.feux) for (const m of f.object.children) (m as THREE.Mesh).geometry = (m as THREE.Mesh).geometry.clone().scale(2.6, 3.4, 2.6);
   }
 
   /** Tout au départ, dans un solveur neuf. */
@@ -98,7 +125,7 @@ export class Parc {
     this.monde = monde;
     const { physics } = monde;
     this.tous.forEach((_, i) => {
-      this.etats[i].slots = this.boites(i).map((b) => physics.vehicle(b.taille, b.au));
+      this.etats[i].slots = i < ENGINS ? this.boites(i).map((b) => physics.vehicle(b.taille, b.au)) : [];
       this.auDepart(i);
       this.etats[i].cible = null;
     });
@@ -111,21 +138,20 @@ export class Parc {
       this.avantRampes[k] = r.boite().au;
     });
     this.grue.tient = -1;
+    this.roquettes.fill(0);
+    for (const c of this.circuits) c.city = monde.city;
     for (const t of this.traces) t.clear();
   }
   auDepart(i: number): void {
-    const [x, y, cap] = DEPARTS[i];
+    const [x, y, cap] = DEPARTS[i] ?? [24, 10 + 1.7 * (i - ENGINS), Math.PI];
     const m = this.tous[i];
     const e = this.etats[i];
     m.place(x, y, cap);
-    m.object.visible = true;
-    m.object.scale.setScalar(1);
-    if (m instanceof Car) {
-      m.repair();
-      m.object.rotation.set(0, 0, cap);
-    }
+    m.object.visible = i < ENGINS;
+    if (m instanceof Voiture) m.roquette = 0;
+    if (m instanceof Bulldozer) m.leve = 0;
     if (m instanceof Grue) Object.assign(m, { fleche: 0.6, portee: 12, crochet: 9 });
-    Object.assign(e, { vz: 0, vol: false, boost: 1, mort: 0, tombe: false, charge: 0, cible: null });
+    Object.assign(e, { vz: 0, vol: false, toit: 0, mort: 0, tombe: false, charge: 0, cible: null });
   }
 
   /** Les boîtes d'un engin dans le monde (milieu, taille). */
@@ -133,53 +159,67 @@ export class Parc {
     const m = this.tous[i];
     const [c, s] = [Math.cos(m.heading), Math.sin(m.heading)];
     const p = m.position;
-    if (m instanceof Bulldozer) return BULL.boites.map(({ au, taille }) => ({ au: [p.x + au[0] * c - au[1] * s, p.y + au[0] * s + au[1] * c, p.z + au[2]], taille: [...taille] }));
-    const taille: number[] = m instanceof Car ? CAR_SIZE : [...GRUE.taille];
+    if (m instanceof Bulldozer) return BULL.boites.map(({ au, taille }, k) => ({ au: [p.x + au[0] * c - au[1] * s, p.y + au[0] * s + au[1] * c, p.z + au[2] + (k ? m.leve * BULL.leve : 0)], taille: [...taille] }));
+    if (m instanceof Pieton) {
+      const { au, long, large, haut } = PIETON.pelle;
+      return [{ au: [p.x + au * c, p.y + au * s, p.z + haut / 2 + 0.03], taille: [long, large, haut] }];
+    }
+    const taille: number[] = m instanceof Voiture ? [...TAILLE] : [...GRUE.taille];
     return [{ au: [p.x, p.y, p.z + CLEARANCE + taille[2] / 2], taille }];
   }
 
   /** Le sol sous un point : la rampe, un plancher encore debout, la terre, ou le fond du trou. */
-  private sol(x: number, y: number, z: number): number {
+  private sol(x: number, y: number, z: number, marche = 0.1): number {
     let h = dansLeTrou(x, y) ? -TROU.fond : 0;
     for (const r of this.rampes) {
       const haut = r.hauteur(x, y);
       if (haut > 0) h = Math.max(h, haut);
     }
-    // Un plancher de la tour juste dessous (on peut atterrir dedans)
-    if (z > 0.8) for (let k = 0; k < 4; k++) if (voxelAt(this.monde.city, x, y, z + 0.1 - k * VOXEL) >= 0) return Math.max(h, (Math.floor((z + 0.1 - k * VOXEL) / VOXEL) + 1) * VOXEL);
+    // Un plancher de la tour, ou un reste de mur assez bas pour l'enjamber
+    if (z > 0.8 || marche > 0.1) for (let k = 0; k < 5; k++) if (voxelAt(this.monde.city, x, y, z + marche - k * VOXEL) >= 0) return Math.max(h, (Math.floor((z + marche - k * VOXEL) / VOXEL) + 1) * VOXEL);
     return h;
   }
 
   pas(dt: number, commandes: (i: number) => Commandes): void {
     this.temps += dt;
     const { monde } = this;
+    for (const c of this.circuits) c.suivre();
     for (const [i, m] of this.tous.entries()) {
       const e = this.etats[i];
+      if (m instanceof Pieton && !this.present(i, m, e)) continue;
       const avant = this.boites(i).map((b) => b.au);
-      const [cap0, tilt0] = [m.heading, m instanceof Car ? m.tilt : 0];
+      const cap0 = m.heading;
+      const q0 = m instanceof Voiture ? m.q.clone() : null;
       m.begin();
       if (e.mort > 0) {
         if (monde.maitre(i) && this.temps > e.mort) this.auDepart(i);
       } else if (!monde.maitre(i)) this.suivre(i, dt);
       else {
         e.cible = null;
-        if (m instanceof Car) this.voiture(i, m, e, dt, commandes(i));
-        else if (m instanceof Bulldozer) this.bull(i, m, e, dt, commandes(i));
-        else this.conduireGrue(i, m, e, dt, commandes(i));
-        this.limites(i, m, e, dt);
+        const k = commandes(i);
+        if (m instanceof Voiture) this.voiture(i, m, e, dt, k);
+        else if (m instanceof Bulldozer) this.bull(i, m, e, dt, k);
+        else if (m instanceof Pieton) this.marcher(i, m, e, dt, k);
+        else this.conduireGrue(i, m, e, dt, k);
+        this.limites(m, dt);
       }
+      if (m instanceof Voiture) m.conducteur = monde.conduit(i);
+      if (m instanceof Pieton || m instanceof Grue) m.animer(dt);
       // Sa boîte dans le solveur glisse d'où il était à où il est ; hors jeu, elle attend loin dessous
-      const [q0, tilt] = [m.heading - cap0, m instanceof Car ? m.tilt : 0];
+      const tourne = angle(m.heading - cap0);
       this.boites(i).forEach((b, k) => {
-        if (e.slots[k] < 0) return;
+        if (!(e.slots[k] >= 0)) return;
         const [a, n] = [avant[k], b.au];
         if (e.mort > 0) return monde.physics.drive(e.slots[k], [500 + 20 * i, 500 + 12 * k, -300], [0, 0, 0, 1], [0, 0, 0], [0, 0, 0]);
         const loin = Math.hypot(n[0] - a[0], n[1] - a[1], n[2] - a[2]) > 3;
-        const [h, t] = [cap0 / 2, -tilt0 / 2];
-        const q = [-Math.sin(h) * Math.sin(t), Math.cos(h) * Math.sin(t), Math.sin(h) * Math.cos(t), Math.cos(h) * Math.cos(t)];
-        const cote = [-Math.sin(cap0), Math.cos(cap0)];
-        const dTilt = -(tilt - tilt0) / dt;
-        monde.physics.drive(e.slots[k], loin ? n : a, q, loin ? [0, 0, 0] : n.map((v, j) => (v - a[j]) / dt), [cote[0] * dTilt, cote[1] * dTilt, loin ? 0 : angle(q0) / dt]);
+        const v = loin ? [0, 0, 0] : n.map((x, j) => (x - a[j]) / dt);
+        if (q0) {
+          const { q } = m as Voiture;
+          const d = q.clone().multiply(q0.clone().invert());
+          const f = (loin ? 0 : 2 / dt) * (d.w < 0 ? -1 : 1);
+          return monde.physics.drive(e.slots[k], loin ? n : a, loin ? q.toArray() : q0.toArray(), v, [d.x * f, d.y * f, d.z * f]);
+        }
+        monde.physics.drive(e.slots[k], loin ? n : a, [0, 0, Math.sin(cap0 / 2), Math.cos(cap0 / 2)], v, [0, 0, loin ? 0 : tourne / dt]);
       });
     }
     this.entreEux(dt);
@@ -193,105 +233,154 @@ export class Parc {
     });
   }
 
-  /** Une voiture : au sol sa conduite, sur une rampe elle monte, au bout elle s'envole. */
-  private voiture(i: number, c: Car, e: Etat, dt: number, k: Commandes): void {
-    const boost = k.boost && e.boost > 0 && k.gaz > 0;
-    e.boost = borne(e.boost + (boost ? -dt * 0.2 : dt * 0.1), 0, 1);
-    const d: Drive = { throttle: k.gaz, steer: k.tourne, handbrake: k.frein, boost };
-    const vite = Math.hypot(c.velocity.length(), e.vz);
-    const n = Math.max(1, Math.ceil((vite * dt) / 0.33));
-    const h = dt / n;
-    let dedans = sweep(this.monde.city, c.position.x, c.position.y, c.heading, CAR_SIZE, c.position.z).length;
-    for (let part = 0; part < n; part++) {
-      const z0 = c.position.z;
-      if (e.vol) {
-        c.fly(h);
-        // Un peu de contrôle en l'air
-        c.yawRate += (k.tourne * 0.7 - c.yawRate) * Math.min(1, h * 1.5);
-        e.vz -= 9.81 * h;
-      } else c.step(h, d);
-      const { x, y } = c.position;
-      const sol = this.sol(x, y, z0);
-      if (sol - z0 > 0.6) {
-        // Le flanc ou le dos d'une rampe, le bord du trou : ça bloque
-        c.undo(0.25);
-        this.blesser(i, c, Math.max(0, vite - 8) * 0.004, new THREE.Vector3(x, y, z0 + 0.5));
-        break;
-      }
-      if (e.vol) {
-        c.position.z = z0 + e.vz * h;
-        if (c.position.z <= sol) {
-          if (e.vz < -5) this.monde.heurt(i, new THREE.Vector3(x, y, sol), -e.vz * 0.6, true);
-          this.blesser(i, c, Math.max(0, -e.vz - 15) * 0.012, new THREE.Vector3(x, y, sol + 0.3));
-          c.position.z = sol;
-          e.vz = 0;
-          e.vol = false;
-        }
-      } else if (sol >= z0 - Math.max(0.12, 1.3 * PENTE * Math.abs(c.speed) * h)) {
-        c.position.z = sol;
-        e.vz = (sol - z0) / h;
-      } else {
-        // Plus rien dessous : elle part avec la montée qu'elle avait
-        e.vol = true;
-        e.vz = borne(e.vz, 0, PENTE * Math.abs(c.speed) * 1.05);
-        c.position.z = z0 + e.vz * h;
-      }
-      const pente = e.vol ? Math.atan2(e.vz, Math.max(6, c.velocity.length())) * 0.6 : Math.atan(borne(e.vz / Math.max(1, c.velocity.length()), -PENTE, PENTE)) * Math.sign(c.speed || 1);
-      c.tilt += (pente - c.tilt) * Math.min(1, h * (e.vol ? 2 : 14));
-      const touche = sweep(this.monde.city, c.position.x, c.position.y, c.heading, CAR_SIZE, c.position.z);
-      if (touche.length && touche.length <= dedans) {
-        dedans = touche.length;
-        continue;
-      }
-      if (touche.length && !this.percuter(i, c, e, touche)) {
-        c.undo(0.2);
-        break;
-      }
+  /** Un joueur à pied n'est là que si quelqu'un marche ; sa boîte dans le solveur aussi. */
+  private present(i: number, p: Pieton, e: Etat): boolean {
+    const la = this.monde.conduit(i);
+    p.object.visible = la && e.mort <= 0;
+    if (la && !e.slots.length) e.slots = this.boites(i).map((b) => this.monde.physics.vehicle(b.taille, b.au));
+    if (!la && e.slots.length) {
+      for (const s of e.slots) if (s >= 0) this.monde.physics.release(s);
+      e.slots = [];
     }
-    if (c.position.z < -3) this.perdre(i, e);
+    return la;
   }
 
-  /** La voiture rentre dans des cubes debout : elle passe à travers si elle a assez d'élan. */
-  private percuter(i: number, c: Car, e: Etat, touche: number[]): boolean {
+  /** Une voiture : la conduite des autres jeux (conduite.ts), et ce qu'elle percute de la tour. */
+  private voiture(i: number, c: Voiture, e: Etat, dt: number, k: Commandes): void {
+    const conduite = this.monde.conduit(i);
+    c.allumee = k.boost && c.roquette > 0;
+    const vite = Math.hypot(c.velocity.length(), c.vz);
+    const n = Math.max(1, Math.min(6, Math.ceil((vite * dt) / 0.35)));
+    const h = dt / n;
+    const touches = () => (Math.hypot(c.position.x, c.position.y) > 150 ? [] : sweep(this.monde.city, c.position.x, c.position.y, c.heading, TAILLE, c.position.z));
+    let dedans = touches().length;
+    const avant = new THREE.Vector3();
+    for (let part = 0; part < n; part++) {
+      avant.copy(c.position);
+      c.piloter(h, { gaz: k.gaz, tourne: k.tourne, frein: k.frein || !conduite }, conduite);
+      this.circuits[i].world.step(h);
+      c.apres(h);
+      const touche = touches();
+      if (touche.length > dedans && !this.percuter(i, c, touche)) {
+        c.bloquer(avant, 0.25);
+        break;
+      }
+      dedans = Math.min(dedans, touche.length);
+    }
+    e.vol = !c.auSol;
+    e.vz = c.vz;
+    if (c.cogne > 2.5) this.monde.bouclier(i, new THREE.Vector3(c.position.x + Math.cos(c.heading) * 2, c.position.y + Math.sin(c.heading) * 2, c.position.z + 0.7), c.cogne);
+    c.cogne = 0;
+    const { x, y, z } = c.position;
+    // Le dessus du bouclier repousse vers le bord : pas moyen de s'y garer
+    if (c.auSol && Math.abs(z - ZONE.haut) < 0.6 && profondeur(x, y, 1) > 0) {
+      const [dx, dy] = [x - (ZONE.x0 + ZONE.x1) / 2, y - (ZONE.y0 + ZONE.y1) / 2];
+      const d = Math.hypot(dx, dy) || 1;
+      c.position.x += (dx / d) * 3 * dt;
+      c.position.y += (dy / d) * 3 * dt;
+    }
+    if (z < 1 && c.auSol && this.temps - e.plaque > 0.9)
+      for (const [px, py, cap] of PLAQUES) {
+        const [dx, dy, cs, sn] = [x - px, y - py, Math.cos(cap), Math.sin(cap)];
+        if (Math.abs(dx * cs + dy * sn) > PLAQUE.long / 2 + 1 || Math.abs(-dx * sn + dy * cs) > PLAQUE.large / 2 + 0.6) continue;
+        e.plaque = this.temps;
+        const f = c.forward.multiplyScalar(Math.sign(c.speed || 1) * ELAN);
+        c.lancer(c.velocity.x + f.x, c.velocity.y + f.y, c.vz);
+        this.monde.elan(i, 'plaque');
+      }
+    // Sur le toit : elle se remet sur ses roues toute seule
+    e.toit = c.renversee && vite < 4 ? e.toit + dt : 0;
+    if (e.toit > 1.5) {
+      e.toit = 0;
+      c.place(x, y, c.heading, Math.max(0, z) + 0.4);
+    }
+    if (z < FOND) this.perdre(i, e);
+  }
+
+  /** La voiture rentre dans des cubes debout : elle passe à travers si elle a assez d'élan, sinon elle les entame. */
+  private percuter(i: number, c: Voiture, touche: number[]): boolean {
     const { city } = this.monde;
-    const v = Math.hypot(c.velocity.length(), e.vz);
+    const v = Math.hypot(c.velocity.length(), c.vz);
     let masse = 0;
     const nez = new THREE.Vector3();
     for (const u of touche) {
-      const m = city.material[u];
-      masse += isGlass(m) ? 6 : m === Mat.Leaf ? 2 : 24;
+      masse += poids(city.material[u]);
       nez.x += city.position[3 * u] / touche.length;
       nez.y += city.position[3 * u + 1] / touche.length;
       nez.z += city.position[3 * u + 2] / touche.length;
     }
-    const garde = CAR_MASS / (CAR_MASS + 0.55 * masse);
-    if (v * garde < 3.5) {
-      if (v > 2) this.monde.heurt(i, nez, v, false);
-      this.blesser(i, c, Math.max(0, v - 5) * 0.011, nez);
-      return false;
+    const garde = MASSE / (MASSE + 0.55 * masse);
+    const cm = (a: number) => Math.round(a * 100) / 100;
+    const f = new THREE.Vector2(c.velocity.x, c.velocity.y).normalize();
+    const passe = v * garde > 5;
+    if (v < 6) {
+      if (!passe && v > 2) this.monde.heurt(i, nez, v, false);
+      if (!passe) return false;
     }
     // Plus elle va vite, plus le trou est gros
-    const f = c.velocity.clone().normalize();
-    const gros = 0.95 + borne((v - 10) / 32, 0, 1) * 1.15;
-    const cm = (a: number) => Math.round(a * 100) / 100;
+    const gros = (0.72 + borne((v - 10) / 40, 0, 1) * 1.1) * (passe ? 1 : 0.9);
     const coups: Coup[] = [[cm(nez.x), cm(nez.y), cm(nez.z), cm(gros), cm(v * 0.5), 0.15, 0]];
-    for (const o of [-0.8, 0.8]) coups.push([cm(nez.x - f.y * o), cm(nez.y + f.x * o), cm(nez.z), cm(Math.max(0.9, gros * 0.75)), cm(v * 0.45), 0.12, 0]);
+    if (passe) for (const o of [-0.8, 0.8]) coups.push([cm(nez.x - f.y * o), cm(nez.y + f.x * o), cm(nez.z), cm(Math.max(0.7, gros * 0.75)), cm(v * 0.45), 0.12, 0]);
     this.monde.frapper(coups, i);
-    this.monde.heurt(i, nez, v, true);
-    c.velocity.multiplyScalar(garde);
-    e.vz *= garde;
-    this.blesser(i, c, v * (1 - garde) * 0.008, nez);
-    return e.mort === 0;
+    this.monde.heurt(i, nez, v, passe);
+    if (passe) c.ralentir(garde);
+    return passe;
   }
 
-  blesser(i: number, c: Car, part: number, at: THREE.Vector3): void {
-    const e = this.etats[i];
-    if (e.mort > 0 || c.health <= 0 || part < 0.01) return;
-    c.hurt(part, at);
-    if (c.health > 0) return;
-    this.hors(i, 3);
-    this.monde.exploser(i, new THREE.Vector3(c.position.x, c.position.y, c.position.z + 0.7));
+  /** Un joueur à pied : il marche, court, saute, et pousse les gravats avec sa pelle. Le bouclier ne l'arrête pas. */
+  private marcher(i: number, p: Pieton, e: Etat, dt: number, k: Commandes): void {
+    const cap = k.cap ?? p.heading;
+    const [c, s] = [Math.cos(cap), Math.sin(cap)];
+    const veut = new THREE.Vector2(c * k.gaz - s * k.tourne, s * k.gaz + c * k.tourne);
+    const l = veut.length();
+    if (l > 0) {
+      veut.multiplyScalar((k.boost ? PIETON.course : PIETON.marche) / l);
+      const tour = angle(Math.atan2(veut.y, veut.x) - p.heading);
+      p.yawRate = borne(tour * 10, -7, 7);
+    } else p.yawRate = 0;
+    p.heading += p.yawRate * dt;
+    p.velocity.lerp(veut, 1 - Math.exp(-dt * (e.vol ? 1.5 : 10)));
+    const dans = (x: number, y: number, z: number) => sweep(this.monde.city, x, y, 0, [0.6, 0.6, 1.6], z).length;
+    const { x, y, z } = p.position;
+    const deja = dans(x, y, z);
+    // Un axe après l'autre : il glisse le long des murs
+    for (const axe of ['x', 'y'] as const) {
+      const old = p.position[axe];
+      p.position[axe] += p.velocity[axe] * dt;
+      const sol = this.sol(p.position.x, p.position.y, p.position.z, 0.6);
+      const haut = Math.max(p.position.z, sol);
+      if (sol - p.position.z > 0.75 || dans(p.position.x, p.position.y, haut) > deja) {
+        p.position[axe] = old;
+        p.velocity[axe] = 0;
+      }
+    }
+    const sol = this.sol(p.position.x, p.position.y, p.position.z, 0.6);
+    if (!e.vol && k.frein) {
+      e.vol = true;
+      e.vz = 5.4;
+    }
+    if (e.vol || sol < z - 0.5) {
+      e.vol = true;
+      e.vz -= 9.81 * dt;
+      p.position.z += e.vz * dt;
+      if (p.position.z <= sol && e.vz <= 0) {
+        p.position.z = sol;
+        e.vz = 0;
+        e.vol = false;
+      }
+    } else p.position.z += (sol - p.position.z) * Math.min(1, dt * 15);
+    p.enLair = e.vol;
+    if (p.position.z < FOND) this.perdre(i, e);
   }
+  /** Le grand coup de pelle : d'où part la poussée. */
+  coupDePelle(i: number): number[] | null {
+    const p = this.tous[i];
+    if (!(p instanceof Pieton) || p.coup > 0 || this.etats[i].mort) return null;
+    p.coup = 0.7;
+    const f = p.forward;
+    return [p.position.x + f.x * 0.2, p.position.y + f.y * 0.2, p.position.z + 0.1];
+  }
+
   private perdre(i: number, e: Etat): void {
     if (e.mort > 0) return;
     this.hors(i, 2);
@@ -308,22 +397,25 @@ export class Parc {
     const { city, tours } = this.monde;
     // Chargé, il ralentit
     const force = 1 / (1 + e.charge / 700);
-    const boite = (de: number, long: number, large: number) => {
+    b.leve = borne(b.leve + k.b * dt * 0.9, 0, 1);
+    const boite = (de: number, long: number, large: number, haut = 0) => {
       const f = b.forward;
-      return sweep(city, b.position.x + f.x * de, b.position.y + f.y * de, b.heading, [long, large, 2.3], b.position.z);
+      return sweep(city, b.position.x + f.x * de, b.position.y + f.y * de, b.heading, [long, large, 2.3], b.position.z + haut);
     };
-    const debout = () => [...boite(-0.2, 4.6, 3.4), ...boite(4, 2.2, 6.6)];
+    const debout = () => [...boite(-0.4, 5.4, 4.7), ...boite(3.9, 2.2, 6.2, b.leve * BULL.leve)];
     const dedans = debout().length;
+    const zone0 = this.dansZone(b, BULL_RECT);
     b.avancer(dt, k.gaz, k.tourne, (k.boost ? 10 : 8) * force, 1.05);
+    if (this.buter(i, b, BULL_RECT, zone0)) return;
     e.effort = Math.min(1, e.charge / 300) * Math.min(1, Math.abs(b.speed) / 2);
     const chute = this.sol(b.position.x, b.position.y, b.position.z);
     if (chute < b.position.z - 0.3) {
       e.vz -= 9.81 * dt;
       b.position.z += e.vz * dt;
-      if (b.position.z < -3) return this.perdre(i, e);
+      if (b.position.z < FOND) return this.perdre(i, e);
     } else {
       e.vz = 0;
-      if (chute - b.position.z > 0.4 || this.surRampe(b.position, b.heading, 5, 3)) return b.undo();
+      if (chute - b.position.z > 0.4 || this.surRampe(b.position, b.heading, 6, 4.4)) return b.undo();
       b.position.z = Math.max(0, chute);
     }
     const touche = debout();
@@ -356,14 +448,16 @@ export class Parc {
   private conduireGrue(i: number, g: Grue, e: Etat, dt: number, k: Commandes): void {
     const long = GRUE.taille[0];
     const dedans = sweep(this.monde.city, g.position.x, g.position.y, g.heading, [...GRUE.taille]).length;
+    const zone0 = this.dansZone(g, GRUE_RECT);
     g.avancer(dt, k.gaz, k.tourne, 6.5, 0.7);
+    this.buter(i, g, GRUE_RECT, zone0);
     if (dansLeTrou(g.position.x, g.position.y)) {
       e.vz -= 9.81 * dt;
       g.position.z += e.vz * dt;
-      if (g.position.z < -3) this.perdre(i, e);
+      if (g.position.z < FOND) this.perdre(i, e);
       return;
     }
-    if (sweep(this.monde.city, g.position.x, g.position.y, g.heading, [...GRUE.taille]).length > dedans || this.surRampe(g.position, g.heading, long, 3)) g.undo();
+    if (sweep(this.monde.city, g.position.x, g.position.y, g.heading, [...GRUE.taille]).length > dedans || this.surRampe(g.position, g.heading, long, 4)) g.undo();
     g.fleche = angle(g.fleche + k.a * dt * 0.8);
     g.portee = borne(g.portee + k.b * dt * 7, GRUE.portee[0], GRUE.portee[1]);
     const veut = g.tient >= 0 ? RAMPE.haut + 3.2 : 7;
@@ -380,7 +474,7 @@ export class Parc {
     const g = this.grue;
     if (g.tient >= 0) {
       const { x, y } = this.rampes[g.tient].position;
-      if (dansLeTrou(x, y, 4) || Math.hypot(x, y) > LIMITE - 6) return 'non';
+      if (dansLeTrou(x, y, 4) || profondeur(x, y, 5.6) > 0 || Math.hypot(x, y) > LIMITE - 6) return 'non';
       const autre = this.rampes[1 - g.tient];
       if (Math.hypot(autre.position.x - x, autre.position.y - y) < RAMPE.large) return 'non';
       this.lacher();
@@ -406,6 +500,27 @@ export class Parc {
     this.grue.tient = -1;
   }
 
+  /** De combien (m) un engin (son rectangle : arrière, avant, demi-largeur) mord sur la zone du bouclier. */
+  private dansZone(m: Machine, [u0, u1, w]: readonly number[]): number {
+    const [c, s] = [Math.cos(m.heading), Math.sin(m.heading)];
+    const [u, l] = [(u0 + u1) / 2, (u1 - u0) / 2];
+    const [x, y] = [m.position.x + u * c, m.position.y + u * s];
+    const [ex, ey] = [Math.abs(c) * l + Math.abs(s) * w, Math.abs(s) * l + Math.abs(c) * w];
+    return Math.min(x + ex - ZONE.x0, ZONE.x1 + ex - x, y + ey - ZONE.y0, ZONE.y1 + ey - y);
+  }
+  /** Le bouclier arrête l'engin s'il s'y enfonce plus qu'avant ce pas. */
+  private buter(i: number, m: Grue | Bulldozer, rect: readonly number[], avant: number): boolean {
+    if (this.dansZone(m, rect) <= Math.max(0, avant)) return false;
+    const v = Math.abs(m.speed);
+    m.undo();
+    const f = m.forward;
+    if (v > 0.6 && this.temps - this.etats[i].dernierLourd > 1) {
+      this.etats[i].dernierLourd = this.temps;
+      this.monde.bouclier(i, new THREE.Vector3(borne(m.position.x + f.x * rect[1], ZONE.x0, ZONE.x1), borne(m.position.y + f.y * rect[1], ZONE.y0, ZONE.y1), 1.5), v);
+    }
+    return true;
+  }
+
   /** Une rampe posée sous l'emprise d'un engin (long × large). */
   private surRampe(p: THREE.Vector3, cap: number, long: number, large: number): boolean {
     const [c, s] = [Math.cos(cap), Math.sin(cap)];
@@ -413,7 +528,7 @@ export class Parc {
     return false;
   }
 
-  private limites(i: number, m: Machine, e: Etat, dt: number): void {
+  private limites(m: Machine, dt: number): void {
     const { x, y } = m.position;
     const r = Math.hypot(x, y);
     if (r > LIMITE) {
@@ -421,26 +536,37 @@ export class Parc {
       m.position.y *= LIMITE / r;
       m.velocity.multiplyScalar(Math.exp(-dt * 6));
     }
-    // Près du bord, le trou noir tire un peu
-    const [dx, dy] = [TROU.x - x, TROU.y - y];
-    const d = Math.hypot(dx, dy);
-    if (d < TROU.demi + 5 && i < 2 && !e.vol) {
-      m.position.x += (dx / d) * 1.5 * dt;
-      m.position.y += (dy / d) * 1.5 * dt;
-    }
+  }
+  /** Les roquettes au sol : la première voiture qui passe la prend sur son toit. Tous les ordinateurs le voient pareil. */
+  ramasser(): void {
+    ROQUETTES.forEach(([x, y], k) => {
+      if (this.temps < this.roquettes[k]) return;
+      for (const [i, c] of this.voitures.entries()) {
+        if (this.etats[i].mort || Math.hypot(c.position.x - x, c.position.y - y) > 3.2 || c.position.z > 2) continue;
+        if (c.roquette >= ROQUETTE.duree * 0.95) continue;
+        this.roquettes[k] = this.temps + 12;
+        if (this.monde.maitre(i)) {
+          c.roquette = ROQUETTE.duree;
+          this.monde.elan(i, 'roquette');
+        }
+        break;
+      }
+    });
   }
 
   /** Les engins ne se traversent pas : chacun s'écarte, et la vitesse passe de l'un à l'autre. */
   private entreEux(dt: number): void {
     for (let i = 0; i < this.tous.length; i++)
       for (let j = 0; j < this.tous.length; j++) {
-        if (i === j || !this.monde.maitre(i) || this.etats[i].mort || this.etats[j].mort) continue;
+        if (i === j || (i >= ENGINS && !this.monde.conduit(i)) || (j >= ENGINS && !this.monde.conduit(j)) || !this.monde.maitre(i) || this.etats[i].mort || this.etats[j].mort) continue;
         const [a, b] = [this.tous[i], this.tous[j]];
         const [dx, dy] = [a.position.x - b.position.x, a.position.y - b.position.y];
         const d = Math.hypot(dx, dy) || 0.01;
         const trop = RAYON[i] + RAYON[j] - d;
         if (trop <= 0 || Math.abs(a.position.z - b.position.z) > 2.2) continue;
-        const part = i < 2 ? (j < 2 ? 0.5 : 1) : j < 2 ? 0 : 0.5;
+        // Le plus léger s'écarte : le piéton devant tout le monde, la voiture devant les engins
+        const rang = (n: number) => (n >= ENGINS ? 0 : n < 2 ? 1 : 2);
+        const part = rang(i) < rang(j) ? 1 : rang(i) > rang(j) ? 0 : 0.5;
         if (!part) continue;
         const [ux, uy] = [dx / d, dy / d];
         a.position.x += ux * trop * part;
@@ -449,6 +575,10 @@ export class Parc {
         if (choc >= 0) continue;
         a.velocity.x -= ux * choc * 0.7;
         a.velocity.y -= uy * choc * 0.7;
+        if (i >= ENGINS && choc < -7) {
+          this.etats[i].vz = Math.min(8, -choc * 0.4);
+          this.etats[i].vol = true;
+        }
         if (choc < -4) this.monde.heurt(i, new THREE.Vector3((a.position.x + b.position.x) / 2, (a.position.y + b.position.y) / 2, a.position.z + 0.7), -choc, false);
         if (j < 2) this.monde.bousculer(j, -ux * trop * 0.3, -uy * trop * 0.3, ux * choc * 0.5, uy * choc * 0.5);
         void dt;
@@ -467,10 +597,10 @@ export class Parc {
     const m = this.tous[i];
     const e = this.etats[i];
     const r = (v: number) => Math.round(v * 1000) / 1000;
-    const vals = [m.position.x, m.position.y, m.position.z, m.heading, m.velocity.x, m.velocity.y, e.vol ? e.vz : 0, m.yawRate];
-    if (m instanceof Car) vals.push(m.tilt, m.health, m.steer, m.skid, m.revs, e.boost);
+    const vals = [m.position.x, m.position.y, m.position.z, m.heading, m.velocity.x, m.velocity.y, e.vol ? e.vz || 0.01 : 0, m.yawRate];
+    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0);
     if (m instanceof Grue) vals.push(m.fleche, m.portee, m.crochet, m.tient);
-    if (m instanceof Bulldozer) vals.push(e.effort);
+    if (m instanceof Bulldozer) vals.push(e.effort, m.leve);
     return e.mort > 0 ? { i, e: vals.map(r), m: r(e.mort - this.temps) } : { i, e: vals.map(r) };
   }
   recevoir(p: Pose, tout = false): void {
@@ -486,7 +616,6 @@ export class Parc {
     if (e.mort > 0) {
       e.mort = 0;
       m.object.visible = true;
-      if (m instanceof Car) m.repair();
       m.place(x, y, cap);
     }
     if (tout || Math.hypot(m.position.x - x, m.position.y - y) > 12) {
@@ -494,16 +623,19 @@ export class Parc {
       m.position.z = z;
       m.begin();
     }
-    e.cible = { p: new THREE.Vector3(x, y, z), v: new THREE.Vector3(vx, vy, vz), cap, w, tilt: 0, vieux: 0 };
-    if (m instanceof Car) {
-      e.cible.tilt = p.e[8];
-      const sante = p.e[9];
-      if (sante < m.health - 0.01) m.hurt(m.health - sante, new THREE.Vector3(m.position.x + Math.cos(cap) * 2, m.position.y + Math.sin(cap) * 2, m.position.z + 0.6));
-      else if (sante > m.health + 0.01) m.repair();
-      [m.steer, m.skid, m.revs, e.boost] = p.e.slice(10);
-      e.vol = vz !== 0;
+    e.cible = { p: new THREE.Vector3(x, y, z), v: new THREE.Vector3(vx, vy, vz), cap, w, q: null, vieux: 0 };
+    e.vol = vz !== 0;
+    e.vz = vz;
+    if (m instanceof Voiture) {
+      const v = p.e.slice(8);
+      e.cible.q = new THREE.Quaternion(v[0], v[1], v[2], v[3]).normalize();
+      [m.steer, m.skid, m.revs, m.gear] = v.slice(4);
+      m.freine = v[8] > 0;
+      m.roquette = v[9];
+      m.allumee = v[10] > 0;
+      m.auSol = !e.vol;
     } else if (m instanceof Grue) [m.fleche, m.portee, m.crochet, m.tient] = p.e.slice(8);
-    else e.effort = p.e[8];
+    else if (m instanceof Bulldozer) [e.effort, m.leve] = p.e.slice(8);
   }
   private suivre(i: number, dt: number): void {
     const { cible } = this.etats[i];
@@ -521,9 +653,12 @@ export class Parc {
     m.heading += angle(cible.cap - m.heading) * k;
     m.velocity.set(cible.v.x, cible.v.y);
     m.yawRate = cible.w;
-    if (m instanceof Car) {
-      m.tilt += (cible.tilt - m.tilt) * k;
-      m.roll += (m.speed / 0.34) * dt;
+    if (m instanceof Pieton) m.enLair = this.etats[i].vol;
+    if (m instanceof Voiture) {
+      if (cible.q) m.q.slerp(cible.q, k);
+      m.roll += (m.speed / 0.36) * dt;
+      m.vz = cible.v.z;
+      m.imposer();
     }
     if (m instanceof Grue && m.tient >= 0) {
       const p = m.auCrochet();
@@ -541,10 +676,11 @@ export class Parc {
   gravatsDevant(physics: CityPhysics): number[] {
     const zones = this.tous
       .map((m, i) => ({ m, i, bull: m instanceof Bulldozer }))
-      .filter(({ m, i }) => !this.etats[i].mort && (m.velocity.length() > 0.4 || Math.abs(m.yawRate) > 0.1))
+      .filter(({ m, i }) => !this.etats[i].mort && (i < ENGINS || this.monde.conduit(i)) && (m.velocity.length() > 0.4 || Math.abs(m.yawRate) > 0.1))
       .map(({ m, bull, i }) => {
         const v = i < 2 ? Math.min(3.5, m.velocity.length() * 0.12) : 0.4;
-        return bull ? { m, bull, u0: -2.9, u1: BULL.devant.au + BULL.devant.long / 2, v: BULL.devant.large / 2, z: BULL.taille[2] } : { m, bull, u0: i < 2 ? -2.6 : -4.2, u1: (i < 2 ? 2.6 : 4.2) + v, v: i < 2 ? 1.4 : 1.9, z: 1.6 };
+        if (m instanceof Pieton) return { m, bull, u0: -0.4, u1: 2.1, v: 1.5, z: 1.6 };
+        return bull ? { m, bull, u0: -3.3, u1: BULL.devant.au + BULL.devant.long / 2, v: BULL.devant.large / 2, z: BULL.taille[2] } : { m, bull, u0: i < 2 ? -2.4 : -5, u1: (i < 2 ? 2.4 : 5) + v, v: i < 2 ? 1.4 : 2.5, z: 1.6 };
       });
     const out: number[] = [];
     if (!zones.length) return out;

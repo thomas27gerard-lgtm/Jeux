@@ -729,6 +729,9 @@ export class CityRenderer {
     let procedural = concrete as unknown as Vec3;
     procedural = select(is(Mat.Leaf), leaf, procedural) as unknown as Vec3;
     procedural = select(is(Mat.Wood), wood, procedural) as unknown as Vec3;
+    // (Démolition à 6: the red columns and the yellow blocks, painted plain)
+    const peint = is(Mat.Rouge).or(is(Mat.Jaune));
+    procedural = select(peint, rgb, procedural) as unknown as Vec3;
     procedural = select(is(Mat.Brick), brick, procedural) as unknown as Vec3;
     procedural = select(is(Mat.Roof), gravel, procedural) as unknown as Vec3;
     procedural = select(glassy, glassColour, procedural) as unknown as Vec3;
@@ -769,7 +772,7 @@ export class CityRenderer {
       for (const m of [Mat.Brick, Mat.Plaster, Mat.Trim, Mat.Roof, Mat.Steel] as Mat[]) base = select(is(m), baseColour(m), base) as unknown as Vec3;
       const tint = rgb.div(base.max(0.05));
       const shade = arm.r.mul(0.5).add(0.5).mul(select(finished, float(1), float(0.8))).mul(select(is(Mat.Roof), float(0.5), float(1)));
-      const textured = glassy.or(is(Mat.Steel)).or(is(Mat.Leaf)).or(is(Mat.Wood)).not();
+      const textured = glassy.or(is(Mat.Steel)).or(is(Mat.Leaf)).or(is(Mat.Wood)).or(peint).not();
       albedo = select(textured, diffuse.rgb.mul(tint).mul(shade), procedural) as unknown as Vec3;
       const n = bump.rgb.mul(2).sub(1);
       const bumped = normalize(tangent.mul(n.x).add(bitangent.mul(n.y)).add(ln.mul(n.z)));
@@ -790,7 +793,7 @@ export class CityRenderer {
     const age = this.heatClock.sub(burnt).max(0);
     const heat = exp(age.mul(-1 / 0.8)).mul(6).add(exp(age.mul(-1 / 5)).mul(0.7));
     const glow = mix(vec3(1, 0.2, 0.03), vec3(1, 0.72, 0.4), exp(age.mul(-2.5))).mul(heat);
-    material.emissiveNode = select(is(Mat.Neon), rgb.mul(1.4), lit).add(glow) as unknown as THREE.Node<'color'>;
+    material.emissiveNode = select(is(Mat.Neon), rgb.mul(1.4), select(peint, rgb.mul(0.22), lit)).add(glow) as unknown as THREE.Node<'color'>;
   }
 
   /** The ground: streets, pavements and plazas drawn from world position (city grid of world.ts). */
@@ -833,13 +836,39 @@ export class CityRenderer {
     pmrem.dispose();
   }
 
-  /** (Démolition à 6) A square pit through the ground, `half` m either side of (x, y). */
-  digPit(x: number, y: number, half: number): void {
+  /** (Démolition à 6) A round pit through the ground, `radius` m round (x, y). */
+  digPit(x: number, y: number, radius: number): void {
     const F = 4000;
     const shape = new THREE.Shape([new THREE.Vector2(-F, -F), new THREE.Vector2(F, -F), new THREE.Vector2(F, F), new THREE.Vector2(-F, F)]);
-    shape.holes.push(new THREE.Path([new THREE.Vector2(x - half, y - half), new THREE.Vector2(x - half, y + half), new THREE.Vector2(x + half, y + half), new THREE.Vector2(x + half, y - half)]));
+    shape.holes.push(new THREE.Path(Array.from({ length: 72 }, (_, k) => new THREE.Vector2(x + radius * Math.cos((-k * Math.PI) / 36), y + radius * Math.sin((-k * Math.PI) / 36)))));
     this.groundMesh.geometry.dispose();
     this.groundMesh.geometry = new THREE.ShapeGeometry(shape);
+  }
+
+  /** (Démolition à 6) The ground painted by `colour` (a node of the world position), as rough as `rough`. */
+  setFloor(colour: unknown, rough: number): void {
+    const material = this.groundMaterial!;
+    material.colorNode = colour as THREE.Node<'color'>;
+    material.roughness = rough;
+    material.needsUpdate = true;
+  }
+
+  /** (Démolition à 6) Indoors: light from all round, the ceiling's rows of lamps in the reflections, no sky. */
+  setHall(ambient: number, tint: THREE.Color): void {
+    const env = new THREE.Scene();
+    const dome = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide });
+    const dir = normalize(positionLocal);
+    const up = dir.z.max(0.02);
+    const rows = smoothstep(0.35, 0.45, abs(fract(dir.x.div(up).mul(1.5)).sub(0.5))).mul(smoothstep(0.35, 0.7, dir.z));
+    const wall = mix(vec3(0.3, 0.31, 0.33), vec3(0.42, 0.44, 0.48), smoothstep(-0.1, 0.6, dir.z));
+    dome.colorNode = wall.add(vec3(1, 0.98, 0.94).mul(rows.mul(3))).mul(vec3(tint.r, tint.g, tint.b)) as unknown as THREE.Node<'color'>;
+    env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 64, 32), dome));
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const target = pmrem.fromScene(env, 0.02);
+    this.scene.environment?.dispose();
+    this.scene.environment = target.texture;
+    this.scene.environmentIntensity = ambient;
+    pmrem.dispose();
   }
 
   /** Draw the city's street grid on the ground. */
