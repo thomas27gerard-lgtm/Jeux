@@ -341,7 +341,6 @@ export class Labo {
     // Quatre gyrophares orange autour du trou
     const noir = mat({ color: 0x222222 });
     const orange = mat({ color: 0xff7a00, emissive: 0xff6a00, emissiveIntensity: 2.5 });
-    const rayon = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.05, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
     for (let k = 0; k < 4; k++) {
       const a = Math.PI / 4 + (k * Math.PI) / 2;
       const [x, y] = [TROU.x + Math.cos(a) * (TROU.demi + 2.2), TROU.y + Math.sin(a) * (TROU.demi + 2.2)];
@@ -349,10 +348,8 @@ export class Labo {
       poteau.position.set(x, y, 1);
       const lampe = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.4, 12).rotateX(Math.PI / 2), orange);
       lampe.position.set(x, y, 2.2);
-      const f = new THREE.Mesh(new THREE.ConeGeometry(0.9, 5, 12, 1, true).rotateZ(Math.PI / 2).translate(2.6, 0, 0), rayon);
-      f.position.set(x, y, 2.2);
-      this.object.add(poteau, lampe, f);
-      this.gyros.push(f);
+      this.object.add(poteau, lampe);
+      this.gyros.push(lampe);
     }
   }
 
@@ -411,7 +408,7 @@ export class Labo {
       c.pitch.rotation.x += (-Math.atan2(dy, Math.hypot(dx, dz)) - c.pitch.rotation.x) * Math.min(1, dt * 4);
       c.rec.visible = Math.sin(t * 5) > -0.3;
     }
-    this.gyros.forEach((f, k) => (f.rotation.z = t * 4 + k));
+    this.gyros.forEach((l, k) => l.scale.setScalar(1 + 0.25 * Math.max(0, Math.sin(t * 6 + k * 1.6))));
     this.oeil.emissiveIntensity = 1 + Math.sin(t * 1.5) * 0.25;
     this.roquettes.forEach((r, k) => {
       r.visible = temps >= prises[k];
