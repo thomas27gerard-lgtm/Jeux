@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# statue de Thomas : elle reste sur son PC (le dépôt GitHub est public)
+src/modeles/*.glb
