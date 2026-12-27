@@ -60,6 +60,8 @@ export interface Monde {
   lourd(i: number): void;
   /** L'engin bute contre le bouclier bleu. */
   bouclier(i: number, at: THREE.Vector3, vitesse: number): void;
+  /** Une voiture est tombée dans la zone bleue : elle repart du départ. */
+  renvoyer(i: number, at: THREE.Vector3): void;
   /** Une plaque de boost, une roquette ramassée. */
   elan(i: number, quoi: 'plaque' | 'roquette' | 'belier'): void;
   /** Impossible de la dégager : elle explose, et une neuve attend au départ. */
@@ -335,18 +337,13 @@ export class Parc {
       e.perche = 0;
       return;
     }
-    // Le dessus du bouclier repousse vers le bord : pas moyen de s'y garer
-    if (c.auSol && Math.abs(z - ZONE.bas - ZONE.haut) < 0.6 && profondeur(x, y, 1) > 0) {
-      const [dx, dy] = [x - (ZONE.x0 + ZONE.x1) / 2, y - (ZONE.y0 + ZONE.y1) / 2];
-      const d = Math.hypot(dx, dy) || 1;
-      c.position.x += (dx / d) * 3 * dt;
-      c.position.y += (dy / d) * 3 * dt;
-    }
-    // Au sol à l'intérieur du bouclier : il la repousse dehors, par le côté le plus proche
-    if (z < 2.5 && ZONE.bas < 1.5 && profondeur(x, y) > 0) {
-      const [rx, ry] = [x - (ZONE.x0 + ZONE.x1) / 2, y - (ZONE.y0 + ZONE.y1) / 2];
-      const [dx, dy] = Math.abs(rx) > Math.abs(ry) ? [Math.sign(rx), 0] : [0, Math.sign(ry)];
-      if (c.velocity.x * dx + c.velocity.y * dy < 7) c.lancer(c.velocity.x + dx * 22 * dt, c.velocity.y + dy * 22 * dt, c.vz);
+    // Le dessus du bouclier ne porte pas : elle passe au travers et repart aussitôt du départ. (La cage monte jusqu'en
+    // haut et on y entre par ses trous : là, c'est en touchant le bas)
+    const toit = ZONE.sorte === 'cage' ? 1.6 : ZONE.bas + ZONE.haut - 0.9;
+    if (profondeur(x, y) > 0 && z < toit && z > ZONE.bas - 1) {
+      this.monde.renvoyer(i, new THREE.Vector3(x, y, z + 0.7));
+      this.auDepart(i);
+      return;
     }
     if (z < 1 && c.auSol && this.temps - e.plaque > 0.9)
       for (const [px, py, cap] of PLAQUES) {

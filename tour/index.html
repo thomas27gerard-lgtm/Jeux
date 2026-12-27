@@ -175,6 +175,8 @@
       #compteur .barre { height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); margin-top: 7px; overflow: hidden; }
       #compteur .barre div { height: 100%; background: #5ac8fa; }
       #compteur .barre.sante div { background: #7ddc6a; }
+      #sang { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+      #sang canvas { position: absolute; }
       #annonce { position: absolute; top: 21%; width: 100%; box-sizing: border-box; padding: 0 12vw; text-wrap: balance; text-align: center; font-size: clamp(20px, 2.4vw, 36px); font-weight: 800; opacity: 0; transition: opacity .25s; }
       #gros { position: absolute; top: 34%; width: 100%; text-align: center; font-size: 120px; font-weight: 900; opacity: 0; }
       #images { position: absolute; top: 16px; right: 16px; font-size: 12px; opacity: .65; text-align: right; }
@@ -197,6 +199,7 @@
       </div>
     </div>
     <canvas id="view"></canvas>
+    <div id="sang"></div>
     <div id="hud" class="cache">
       <div id="but" class="bloc">
         <div class="jauge cache" id="jsiege"><span>Archers</span><i><b id="jarchers" style="background:#e2574c"></b></i><span id="tarchers"></span></div>

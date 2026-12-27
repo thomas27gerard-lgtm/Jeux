@@ -107,16 +107,16 @@ export class CarMesh {
     for (const sx of [-1, 1]) { const sill = new THREE.Mesh(new RoundedBoxGeometry(0.08, 0.1, 1.55, 2, 0.03), S.plastic); sill.position.set(sx * (W / 2 + 0.07), -0.22, -0.0); g.add(sill); }
 
     // --- intérieur ---
-    const floorIn = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 2.15), S.interior);
+    const floorIn = (this.plancher = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 2.15), S.interior));
     floorIn.rotation.x = -Math.PI / 2; floorIn.position.set(0, 0.418, -0.25); g.add(floorIn);
-    const dash = new THREE.Mesh(new RoundedBoxGeometry(1.64, 0.2, 0.42, 3, 0.08), S.interior); dash.position.set(0, 0.5, 0.74); g.add(dash); this.dash = dash;
+    const dash = new THREE.Mesh(new RoundedBoxGeometry(1.64, 0.2, 0.42, 3, 0.08), S.interior); dash.position.set(0, 0.5, 0.74); g.add(dash);
     // compte-tours avec aiguille
     const dial = new THREE.Mesh(new THREE.CircleGeometry(0.085, 24), new THREE.MeshBasicMaterial({ color: 0x0b1a24 }));
-    this.cadran = [dial]; dial.position.set(0.0, 0.615, 0.6); dial.rotation.set(0.6, Math.PI, 0); g.add(dial);
+    dial.position.set(0.0, 0.615, 0.6); dial.rotation.set(0.6, Math.PI, 0); g.add(dial);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.075, 0.087, 24, 1, -0.6, Math.PI * 1.7), new THREE.MeshBasicMaterial({ color: 0x40e0ff }));
-    ring.position.copy(dial.position).add(new THREE.Vector3(0, 0.001, -0.001)); ring.rotation.set(0.6, Math.PI, 0); g.add(ring); this.cadran.push(ring);
+    ring.position.copy(dial.position).add(new THREE.Vector3(0, 0.001, -0.001)); ring.rotation.set(0.6, Math.PI, 0); g.add(ring);
     const red = new THREE.Mesh(new THREE.RingGeometry(0.075, 0.087, 8, 1, -0.6, 0.5), new THREE.MeshBasicMaterial({ color: 0xff3030 }));
-    red.position.copy(ring.position).add(new THREE.Vector3(0, 0.001, -0.001)); red.rotation.set(0.6, Math.PI, 0); g.add(red); this.cadran.push(red);
+    red.position.copy(ring.position).add(new THREE.Vector3(0, 0.001, -0.001)); red.rotation.set(0.6, Math.PI, 0); g.add(red);
     const needle = (this.needle = new THREE.Group()); needle.position.copy(dial.position).add(new THREE.Vector3(0, 0.003, -0.003)); needle.rotation.set(0.6, Math.PI, 0);
     const nm = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.075), new THREE.MeshBasicMaterial({ color: 0xffb020 })); nm.position.y = 0.03; needle.add(nm); g.add(needle);
     // volant
@@ -254,9 +254,9 @@ export class CarMesh {
     if (spec.manche != null || spec.tag) this.makeLabel(spec.tag || `Manche ${spec.manche + 1}`, spec.hex ?? 0xffffff);
   }
 
-  /** Vu du siège : ce qui boucherait la vue s'efface (la planche de bord, le mannequin). */
+  /** Vu du siège : le grand plancher noir sous le volant s'efface (la planche de bord et le compte-tours restent). */
   dedans(oui) {
-    for (const o of [this.dash, this.needle, ...this.cadran]) o.visible = !oui;
+    this.plancher.visible = !oui;
   }
 
   /** Roues, volant, feux (indestructible : ni tôle froissée, ni panne). */

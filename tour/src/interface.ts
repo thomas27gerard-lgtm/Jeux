@@ -1,4 +1,5 @@
 // Ce qui s'affiche par-dessus le jeu : menu, objectifs, engins, aide, annonces.
+import { eclaboussure } from './carnage.ts';
 import { NIVEAUX } from './carte.ts';
 import { GENRES, NOMS } from './parc.ts';
 
@@ -134,7 +135,7 @@ export class Interface {
     this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => `<div class="${i === Math.min(moi, 5) ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < 5 ? 'libre' : '')}</small></div>`).join(''));
   }
   aide(i: number, conduit: boolean): void {
-    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < 5 ? 'descendre' : 'monter') + (i < 2 ? '' : ' &nbsp;<kbd>V</kbd> changer de vue') + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> musique &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
+    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < 5 ? 'descendre' : 'monter') + (i < 2 ? '' : ' &nbsp;<kbd>V</kbd> changer de vue') + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
     this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>6</kbd>' : (conduit ? AIDES[GENRES[i]] : 'Tu es passager. <kbd>1</kbd> à <kbd>6</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {
@@ -150,6 +151,34 @@ export class Interface {
     a.style.opacity = '1';
     clearTimeout(this.minuteur);
     this.minuteur = window.setTimeout(() => (a.style.opacity = '0'), ms);
+  }
+  private gouttes: HTMLCanvasElement[] = [];
+  /** Du sang sur le pare-brise (jamais en plein milieu : on doit voir la route) ; il coule et s'efface. */
+  sang(force: number): void {
+    const la = $('sang');
+    if (!this.gouttes.length)
+      this.gouttes = Array.from({ length: 5 }, () => {
+        const c = eclaboussure(3);
+        const x = c.getContext('2d')!;
+        x.globalCompositeOperation = 'source-in';
+        const g = x.createRadialGradient(128, 128, 10, 128, 128, 120);
+        g.addColorStop(0, 'rgba(96,3,3,.9)');
+        g.addColorStop(1, 'rgba(122,5,5,.78)');
+        x.fillStyle = g;
+        x.fillRect(0, 0, 256, 256);
+        return c;
+      });
+    for (let k = 0; k < 3 + Math.round(6 * force) && la.childElementCount < 26; k++) {
+      const m = this.gouttes[Math.floor(Math.random() * this.gouttes.length)];
+      const c = Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
+      c.getContext('2d')!.drawImage(m, 0, 0);
+      const a = Math.random() * Math.PI * 2;
+      const r = 27 + Math.random() * 24;
+      const t = 3 + Math.random() ** 2.5 * 17 * (0.5 + force);
+      c.style.cssText = `width:${t}vmin;height:${t}vmin;left:calc(${50 + Math.cos(a) * r}% - ${t / 2}vmin);top:calc(${46 + Math.sin(a) * r}% - ${t / 2}vmin);rotate:${Math.random() * 360}deg;filter:blur(${t > 9 ? 1.5 : 0.6}px)`;
+      la.append(c);
+      c.animate([{ opacity: 0, translate: '0 0', scale: '.5' }, { opacity: 1, translate: '0 0', scale: '1', offset: 0.02 }, { opacity: 0.85, translate: '0 1.5vh', offset: 0.45 }, { opacity: 0, translate: '0 5vh' }], { duration: 2600 + Math.random() * 1800 }).onfinish = () => c.remove();
+    }
   }
   gros(t: string): void {
     const g = $('gros');

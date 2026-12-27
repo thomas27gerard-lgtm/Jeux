@@ -12,9 +12,10 @@ import { TROU } from './trou.ts';
 
 /** Leur portée (m) sur les voitures et sur les rampes ; le temps entre deux flèches (s) ; la vitesse d'une flèche (m/s). */
 export const TIR = { voiture: 105, rampe: 78, recharge: 2.6, vitesse: 62, blesse: 0.055 } as const;
-/** Les hordes : la première (s), puis combien de temps après ; leur vitesse (m/s) ; au plus. */
-const HORDE = { premiere: 40, apres: 50, vitesse: 11.5, max: 18 } as const;
-const [FLECHES, MORTS] = [420, 60];
+/** Les hordes : la première (s), puis combien de temps après, au hasard ; leur vitesse (m/s) ; au plus. */
+const HORDE = { premiere: [22, 50], apres: [16, 62], vitesse: [9, 14.5], max: 24 } as const;
+const hasard = ([a, b]: readonly [number, number] | readonly number[]) => a + Math.random() * (b - a);
+const FLECHES = 420;
 const G = 9.81;
 
 export interface MondeSiege {
@@ -31,8 +32,10 @@ export interface MondeSiege {
   /** Le dernier archer est tombé. */
   ouvert(): void;
   annoncer(t: string): void;
-  son: { fleche(d: number): void; pique(d: number, metal: boolean): void; corne(): void; sabots(d: number, n: number): void; mort(d: number): void };
+  son: { fleche(d: number): void; pique(d: number, metal: boolean): void; corne(): void; sabots(d: number, n: number): void; };
   poussiere(at: number[], force: number): void;
+  /** Un cavalier ou un archer meurt ; `v` : l'élan reçu, de l'engin `i` (-1 : aucun). */
+  choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: number[], i: number): void;
 }
 interface Cavalier {
   id: number;
@@ -44,13 +47,10 @@ interface Cavalier {
   vy: number;
   pas: number;
   frappe: number;
-}
-interface Vol {
-  p: THREE.Vector3;
-  v: THREE.Vector3;
-  tour: THREE.Vector3;
-  t: number;
-  cheval: boolean;
+  /** Son allure, par quel côté il contourne le château, et ce qu'il attaque (0 : rampes, puis grue, puis joueurs). */
+  vit: number;
+  sens: number;
+  gout: number;
 }
 
 const peindre = (g: THREE.BufferGeometry, couleur: number): THREE.BufferGeometry => {
@@ -101,7 +101,9 @@ export class Siege {
   private readonly recharges = new Float32Array(ARCHERS.length);
   private readonly caps = new Float32Array(ARCHERS.length);
   private temps = 0;
-  private prochaine: number = HORDE.premiere;
+  private prochaine = 0;
+  /** (Hôte) La suite d'une horde : quand, combien. */
+  private renforts: [number, number][] = [];
   private numero = 0;
   private quandEnvoi = 0;
   private quandRepare = 0;
@@ -110,7 +112,6 @@ export class Siege {
   /** Les flèches : d'où, vitesse, partie quand, arrive quand, sur quoi (0, 1 : une voiture ; 10, 11 : une rampe). */
   private readonly vols = Array.from({ length: FLECHES }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), t0: -99, t1: -99, fini: true, cible: -1, bloc: 0 }));
   private flecheSuivante = 0;
-  private readonly morts: Vol[] = [];
   private readonly plantees: THREE.Mesh[][] = [[], []];
   private readonly iArchers: THREE.InstancedMesh;
   private readonly iMontures: THREE.InstancedMesh;
@@ -129,8 +130,8 @@ export class Siege {
       this.object.add(i);
       return i;
     };
-    this.iArchers = lot(archer().scale(1.25, 1.25, 1.25), ARCHERS.length + MORTS);
-    this.iMontures = lot(monture().scale(1.15, 1.15, 1.15), HORDE.max + MORTS);
+    this.iArchers = lot(archer().scale(1.25, 1.25, 1.25), ARCHERS.length);
+    this.iMontures = lot(monture().scale(1.15, 1.15, 1.15), HORDE.max);
     this.iJambes = lot(jambe().scale(1.15, 1.15, 1.15), 4 * HORDE.max);
     this.iFleches = lot(fleche(), FLECHES, false);
     this.object.visible = false;
@@ -141,9 +142,9 @@ export class Siege {
     this.vivants.fill(actif ? 1 : 0);
     this.monde.parc.puissance = 1;
     this.cavaliers = [];
-    this.morts.length = this.aTirer.length = 0;
+    this.aTirer.length = this.renforts.length = 0;
     this.temps = this.quandEnvoi = this.quandRepare = 0;
-    this.prochaine = HORDE.premiere;
+    this.prochaine = hasard(HORDE.premiere);
     for (const v of this.vols) Object.assign(v, { t0: -99, t1: -99, fini: true });
     ARCHERS.forEach(([x, y], k) => {
       this.recharges[k] = 1 + Math.random() * TIR.recharge;
@@ -193,28 +194,23 @@ export class Siege {
       if (!this.vivants[k]) return;
       for (const [i, c] of parc.voitures.entries()) {
         if (parc.etats[i].mort || Math.abs(c.position.z - z) > 2.6 || Math.hypot(c.position.x - x, c.position.y - y) > 2.7) continue;
-        return this.tuer(k, [c.velocity.x * 0.7, c.velocity.y * 0.7, 7]);
+        return this.tuer(k, [c.velocity.x, c.velocity.y, 2.5], i);
       }
-      if (voxelAt(city, x, y, z - 0.12) < 0 && voxelAt(city, x, y, z - 0.37) < 0) this.tuer(k, [(x - FORT.x) * 0.08, (y - FORT.y) * 0.08, 2]);
+      if (voxelAt(city, x, y, z - 0.12) < 0 && voxelAt(city, x, y, z - 0.37) < 0) this.tuer(k, [(x - FORT.x) * 0.08, (y - FORT.y) * 0.08, 2], -1);
     });
   }
-  private tuer(k: number, v: number[]): void {
-    this.monde.envoyer({ t: 'mort', q: 'a', k, v });
-    this.mourir(k, v);
+  private tuer(k: number, v: number[], i: number): void {
+    this.monde.envoyer({ t: 'mort', q: 'a', k, v, i });
+    this.mourir(k, v, i);
   }
-  private mourir(k: number, v: number[]): void {
+  private mourir(k: number, v: number[], i: number): void {
     if (!this.vivants[k]) return;
     this.vivants[k] = 0;
     const [x, y, z] = ARCHERS[k];
-    this.projeter(new THREE.Vector3(x, y, z), v, false);
+    this.monde.choc('archer', new THREE.Vector3(x, y, z), this.caps[k], v, i);
     const n = this.archers;
     if (n === 0) this.monde.ouvert();
     else if (n % 10 === 0) this.monde.annoncer(`Plus que ${n} archers !`);
-  }
-  private projeter(p: THREE.Vector3, v: number[], cheval: boolean): void {
-    if (this.morts.length >= MORTS) this.morts.shift();
-    this.morts.push({ p, v: new THREE.Vector3(v[0], v[1], v[2]), tour: new THREE.Vector3(Math.random() * 8 - 4, 5 + Math.random() * 5, Math.random() * 6 - 3), t: 0, cheval });
-    this.monde.son.mort(this.oeil.distanceTo(p));
   }
   readonly oeil = new THREE.Vector3();
 
@@ -333,24 +329,44 @@ export class Siege {
   }
 
   // ---------------------------------------------------------------- les cavaliers
+  /** (Hôte) `n` cavaliers franchissent la porte, serrés ou en désordre ; tous n'ont pas la même idée. */
+  private sortir(n: number): void {
+    n = Math.min(n, HORDE.max - this.cavaliers.length);
+    if (n < 1) return;
+    const [front, serre] = [1 + Math.floor(Math.random() * 3), 2.8 + Math.random() * 3];
+    const [vit, cote, disperse] = [hasard(HORDE.vitesse), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.45];
+    for (let k = 0; k < n; k++) this.cavaliers.push({
+      id: ++this.numero, x: FORT.x + 34 - Math.floor(k / front) * serre * (0.8 + Math.random() * 0.4), y: FORT.y + ((k % front) - (front - 1) / 2) * 2.2 + Math.random() - 0.5,
+      cap: 0, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0,
+      vit: vit * (0.88 + Math.random() * 0.24), sens: disperse && Math.random() < 0.5 ? -cote : cote, gout: Math.random() < 0.65 ? 0 : 1 + Math.floor(Math.random() * 2),
+    });
+    this.monde.envoyer({ t: 'horde', n });
+    this.sonner(n);
+  }
   /** (Hôte) La horde sort par la porte, contourne le château et le trou, et charge. */
   private mener(dt: number): void {
     const { parc } = this.monde;
-    if (this.temps > this.prochaine && !this.cavaliers.length) {
-      const n = Math.min(HORDE.max, 6 + 2 * this.monde.joueurs());
-      for (let k = 0; k < n; k++) this.cavaliers.push({ id: ++this.numero, x: FORT.x + 34 - Math.floor(k / 3) * 3.2, y: FORT.y + ((k % 3) - 1) * 2, cap: 0, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0 });
-      this.monde.envoyer({ t: 'horde', n });
-      this.sonner(n);
+    if (this.temps > this.prochaine && this.cavaliers.length < 7) {
+      // Trois éclaireurs, une horde ou une grande charge ; parfois une seconde vague suit de près
+      const j = this.monde.joueurs();
+      const de = Math.random();
+      const n = Math.round(de < 0.28 ? 2 + Math.random() * 3 : de < 0.78 ? 5 + Math.random() * 5 + j : 10 + Math.random() * 6 + j);
+      this.sortir(n);
+      if (Math.random() < 0.4) this.renforts.push([this.temps + 4 + Math.random() * 11, 2 + Math.floor(Math.random() * (4 + j))]);
+      this.prochaine = this.temps + hasard(HORDE.apres);
     }
-    if (this.cavaliers.length) this.prochaine = this.temps + HORDE.apres;
+    if (this.renforts.length && this.temps > this.renforts[0][0]) this.sortir(this.renforts.shift()![1]);
     // D'abord les rampes, puis la grue, puis les joueurs
     const rampes = parc.rampes.filter((r) => r.blocs && r.position.z < 0.3).map((r) => ({ x: r.position.x, y: r.position.y, rayon: 5, rampe: parc.rampes.indexOf(r), i: -1 }));
     const engin = (i: number) => ({ x: parc.tous[i].position.x, y: parc.tous[i].position.y, rayon: i >= ENGINS ? 1.6 : i < 2 ? 2.8 : 5, rampe: -1, i });
     const joueurs = parc.tous.map((_, i) => i).filter((i) => i !== 2 && this.monde.conduit(i) && !parc.etats[i].mort && parc.tous[i].position.z < 3);
-    const buts = rampes.length ? rampes : !parc.etats[2].mort ? [engin(2)] : joueurs.map(engin);
+    const ordre = [rampes, parc.etats[2].mort ? [] : [engin(2)], joueurs.map(engin)];
+    // D'habitude dans l'ordre ; quelques-uns foncent d'abord sur la grue, ou sur les joueurs
+    const selon = [[0, 1, 2], [1, 0, 2], [2, 0, 1]].map((o) => ordre[o.find((k) => ordre[k].length) ?? 0]);
     for (const c of [...this.cavaliers]) {
       if (this.ecrase(c)) continue;
-      let but = null as (typeof buts)[number] | null;
+      const buts = selon[c.gout];
+      let but = null as (typeof rampes)[number] | null;
       let d = Infinity;
       for (const b of buts) {
         const l = Math.hypot(b.x - c.x, b.y - c.y);
@@ -367,7 +383,8 @@ export class Siege {
         if (t <= 0 || t > l) continue;
         const [px, py] = [ux + (dx / l) * t, uy + (dy / l) * t];
         if (Math.hypot(px, py) > r) continue;
-        const sens = Math.sign(ux * dy - uy * dx) || 1;
+        // Pile en face : chacun choisit son côté
+        const sens = Math.hypot(px, py) < r * 0.55 ? c.sens : Math.sign(ux * dy - uy * dx) || 1;
         const loin = Math.hypot(ux, uy) || 1;
         const dehors = Math.max(0, (r + 1.5 - loin) * 0.5);
         [dx, dy] = [((-uy * sens) / loin + (ux / loin) * dehors) * l, ((ux * sens) / loin + (uy / loin) * dehors) * l];
@@ -381,7 +398,7 @@ export class Siege {
       const veut = Math.atan2(dy, dx);
       c.cap += Math.max(-3.2 * dt, Math.min(3.2 * dt, Math.atan2(Math.sin(veut - c.cap), Math.cos(veut - c.cap))));
       const contact = d < but.rayon + 1.6;
-      const v = contact ? 0 : HORDE.vitesse;
+      const v = contact ? 0 : c.vit;
       c.x += (Math.cos(c.cap) * v + sx * 4) * dt;
       c.y += (Math.sin(c.cap) * v + sy * 4) * dt;
       c.frappe -= dt;
@@ -405,32 +422,30 @@ export class Siege {
       const [dx, dy] = [c.x - m.position.x, c.y - m.position.y];
       const [a, b] = [Math.abs(dx * cs + dy * sn), Math.abs(-dx * sn + dy * cs)];
       if (a > (i < 2 ? 3 : 6) || b > (i < 2 ? 1.7 : i === 2 ? 2.8 : 5)) continue;
-      this.abattre(c, [m.velocity.x * 0.8, m.velocity.y * 0.8, 4 + v * 0.18]);
+      this.abattre(c, [m.velocity.x, m.velocity.y, 1.6 + v * 0.07], i);
       return true;
     }
     return false;
   }
-  private abattre(c: Cavalier, v: number[]): void {
-    this.monde.envoyer({ t: 'mort', q: 'c', k: c.id, v });
-    this.desarconner(c.id, v);
+  private abattre(c: Cavalier, v: number[], i: number): void {
+    this.monde.envoyer({ t: 'mort', q: 'c', k: c.id, v, i });
+    this.desarconner(c.id, v, i);
   }
-  private desarconner(id: number, v: number[]): void {
+  private desarconner(id: number, v: number[], i: number): void {
     const c = this.cavaliers.find((o) => o.id === id);
     if (!c) return;
     this.cavaliers = this.cavaliers.filter((o) => o !== c);
-    this.projeter(new THREE.Vector3(c.x, c.y, 0), v, true);
-    this.projeter(new THREE.Vector3(c.x, c.y, 1.4), [v[0] * 1.1, v[1] * 1.1, v[2] + 3], false);
-    this.monde.poussiere([c.x, c.y, 0.8], 8);
+    this.monde.choc('cavalier', new THREE.Vector3(c.x, c.y, 0), c.cap, v, i);
     if (!this.cavaliers.length) this.monde.annoncer('Horde repoussée !');
   }
   /** (Hôte) Le coup de pelle d'un joueur à pied désarçonne les cavaliers devant lui. */
   pelle(at: number[], cap: number): void {
     if (!this.actif || !this.monde.hote()) return;
-    for (const c of [...this.cavaliers]) if (Math.hypot(c.x - at[0] - Math.cos(cap) * 1.5, c.y - at[1] - Math.sin(cap) * 1.5) < 2.8) this.abattre(c, [Math.cos(cap) * 8, Math.sin(cap) * 8, 6]);
+    for (const c of [...this.cavaliers]) if (Math.hypot(c.x - at[0] - Math.cos(cap) * 1.5, c.y - at[1] - Math.sin(cap) * 1.5) < 2.8) this.abattre(c, [Math.cos(cap) * 8, Math.sin(cap) * 8, 4], -1);
   }
   private sonner(n: number): void {
     this.monde.son.corne();
-    this.monde.annoncer(`${n} cavaliers sortent du château : roulez-leur dessus !`);
+    this.monde.annoncer(n < 5 ? (n > 1 ? `${n} éclaireurs sortent du château !` : 'Un cavalier sort du château !') : n > 11 ? `GRANDE CHARGE : ${n} cavaliers ! Roulez-leur dessus !` : `${n} cavaliers sortent du château : roulez-leur dessus !`);
   }
   /** Chez tous : ils avancent entre deux messages, et on les entend. */
   private galoper(dt: number): void {
@@ -463,26 +478,26 @@ export class Siege {
     if (m.t === 'tirs') for (const l of m.l as number[][]) this.lancer(l);
     else if (m.t === 'horde') this.sonner(m.n);
     else if (m.t === 'mort') {
-      if (m.q === 'a') this.mourir(m.k, m.v);
-      else this.desarconner(m.k, m.v);
+      if (m.q === 'a') this.mourir(m.k, m.v, m.i ?? -1);
+      else this.desarconner(m.k, m.v, m.i ?? -1);
     } else if (m.t === 'siege') {
       const a = m.a as string;
-      for (let k = 0; k < this.vivants.length; k++) if (this.vivants[k] && a[k] === '0') this.mourir(k, [0, 0, 3]);
+      for (let k = 0; k < this.vivants.length; k++) if (this.vivants[k] && a[k] === '0') this.mourir(k, [0, 0, 3], -1);
       this.monde.parc.rampes.forEach((r, k) => (r.blocs = m.r[k] >>> 0));
       const avant = new Map(this.cavaliers.map((c) => [c.id, c]));
       this.cavaliers = (m.c as number[][]).map(([id, x, y, cap]) => {
         const c = avant.get(id);
-        if (!c || Math.hypot(c.x - x, c.y - y) > 8) return { id, x, y, cap, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0 };
+        if (!c || Math.hypot(c.x - x, c.y - y) > 8) return { id, x, y, cap, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0, vit: hasard(HORDE.vitesse), sens: id % 2 ? 1 : -1, gout: 0 };
         // Il glisse vers sa vraie place en un dixième de seconde
         return Object.assign(c, { vx: (x - c.x) * 8 + c.vx * 0.2, vy: (y - c.y) * 8 + c.vy * 0.2, cap });
       });
       for (const c of this.cavaliers) this.numero = Math.max(this.numero, c.id);
-      if (this.cavaliers.length) this.prochaine = this.temps + HORDE.apres;
+      if (this.cavaliers.length) this.prochaine = this.temps + HORDE.apres[1];
     }
   }
 
   // ---------------------------------------------------------------- le dessin
-  image(dt: number): void {
+  image(): void {
     if (!this.actif) return;
     const [m, q, un, cache] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1), new THREE.Matrix4().makeScale(0, 0, 0)];
     const Z = new THREE.Vector3(0, 0, 1);
@@ -499,22 +514,6 @@ export class Siege {
       this.iMontures.setMatrixAt(h++, corps);
       for (const [n, [x, y]] of [[0.72, 0.24], [0.72, -0.24], [-0.72, 0.24], [-0.72, -0.24]].entries())
         this.iJambes.setMatrixAt(j++, m.makeRotationY(Math.sin(c.pas + (n < 2 ? 0 : 2) + (n % 2) * 0.6) * 0.75).setPosition(x, y, 1.1).premultiply(corps));
-    }
-    for (const v of [...this.morts]) {
-      v.t += dt;
-      v.v.z -= G * dt;
-      v.p.addScaledVector(v.v, dt);
-      if (v.p.z < 0.3 && v.v.z < 0) {
-        v.p.z = 0.3;
-        v.v.multiplyScalar(0.55);
-        v.v.z *= -0.6;
-        v.tour.multiplyScalar(0.5);
-      }
-      if (v.t > 4.5) this.morts.splice(this.morts.indexOf(v), 1);
-      q.setFromEuler(new THREE.Euler(v.tour.x * Math.min(v.t, 1.4), v.tour.y * Math.min(v.t, 1.4), v.tour.z * Math.min(v.t, 1.4)));
-      m.compose(v.p, q, un.clone().multiplyScalar(Math.min(1, (4.5 - v.t) * 2) || 0.001));
-      if (v.cheval) this.iMontures.setMatrixAt(h++, m);
-      else this.iArchers.setMatrixAt(a++, m);
     }
     const X = new THREE.Vector3(1, 0, 0);
     this.vols.forEach((f, k) => {

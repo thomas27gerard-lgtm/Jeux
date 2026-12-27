@@ -1,5 +1,5 @@
 import { Musique } from '../musique.ts';
-import { type Genre, MoteurSon } from '../moteurson.ts';
+import { type Genre, MoteurSon, preparerV8 } from '../moteurson.ts';
 
 // Sounds, synthesised (no samples to load): a blast is a burst of noise through a closing
 // low-pass with a sub-bass thump; the hammer a short knock; the blaster a falling chirp; a
@@ -47,7 +47,13 @@ export class Sounds {
       this.body = this.ctx.createBiquadFilter();
       this.body.type = 'lowshelf';
       this.body.frequency.value = 150;
-      this.master.connect(this.muffle).connect(this.body).connect(this.ctx.destination);
+      // Several blows at once don't crackle: the loudest moments are held back
+      const garde = this.ctx.createDynamicsCompressor();
+      garde.threshold.value = -9;
+      garde.ratio.value = 12;
+      garde.attack.value = 0.002;
+      garde.release.value = 0.16;
+      this.master.connect(this.muffle).connect(this.body).connect(garde).connect(this.ctx.destination);
       this.suit = this.ctx.createGain();
       this.suitFilter = this.ctx.createBiquadFilter();
       this.suit.connect(this.suitFilter).connect(this.body);
@@ -55,6 +61,8 @@ export class Sounds {
       this.noise = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      preparerV8(this.ctx);
+      this.charger();
     }
     void this.ctx.resume();
     this.master!.gain.value = this.suit!.gain.value = this.volume;
@@ -69,35 +77,56 @@ export class Sounds {
   }
 
   /** (Démolition à 6) The game's music (musique.ts), beside the master so the sounds stay in front. */
-  musique(): Musique | null {
-    return this.ctx && this.noise ? new Musique(this.ctx, this.ctx.destination, this.noise) : null;
+  musique(premier = 1): Musique | null {
+    return this.ctx ? new Musique(this.ctx, this.ctx.destination, premier) : null;
   }
 
   private serie = 0;
   private dernierCube = 0;
+  private quandTing = 0;
   /**
-   * (Démolition à 6) The pit swallows `n` cubes: a wet little "bloop" for some of them, climbing the scale as the
-   * run goes on (it starts again low after two seconds with nothing), and a chime at each round number.
+   * (Démolition à 6) `n` cubes enter the pit: one "ting" each, a little glass bell, one after the other, climbing a
+   * bright scale as the run goes on (it starts again low after two seconds with nothing); a chord at round numbers.
    */
   avaler(n: number, distance: number): void {
     const { ctx } = this;
     if (!ctx || !this.master || !n) return;
-    if (ctx.currentTime - this.dernierCube > 2) this.serie = 0;
-    this.dernierCube = ctx.currentTime;
+    const t = ctx.currentTime;
+    if (t - this.dernierCube > 2) this.serie = 0;
+    this.dernierCube = t;
     const avant = this.serie;
-    this.serie += n;
-    const near = 1 / (1 + distance / 45);
+    const near = 1 / (1 + distance / 60);
     const gamme = [0, 2, 4, 7, 9];
-    const note = (s: number) => 146.8 * 2 ** (Math.floor(s / 5) + gamme[s % 5] / 12);
-    const fois = Math.min(6, Math.ceil(Math.sqrt(n)));
-    for (let k = 0; k < fois; k++) {
-      const s = Math.min(20, Math.floor(2 * Math.log2(1 + avant + (n * (k + 1)) / fois)));
-      const [f, quand] = [note(s), (k / fois) * 0.1];
-      this.tone(0.17 * near, f * 0.72, f * 1.5, 0.11, 'sine', quand);
-      this.tone(0.06 * near, f * 2, f * 2.02, 0.2, 'triangle', quand + 0.05);
+    this.quandTing = Math.max(this.quandTing, t);
+    // In a rush they come closer together, never further behind than half a second
+    const place = Math.max(0.05, t + 0.5 - this.quandTing);
+    const pas = Math.min(0.055, place / n);
+    for (let k = 0; k < n; k++) {
+      this.serie++;
+      this.quandTing += pas;
+      // (Under 11 ms apart the ear hears one: those share a bell)
+      if (pas < 0.011 && k % Math.ceil(0.011 / pas)) continue;
+      const s = Math.min(14, Math.floor(this.serie / 7)) + [0, 2, 1, 3][this.serie % 4];
+      this.cloche(1046.5 * 2 ** (Math.floor(s / 5) * 0.5 + gamme[s % 5] / 12) * (0.997 + Math.random() * 0.006), 0.085 * near * (0.7 + Math.random() * 0.5) * (pas < 0.03 ? 0.7 : 1), this.quandTing);
     }
     this.rumble(0.05 * near * Math.min(3, Math.sqrt(n)), 700, 1900, 0.13);
-    if ([50, 100, 250, 500, 1000, 2000].some((p) => avant < p && this.serie >= p)) [0, 4, 7, 12].forEach((d, k) => this.tone(0.14 * near, 587 * 2 ** (d / 12), 587 * 2 ** (d / 12), 0.7, 'triangle', 0.12 + k * 0.07));
+    if ([50, 100, 250, 500, 1000, 2000].some((p) => avant < p && this.serie >= p)) [0, 4, 7, 12, 16].forEach((d, k) => this.cloche(1046.5 * 2 ** (d / 12), 0.11 * near, t + 0.15 + k * 0.07, 1.6));
+  }
+  /** A small bell: a bright strike and its uneven overtones, dying away. */
+  private cloche(f: number, fort: number, quand: number, long = 0.55): void {
+    const { ctx } = this;
+    if (!ctx || !this.master) return;
+    for (const [r, g, d] of [[1, 1, 1], [2.76, 0.45, 0.5], [5.4, 0.22, 0.22]]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f * r;
+      const e = ctx.createGain();
+      e.gain.setValueAtTime(0.0001, quand);
+      e.gain.exponentialRampToValueAtTime(fort * g, quand + 0.002);
+      e.gain.exponentialRampToValueAtTime(0.0001, quand + long * d);
+      o.connect(e).connect(this.master);
+      o.start(quand);
+      o.stop(quand + long * d + 0.02);
+    }
   }
 
   /** (Démolition à 6) The castle: an arrow loosed, one striking (metal or wood), the war horn, hooves, someone sent flying. */
@@ -125,6 +154,58 @@ export class Sounds {
     const near = 1 / (1 + distance / 30);
     this.rumble(0.5 * near, 1800, 150, 0.18);
     this.tone(0.16 * near, 620, 1250, 0.35, 'triangle', 0.04);
+  }
+
+  /** (Démolition à 6) Recorded blows, bones, screams and horses (public/sons/CREDITS.md), by family. */
+  private readonly banque = new Map<string, AudioBuffer[]>();
+  private cris = 0;
+  private charger(): void {
+    const { ctx } = this;
+    if (!ctx) return;
+    for (const [nom, n] of [['choc', 2], ['os', 2], ['chair', 4], ['cri', 7], ['cheval', 4]] as const) {
+      const l: AudioBuffer[] = [];
+      this.banque.set(nom, l);
+      for (let k = 1; k <= n; k++) fetch(`./sons/${nom}${k}.wav`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((b) => l.push(b)).catch(() => {});
+    }
+  }
+  /** One of a family, at random, its pitch a little off each time. */
+  private jouerUn(nom: string, gain: number, pitch = 1, delay = 0): number {
+    const { ctx } = this;
+    const l = this.banque.get(nom);
+    if (!ctx || !this.master || !l?.length || gain < 0.004) return 0;
+    const src = ctx.createBufferSource();
+    src.buffer = l[Math.floor(Math.random() * l.length)];
+    src.playbackRate.value = pitch * (0.9 + Math.random() * 0.2);
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g).connect(this.master);
+    src.start(ctx.currentTime + delay);
+    return src.buffer.duration;
+  }
+  /** (Démolition à 6) A machine hits a rider (or an archer): the thump, the bones, the flesh, the scream. `force` 0..1 */
+  carnage(distance: number, force: number, cheval: boolean): void {
+    const near = 1 / (1 + distance / 26);
+    this.tone(0.95 * near * (0.45 + 0.55 * force), 105, 30, 0.34);
+    this.rumble(0.55 * near * (0.4 + force), 2200, 90, 0.22);
+    this.jouerUn('choc', 1.1 * near * (0.5 + 0.5 * force), cheval ? 0.72 : 0.95);
+    this.jouerUn('os', 1 * near * (0.4 + 0.6 * force), 0.85, 0.012);
+    this.jouerUn('chair', 0.95 * near * (0.35 + 0.65 * force), 0.9, 0.03);
+    // (No more than four voices at once: a crowd, not a mush)
+    if (this.cris < 4 && Math.random() < 0.85) {
+      const d = this.jouerUn('cri', 0.62 * near, 1, 0.05);
+      if (d) {
+        this.cris++;
+        setTimeout(() => this.cris--, d * 1000);
+      }
+    }
+    if (cheval && Math.random() < 0.6) this.jouerUn('cheval', 0.5 * near, 1, 0.08);
+  }
+  /** (Démolition à 6) A car drives over a body. */
+  craquer(distance: number): void {
+    const near = 1 / (1 + distance / 20);
+    this.tone(0.4 * near, 80, 35, 0.14);
+    this.jouerUn('os', 0.6 * near, 1.05);
+    this.jouerUn('chair', 0.45 * near, 1.15);
   }
 
   /** (Démolition à 6) A player shows a place: two clear notes. */

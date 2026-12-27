@@ -11,7 +11,7 @@ Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
 - À pied (le mannequin de crash test), on sort les blocs du bouclier ; les bulldozers les poussent dans le trou.
 - La conduite des voitures part de celle des autres jeux (`../cascade/src/vehicle.js`), réglée dans `src/conduite.ts` : propulsion, dérapages et donuts au frein à main. En voiture, vue du conducteur seulement.
 - Le bélier (`BELIERS`, `BELIER`) : plus de dégâts, mais plus lourd, et le nez plonge en l'air. C ou clic molette : montrer
-  un endroit (`src/ping.ts`). M : la musique, jouée note par note (`src/musique.ts`).
+  un endroit (`src/ping.ts`). M : couper la musique, L : morceau suivant (`src/musique.ts`). Musiques, V8, chocs et cris : enregistrements CC0, crédits dans `public/sons/CREDITS.md`. Les chevaliers percutés (pantins, sang) : `src/carnage.ts`.
 - Les modèles 3D du bulldozer et de la grue ne sont pas sur GitHub (`cascade/scripts/copier-assets.mjs` les prépare) ;
   sans eux, le jeu prend ses engins en cubes.
 

@@ -180,15 +180,29 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let p = bodies[base + ${B_POS / 4}u].xyz;
   let d = p.xy - trou.centre.xy;
   let r = length(d);
-  if (r > trou.centre.w || p.z > 5.0 || p.z < -20.0) { return; }
+  if (r > trou.centre.w || p.z > 5.0 || p.z < -20.0) {
+    // Elsewhere they're heavy: near the ground they drag to a stop instead of gliding (not on the turntable, which carries them)
+    var g = bodies[base + ${B_VEL / 4}u];
+    if (p.z > 1.8 || p.z < 0.0 || abs(g.z) > 2.5 || length(p.xy) < trou.reste.z) { return; }
+    let pose = select(0.45, 1.0, p.z < 0.4);
+    let s = length(g.xy);
+    let k = max(0.0, s * (1.0 - 0.075 * pose) - 0.17 * pose) / max(s, 0.001);
+    bodies[base + ${B_VEL / 4}u] = vec4f(g.xy * k, g.z, g.w);
+    let t = bodies[base + ${B_ANGVEL / 4}u];
+    bodies[base + ${B_ANGVEL / 4}u] = vec4f(t.xyz * (1.0 - 0.14 * pose), t.w);
+    return;
+  }
   let dehors = d / max(r, 0.01);
   let autour = vec2f(-dehors.y, dehors.x);
   var v = bodies[base + ${B_VEL / 4}u];
   let hasard = fract(f32(i) * 0.6180340);
   if (p.z < 0.1 && r < trou.centre.z + 0.4) {
     // Inside: round and round, held up a little so the whirl is seen
-    let veut = autour * (5.0 + 3.0 * hasard) - dehors * (r - (1.5 + 4.0 * hasard)) * 1.6;
-    v = vec4f(v.xy + (veut - v.xy) * 0.12, max(v.z, -3.6 - 2.5 * hasard), v.w);
+    // The deeper, the tighter and the faster: a funnel of cubes
+    let creux = clamp(-p.z / 5.4, 0.0, 1.0);
+    let rayon = mix(trou.centre.z * 0.82, 1.3, creux) * (0.8 + 0.3 * hasard);
+    let veut = autour * (7.0 + 7.0 * creux) - dehors * (r - rayon) * 3.2;
+    v = vec4f(v.xy + (veut - v.xy) * 0.2, clamp(v.z, -2.6 - 3.0 * creux - 1.4 * hasard, 1.0), v.w);
   } else {
     let k = 1.0 - clamp((r - trou.centre.z) / (trou.centre.w - trou.centre.z), 0.0, 1.0);
     let veut = -dehors * (2.0 + 5.5 * k) + autour * (1.0 + 4.5 * k);
@@ -307,7 +321,7 @@ export class CityPhysics {
       }
       this.device.queue.writeBuffer(this.manege.reglage, 0, new Float32Array([PLATEAU.angle - PLATEAU.vitesse / 60, PLATEAU.vitesse, n, 0]));
     }
-    this.device.queue.writeBuffer(this.aspire.reglage, 0, new Float32Array([TROU.x, TROU.y, TROU.demi, ASPIRE, n, this.temps, 0, 0]));
+    this.device.queue.writeBuffer(this.aspire.reglage, 0, new Float32Array([TROU.x, TROU.y, TROU.demi, ASPIRE, n, this.temps, PLATEAU.actif ? PLATEAU.rayon : 0, 0]));
     const encoder = this.device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     for (const p of [...(PLATEAU.actif ? [this.manege] : []), ...(this.loose ? [this.aspire] : [])]) {

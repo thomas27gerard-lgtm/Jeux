@@ -340,8 +340,8 @@ export class Voiture {
     // Engagée sur une rampe, seules ses roues la touchent ; par le côté ou par derrière, c'est un mur
     const loin = new THREE.Vector3(this.position.x + this.velocity.x * 0.05, this.position.y + this.velocity.y * 0.05, this.position.z);
     this.engagee = !!(this.circuit.sousEssieux(this.position, this.heading) ?? this.circuit.sousEssieux(loin, this.heading));
-    // Tombée de la tour, ou sous le bouclier qui redescend : il ne la retient pas
-    this.circuit.dedans = profondeur(this.position.x, this.position.y) > 0 && this.position.z < ZONE.bas + ZONE.haut - 0.8;
+    // Au-dessus du bouclier (ou déjà dedans) : il ne porte pas, elle passe au travers
+    this.circuit.dedans = profondeur(this.position.x, this.position.y) > 0 || (this.position.z > ZONE.bas + ZONE.haut - 0.4 && profondeur(this.position.x, this.position.y, 4) > 0);
     b.collisionFilterMask = (this.engagee ? G_FIXE : G_FIXE | G_RAMPE) | (this.circuit.dedans ? 0 : G_BOUCLIER);
     const glace = this.glisse;
     this.controle.surface = glace ? 0.36 : 1 - 0.5 * this.derive;

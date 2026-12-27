@@ -1,6 +1,7 @@
-// Le son des moteurs. Pas d'oscillateur qui bourdonne : chaque explosion de cylindre est calculée une par une et passe
+// Le son des moteurs. Le V8 : de vrais enregistrements libres de droits (public/sons/CREDITS.md), une boucle par régime.
+// Le diesel des engins est calculé, sans oscillateur qui bourdonne : chaque explosion de cylindre est calculée une par une et passe
 // dans un pot d'échappement (ses résonances), pour plusieurs régimes ; on glisse ensuite d'un régime à l'autre comme
-// sur un enregistrement. V8 pour les voitures, gros diesel pour les engins. Par-dessus : l'admission et le turbo qui
+// sur un enregistrement. Par-dessus : l'admission et le turbo qui
 // montent avec l'accélérateur, les claquements au lever de pied, le vent, et la roquette.
 export type Genre = 'v8' | 'diesel';
 export interface EtatMoteur {
@@ -14,7 +15,7 @@ export interface EtatMoteur {
   dedans: boolean;
 }
 
-const REGIMES: Record<Genre, number[]> = { v8: [850, 1500, 2400, 3500, 4900, 6600], diesel: [650, 1100, 1700, 2300] };
+const REGIMES: Record<Genre, number[]> = { v8: [850, 1590, 1850, 2700, 3100, 3840], diesel: [650, 1100, 1700, 2300] };
 /** L'instant de chaque explosion sur deux tours (0 à 1), sa force, et son côté d'échappement (le V8 « glougloute » car les côtés alternent mal). */
 const ALLUMAGE: Record<Genre, [number, number, number][]> = {
   v8: [0, 1, 1, 0, 1, 0, 0, 1].map((cote, k) => [k / 8 + (cote ? 0.006 : 0), [1, 0.86, 0.97, 0.9, 1, 0.84, 0.95, 0.88][k], cote]),
@@ -80,6 +81,15 @@ export function boucle(genre: Genre, tours: number, sr: number): Float32Array {
 }
 
 const cache = new Map<string, AudioBuffer>();
+const enregistre = new Map<number, Promise<AudioBuffer>>();
+/** La boucle enregistrée du V8 à ce régime. */
+function boucleV8(ctx: AudioContext, regime: number): Promise<AudioBuffer> {
+  let p = enregistre.get(regime);
+  if (!p) enregistre.set(regime, (p = fetch(`./sons/v8-${regime}.wav`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b))));
+  return p;
+}
+/** À charger dès le menu. */
+export const preparerV8 = (ctx: AudioContext): void => REGIMES.v8.forEach((r) => void boucleV8(ctx, r).catch(() => {}));
 const lisse = (x: number, a: number, b: number) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 
 export class MoteurSon {
@@ -116,9 +126,21 @@ export class MoteurSon {
     sature.oversample = '2x';
     this.voile = this.filtre('lowpass', 900, 0.8);
     this.corps = this.filtre('lowshelf', 160, 1);
-    this.corps.gain.value = 5;
+    this.corps.gain.value = genre === 'v8' ? 3 : 5;
     this.pousse.connect(sature).connect(this.voile).connect(this.corps).connect(this.out);
     this.couches = REGIMES[genre].map((regime) => {
+      if (genre === 'v8') {
+        const src = ctx.createBufferSource();
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        src.loop = true;
+        src.connect(g).connect(this.pousse);
+        boucleV8(ctx, regime).then((b) => {
+          src.buffer = b;
+          src.start(0, Math.random() * b.duration);
+        }).catch(() => {});
+        return { src, g, regime };
+      }
       const cle = `${genre}${regime}`;
       let buffer = cache.get(cle);
       if (!buffer) {
@@ -210,7 +232,8 @@ export class MoteurSon {
     const gaz = this.coupe > 0 ? 0.05 : s.gaz;
     this.pression += ((v8 ? gaz * lisse(s.tours, 1600, 4200) : gaz * 0.7) - this.pression) * Math.min(1, dt * (gaz > 0.3 ? 2.2 : 7));
     // Les deux boucles les plus proches du régime
-    const tours = Math.max(this.couches[0].regime * 0.85, s.tours);
+    // (Le vrai V8 a été enregistré jusqu'à 3 900 tr/min : la zone rouge du jeu tombe vers 5 600, grave et plein)
+    const tours = Math.max(this.couches[0].regime * 0.85, v8 ? 850 + (s.tours - 900) * 0.78 : s.tours);
     this.couches.forEach(({ src, g, regime }, k) => {
       const [bas, haut] = [this.couches[k - 1]?.regime, this.couches[k + 1]?.regime];
       let p = 0;
@@ -219,15 +242,15 @@ export class MoteurSon {
       g.gain.setTargetAtTime(Math.sin((p * Math.PI) / 2), t, 0.025);
       src.playbackRate.setTargetAtTime(tours / regime, t, 0.022);
     });
-    const haut = lisse(tours, v8 ? 900 : 650, v8 ? 6800 : 2300);
+    const haut = lisse(tours, v8 ? 900 : 650, v8 ? 5600 : 2300);
     const loin = 1 / (1 + s.distance / 14);
     const sourd = 1 / (1 + s.distance / 60);
-    this.pousse.gain.setTargetAtTime(0.4 + gaz * 0.75, t, 0.035);
-    this.voile.frequency.setTargetAtTime((v8 ? 420 + 900 * haut + gaz * (1500 + 3600 * haut) : 380 + 900 * gaz + 500 * haut) * sourd * (s.dedans ? 0.55 : 1), t, 0.045);
+    this.pousse.gain.setTargetAtTime(v8 ? 0.75 + gaz * 0.95 : 0.4 + gaz * 0.75, t, 0.035);
+    this.voile.frequency.setTargetAtTime((v8 ? 1500 + 2200 * haut + gaz * (3200 + 6000 * haut) : 380 + 900 * gaz + 500 * haut) * sourd * (s.dedans ? (v8 ? 0.8 : 0.55) : 1), t, 0.045);
     this.admission.f.frequency.setTargetAtTime(420 + 1500 * haut, t, 0.05);
-    this.admission.g.gain.setTargetAtTime(gaz * (0.05 + 0.17 * haut), t, 0.05);
+    this.admission.g.gain.setTargetAtTime(gaz * (0.05 + 0.17 * haut) * (v8 ? 0.45 : 1), t, 0.05);
     this.turbo.o.frequency.setTargetAtTime(v8 ? 2600 + 5200 * this.pression : 1700 + 1400 * this.pression, t, 0.08);
-    this.turbo.g.gain.setTargetAtTime(0.018 * this.pression ** 2, t, 0.06);
+    this.turbo.g.gain.setTargetAtTime((v8 ? 0.006 : 0.018) * this.pression ** 2, t, 0.06);
     const vent = lisse(s.vitesse, 8, 55);
     this.vent.f.frequency.setTargetAtTime(300 + 900 * vent, t, 0.1);
     this.vent.g.gain.setTargetAtTime(0.3 * vent ** 1.6 * (s.dedans ? 0.7 : 1), t, 0.1);

@@ -60,3 +60,8 @@ window.assaut = async (xr, y, roq, x0 = 300, cap = Math.PI) => {
   j.force.set(0, vide); const p = await va(3);
   return JSON.stringify({ sortie: +s.toFixed(1), haut: +haut.toFixed(1), imp, vie: +vie.toFixed(2), mort, fin: [c.position.x, c.position.y, c.position.z].map((n) => +n.toFixed(0)), tues: a0 - j.siege.archers, debout: [d0, j.mesures().debout], blocs: j.parc.rampes[0].blocs.toString(2).split('1').length - 1, p });
 };
+// « Spécial château » : des cavaliers immobiles sur la route, sans horde ni flèches, pour regarder les chocs.
+window.calme = () => { jeu.siege.prochaine = 1e9; jeu.siege.recharges.fill(1e9); jeu.siege.cavaliers.length = 0; };
+window.cav = (x, y, cap = 0, n = 1) => { for (let k = 0; k < n; k++) jeu.siege.cavaliers.push({ id: 9000 + Math.random() * 1e5 | 0, x: x - 7 * k, y: y + (k % 2 ? 0.8 : -0.6), cap, vx: 0, vy: 0, pas: k, frappe: 0, vit: 0, sens: 1, gout: 2 }); };
+window.scene = async (v, n, t, dedans) => { const j = jeu; j.siege.cavaliers.length = 0; j.parc.auDepart(0); j.placer(0, 185, -30, Math.PI, v); cav(160, -30, 0, n); j.force.set(0, { ...vide, gaz: 1, frein: false }); if (dedans) { j.camera.fixe = false; j.camera.vue = 'dedans'; } const ms = []; for (let k = 0; k < t * 60; k++) { if (!dedans) { const p = j.parc.voitures[0].position; voir(p.x + 1, p.y - 8.5, 2.6, p.x - 2, p.y, 1); } ms.push(+(await va(1 / 60)).split('/')[0]); } return ms.sort((a, b) => b - a).slice(0, 5); };
+window.niveau = async (n) => { await new Promise((r) => setTimeout(r, 300)); await jeu.jouer('solo', 'T'); jeu.place(0); await va(0.5); if (n) jeu.aller(n); await new Promise((r) => setTimeout(r, 6000)); await va(1.5); };
