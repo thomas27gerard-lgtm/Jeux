@@ -3,50 +3,58 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Totally Accurate Stunt Simulator</title>
+  <title>Choisis ton jeu</title>
   <meta name="claude:search" content="Jeu 3D coopératif dans le navigateur : une équipe de cascadeurs prépare et filme des cascades en voiture sur un vieil aérodrome (tremplins, huile, glace, barils explosifs). Plus il y a de crashs, plus on marque de points, et la photo du caméraman multiplie le score." />
   <link rel="stylesheet" href="./src/style.css" />
+  <link rel="stylesheet" href="./src/accueil.css" />
 </head>
 <body>
   <canvas id="game"></canvas>
 
-  <!-- Écran titre -->
-  <div id="title" class="panel center">
-    <div class="tag">ÉQUIPE DE CASCADEURS · TOURNAGE SUR L'AÉRODROME</div>
-    <h1>TOTALLY ACCURATE<br><span class="y">STUNT SIMULATOR</span></h1>
-    <p class="sub">Préparez la cascade, conduisez, crashez tout. Plus ça casse, plus ça rapporte. La photo du caméraman multiplie les points.</p>
-    <div id="lobby-home">
-      <label class="name">Ton nom <input id="pname" maxlength="16" placeholder="Cascadeur"></label>
-      <div class="gmode"><span>Mode :</span><button data-gm="fossile">🦴 Rocher à fossiles <small>NOUVEAU</small></button><button data-gm="cascade">🎬 Cascades</button><button data-gm="trou">🕳️ Course au trou</button><button data-gm="chars">🏁 Course de chars</button><button data-gm="coop">🤝 Crash-Trou coop</button><button data-gm="tank">🚔 Tank contre la police</button></div>
-      <p><a id="lien-tour" href="./tour/" style="display:inline-block;padding:10px 16px;border-radius:10px;background:#ffb347;color:#1b1206;font-weight:700;text-decoration:none">🏗️ Démolition à 6 : la grande tour et le trou noir (NOUVEAU)</a></p>
-      <p id="partie" class="small hidden"></p>
-      <div class="btns">
-        <button id="solo">Jouer seul</button>
-        <button id="testmode">Choisir le niveau</button>
-        <button id="create">Créer une partie</button>
+  <!-- Accueil du site : une carte par jeu (src/accueil.js), puis la fiche du jeu choisi -->
+  <div id="title">
+    <header class="ac-tete">
+      <div class="ac-titre"><h1>Choisis ton jeu</h1><p>Sept jeux à essayer seul ou avec tes potes, directement dans le navigateur.</p></div>
+      <div class="ac-barre">
+        <label class="name">Ton nom <input id="pname" maxlength="16" placeholder="Cascadeur" autocomplete="off"></label>
+        <form class="join" id="join-form"><label for="jcode" id="join-txt">Un pote t'a donné un code ?</label><span><input id="jcode" maxlength="4" placeholder="CODE" autocomplete="off"><button id="join">Rejoindre</button></span></form>
       </div>
-      <div class="join"><input id="jcode" maxlength="4" placeholder="CODE"> <button id="join">Rejoindre</button></div>
-      <p id="lobby-err" class="err"></p>
-    </div>
-    <div id="lobby-test" class="hidden">
-      <p>Choisis un niveau (en solo).</p>
+      <p id="lobby-err" class="err" role="alert"></p>
+    </header>
+    <main id="lobby-home"><div id="cartes"></div></main>
+    <section id="lobby-jeu" class="ac-fiche hidden">
+      <button class="ac-retour" id="jeu-back">← Tous les jeux</button>
+      <div class="ac-corps">
+        <img id="jeu-img" alt="">
+        <div>
+          <h2 id="jeu-nom"></h2>
+          <p id="jeu-joueurs" class="ac-joueurs"></p>
+          <p id="jeu-texte"></p>
+          <p id="partie" class="small hidden"></p>
+          <div class="btns">
+            <button id="create">Créer une partie</button>
+            <button id="solo">Jouer seul</button>
+            <button id="testmode">Choisir le niveau</button>
+          </div>
+          <ul id="jeu-touches"></ul>
+        </div>
+      </div>
+    </section>
+    <section id="lobby-test" class="ac-fiche hidden">
+      <button class="ac-retour" id="test-back">← Retour</button>
+      <h2>Choisis un niveau</h2>
+      <p>Tu y joues seul.</p>
       <div id="levels"></div>
-      <button id="test-back">Retour</button>
-    </div>
-    <div id="lobby-room" class="hidden">
-      <p>Code de la partie : <b id="room-code" class="code"></b></p>
-      <p class="small">Lien à envoyer : <input id="room-link" readonly> <button id="copy-link">Copier</button></p>
+    </section>
+    <section id="lobby-room" class="ac-fiche ac-salle hidden">
+      <p>Code de la partie</p>
+      <b id="room-code" class="code"></b>
+      <p class="small">Lien à envoyer à tes potes : <input id="room-link" readonly aria-label="Lien de la partie"> <button id="copy-link">Copier</button></p>
       <div id="roster"></div>
-      <p class="small" id="room-mode-tip">Le créateur de la partie choisit le mode :</p>
-      <div class="gmode" id="room-gmode"><span>Mode :</span><button data-gm="fossile">🦴 Rocher à fossiles <small>NOUVEAU</small></button><button data-gm="cascade">🎬 Cascades</button><button data-gm="trou">🕳️ Course au trou</button><button data-gm="chars">🏁 Course de chars</button><button data-gm="coop">🤝 Crash-Trou coop</button><button data-gm="tank">🚔 Tank contre la police</button></div>
-      <button id="enter">Entrer sur le plateau</button>
-    </div>
-    <div class="keys">
-      <div><b>1. Préparation</b> : à pied, placez tremplins, huile, glace, cartons, barils (<b>F</b> porter, <b>R</b> tourner). Tremplins et dos d'âne sont soudés au sol : seule la grue les déplace.</div>
-      <div><b>2. Action !</b> (l'hôte appuie sur <b>Entrée</b> : 3, 2, 1, ça tourne) : les cascadeurs conduisent (<b>ZQSD</b>), le caméraman filme à pied (<b>clic droit</b> zoom, <b>clic gauche</b> photo).</div>
-      <div><b>3. Coupez !</b> : points des crashs × la photo. Défi + objectif réussis = niveau suivant et un nouvel accessoire au hangar.</div>
-      <div>Jusqu'à 4 joueurs. Le compteur de vitesse compte : certains sauts demandent une vitesse minimum.</div>
-    </div>
+      <p id="room-mode-tip"></p>
+      <div id="room-gmode"></div>
+      <button id="enter">Entrer dans la partie</button>
+    </section>
   </div>
 
   <!-- HUD -->
