@@ -73,6 +73,9 @@ export class Labo {
   private readonly toile = document.createElement('canvas');
   private readonly ecran: THREE.CanvasTexture;
   private cle = '';
+  /** Le hall, caché quand on est dehors ; et ce qu'on ramasse, refait à chaque terrain. */
+  private readonly salle = new THREE.Group();
+  private readonly objets = new THREE.Group();
   private readonly gyros: THREE.Mesh[] = [];
   private readonly roquettes: THREE.Group[] = [];
   private readonly beliers: THREE.Group[] = [];
@@ -82,7 +85,8 @@ export class Labo {
     // Construit comme l'arène de Crash-Trou, y en haut ; le groupe redresse (jeu : x, -z, y)
     const g = new THREE.Group();
     g.rotation.x = Math.PI / 2;
-    this.object.add(g);
+    this.salle.add(g);
+    this.object.add(this.salle, this.objets);
     this.neons = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.55) });
     this.faisceaux = new THREE.MeshBasicMaterial({ color: 0xfff2d0, transparent: true, opacity: 0.012, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
     this.oeil = mat({ color: 0x050505, emissive: 0x28e0ff, emissiveIntensity: 1 });
@@ -298,7 +302,7 @@ export class Labo {
       o.position.set(x, y, z);
       o.rotation.z = cap;
       o.receiveShadow = true;
-      this.object.add(o);
+      this.salle.add(o);
       return o;
     };
     const texte = (t: string, fg: string, l: number, x: number, y: number, cap: number) => {
@@ -317,6 +321,14 @@ export class Labo {
     texte('DÉPART VÉHICULES', '#ffc81a', 26, 147, 0, Math.PI / 2);
     texte('INTERDIT AUX VÉHICULES', '#5ab4ff', 24, 0, 16, Math.PI);
     texte('INTERDIT AUX VÉHICULES', '#5ab4ff', 24, 0, -16, 0);
+    this.gyrophares();
+    this.installer(false);
+  }
+  /** Le terrain du niveau : le hall ou non, ses plaques, ses roquettes, ses béliers. */
+  installer(dehors: boolean): void {
+    this.salle.visible = !dehors;
+    this.objets.clear();
+    this.roquettes.length = this.beliers.length = 0;
     // Les plaques de boost : des chevrons qui défilent
     const socle = mat({ color: 0x14181f, roughness: 0.4, metalness: 0.6 });
     const chevrons = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
@@ -334,7 +346,7 @@ export class Labo {
       const c = new THREE.Mesh(local, chevrons);
       c.position.set(x, y, 0.1);
       c.rotation.z = cap;
-      this.object.add(s, c);
+      this.objets.add(s, c);
     }
     // Les roquettes flottent sur un disque lumineux
     const disque = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.7, 0.2), transparent: true, opacity: 0.7, depthWrite: false });
@@ -344,7 +356,7 @@ export class Labo {
       const r = roquette3D();
       r.scale.setScalar(1.5);
       r.position.set(x, y, 1.6);
-      this.object.add(d, r);
+      this.objets.add(d, r);
       this.roquettes.push(r);
     }
     // Les béliers, sur un disque bleu
@@ -355,9 +367,11 @@ export class Labo {
       const b = belier3D();
       b.scale.setScalar(1.3);
       b.position.set(x, y, 1.2);
-      this.object.add(d, b);
+      this.objets.add(d, b);
       this.beliers.push(b);
     }
+  }
+  private gyrophares(): void {
     // Quatre gyrophares orange autour du trou
     const noir = mat({ color: 0x222222 });
     const orange = mat({ color: 0xff7a00, emissive: 0xff6a00, emissiveIntensity: 2.5 });

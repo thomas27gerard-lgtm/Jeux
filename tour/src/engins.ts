@@ -400,8 +400,14 @@ export class Rampe {
   readonly object = new THREE.Group();
   readonly position = new THREE.Vector3();
   heading = 0;
+  /** Ses 32 blocs (8 le long, 4 en travers) : un bit à 1, il est là. Les archers du château les cassent. */
+  blocs = 0xffffffff;
+  private vus = 0xffffffff;
+  private readonly entiere: THREE.Mesh;
+  private morceaux: THREE.Mesh[] | null = null;
+  private readonly cells: Cells;
   constructor() {
-    const cells: Cells = new Map();
+    const cells: Cells = (this.cells = new Map());
     const [L, W] = [RAMPE.long / C, RAMPE.large / C];
     for (let x = 0; x < L; x++) {
       const h = Math.max(1, Math.round(((x + 1) / L) * (RAMPE.haut / C)));
@@ -417,7 +423,42 @@ export class Rampe {
         if (bord) cells.set(pack(x, y, 0), ACIER);
       }
     }
-    this.object.add(maille(cells, [L / 2, W / 2, 0], neutre()));
+    this.object.add((this.entiere = maille(cells, [L / 2, W / 2, 0], neutre())));
+  }
+  /** Le bloc à (u, v) m de son milieu est encore là. */
+  private la(u: number, v: number): boolean {
+    if (this.blocs === 0xffffffff) return true;
+    const i = Math.max(0, Math.min(7, Math.floor((u / RAMPE.long + 0.5) * 8)));
+    const j = Math.max(0, Math.min(3, Math.floor((v / RAMPE.large + 0.5) * 4)));
+    return ((this.blocs >>> (i * 4 + j)) & 1) === 1;
+  }
+  /** Assez de blocs sous les roues d'une voiture (u, v : son milieu ; a : jusqu'aux essieux, signé). */
+  porte(u: number, v: number, a: number): boolean {
+    return [a, -a].reduce((n, x) => n + (this.la(u + x, v - 0.8) ? 1 : 0) + (this.la(u + x, v + 0.8) ? 1 : 0), 0) >= 2;
+  }
+  /** Le dessus d'un bloc, dans le monde (m). */
+  ouBloc(b: number): [number, number, number] {
+    const [u, v] = [((b >> 2) + 0.5 - 4) * (RAMPE.long / 8), ((b & 3) + 0.5 - 2) * (RAMPE.large / 4)];
+    const [c, s] = [Math.cos(this.heading), Math.sin(this.heading)];
+    return [this.position.x + u * c - v * s, this.position.y + u * s + v * c, this.position.z + (u + RAMPE.long / 2) * PENTE];
+  }
+  /** Abîmée, elle se dessine bloc par bloc. */
+  private montrer(): void {
+    if (this.vus === this.blocs) return;
+    this.vus = this.blocs;
+    const tout = this.blocs === 0xffffffff;
+    this.entiere.visible = tout;
+    if (!this.morceaux && !tout) {
+      const [L, W] = [RAMPE.long / C, RAMPE.large / C];
+      const lots: Cells[] = Array.from({ length: 32 }, () => new Map());
+      for (let x = 0; x < L; x++) for (let y = 0; y < W; y++) for (let z = 0; z < RAMPE.haut / C + 1; z++) {
+        const f = this.cells.get(pack(x, y, z));
+        if (f) lots[Math.floor((x * 8) / L) * 4 + Math.floor((y * 4) / W)].set(pack(x, y, z), f);
+      }
+      this.morceaux = lots.map((l) => maille(l, [L / 2, W / 2, 0], neutre()));
+      this.object.add(...this.morceaux);
+    }
+    this.morceaux?.forEach((m, b) => (m.visible = !tout && ((this.blocs >>> b) & 1) === 1));
   }
   place(x: number, y: number, cap: number, z = 0): void {
     this.position.set(x, y, z);
@@ -429,17 +470,20 @@ export class Rampe {
     const [c, s] = [Math.cos(this.heading), Math.sin(this.heading)];
     const [dx, dy] = [x - this.position.x, y - this.position.y];
     const [u, v] = [dx * c + dy * s, -dx * s + dy * c];
-    if (Math.abs(u) > RAMPE.long / 2 || Math.abs(v) > RAMPE.large / 2 + 0.4) return 0;
+    if (Math.abs(u) > RAMPE.long / 2 || Math.abs(v) > RAMPE.large / 2 + 0.4 || !this.la(u, v)) return 0;
     return (u + RAMPE.long / 2) * PENTE;
   }
   /** Son plan incliné, comme une boîte pour la physique : milieu, quaternion (xyzw), taille. */
   boite(): { au: number[]; q: number[]; taille: number[] } {
     const t = -Math.atan(PENTE);
+    // (Détruite, elle ne retient plus les cubes)
+    const bas = this.blocs ? 0 : -60;
     const h = this.heading / 2;
     const [cy, sy, cz, sz] = [Math.cos(t / 2), Math.sin(t / 2), Math.cos(h), Math.sin(h)];
-    return { au: [this.position.x, this.position.y, this.position.z + RAMPE.haut / 2 - 0.15], q: [-sz * sy, cz * sy, sz * cy, cz * cy], taille: [Math.hypot(RAMPE.long, RAMPE.haut), RAMPE.large, 0.25] };
+    return { au: [this.position.x, this.position.y, this.position.z + RAMPE.haut / 2 - 0.15 + bas], q: [-sz * sy, cz * sy, sz * cy, cz * cy], taille: [Math.hypot(RAMPE.long, RAMPE.haut), RAMPE.large, 0.25] };
   }
   draw(): void {
+    this.montrer();
     this.object.position.lerp(this.position, 0.35);
     this.object.rotation.z += angle(this.heading - this.object.rotation.z) * 0.35;
   }

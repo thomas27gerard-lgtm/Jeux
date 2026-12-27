@@ -48,9 +48,10 @@ export class Circuit {
   glace = false;
   /** La voiture est déjà dans le bouclier : il la laisse sortir. */
   dedans = false;
+  private murs: CANNON.Body[] = [];
   private obstacles: { corps: CANNON.Body; o: Obstacle }[] = [];
   city: City | null = null;
-  private readonly rampes: { corps: CANNON.Body; rampe: Rampe; cle: string }[] = [];
+  private readonly rampes: { corps: CANNON.Body; rampe: Rampe; cle: string; blocs: number }[] = [];
 
   constructor(rampes: Rampe[]) {
     const w = this.world;
@@ -59,26 +60,40 @@ export class Circuit {
     w.defaultContactMaterial.friction = 0.25;
     w.defaultContactMaterial.restitution = 0.15;
     (w.solver as CANNON.GSSolver).iterations = 10;
-    const F = HALL.demi + 40;
+    const F = 420;
     for (const [x0, y0, x1, y1] of PANS.dalles(F)) this.fixe([x1 - x0, y1 - y0, 6], [(x0 + x1) / 2, (y0 + y1) / 2, -3]);
     for (const { x, y, cap, long, large } of PANS.coins) this.fixe([long, large, 6], [x, y, -3], cap);
-    const h = HALL.demi;
-    for (const s of [-1, 1]) {
-      this.fixe([4, 2 * h, 60], [s * (h + 2), 0, 30]);
-      this.fixe([2 * h, 4, 60], [0, s * (h + 2), 30]);
-    }
     this.niveau([], false);
     for (const rampe of rampes) {
-      // Le plan incliné, son dos et ses flancs
       const corps = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: G_RAMPE, collisionFilterMask: G_VOITURE });
-      const [L, l, H] = [RAMPE.long, RAMPE.large, RAMPE.haut];
+      this.world.addBody(corps);
+      this.rampes.push({ corps, rampe, cle: '', blocs: -1 });
+    }
+  }
+  /** La forme d'une rampe : le plan incliné, son dos et ses flancs ; abîmée, un morceau par suite de blocs dans chaque rangée. */
+  private former(corps: CANNON.Body, blocs: number): void {
+    for (const s of [...corps.shapes]) corps.removeShape(s);
+    const [L, l, H] = [RAMPE.long, RAMPE.large, RAMPE.haut];
+    if (blocs === 0xffffffff) {
       const coins = [
         [-L / 2, -l / 2, 0], [L / 2, -l / 2, 0], [L / 2, l / 2, 0], [-L / 2, l / 2, 0], [L / 2, -l / 2, H], [L / 2, l / 2, H],
       ].map(([x, y, z]) => versCannon({ x, y, z }));
       corps.addShape(new CANNON.ConvexPolyhedron({ vertices: coins, faces: [[0, 3, 2, 1], [0, 4, 5, 3], [1, 2, 5, 4], [0, 1, 4], [3, 5, 2]] }));
-      this.world.addBody(corps);
-      this.rampes.push({ corps, rampe, cle: '' });
+      return;
     }
+    for (let j = 0; j < 4; j++)
+      for (let i = 0; i < 8; i++) {
+        if (!((blocs >>> (i * 4 + j)) & 1)) continue;
+        let fin = i + 1;
+        while (fin < 8 && (blocs >>> (fin * 4 + j)) & 1) fin++;
+        const [u0, u1, v0, v1] = [(i / 8 - 0.5) * L, (fin / 8 - 0.5) * L, (j / 4 - 0.5) * l, ((j + 1) / 4 - 0.5) * l];
+        const [h0, h1, b] = [(i / 8) * H, (fin / 8) * H, -0.6];
+        // (Chaque morceau autour de son propre milieu : cannon le veut)
+        const m = { x: (u0 + u1) / 2, y: (v0 + v1) / 2, z: (b + (h0 + h1) / 2) / 2 };
+        const coins = [[u0, v0, b], [u1, v0, b], [u1, v1, b], [u0, v1, b], [u0, v0, h0], [u1, v0, h1], [u1, v1, h1], [u0, v1, h0]].map(([x, y, z]) => versCannon({ x: x - m.x, y: y - m.y, z: z - m.z }));
+        corps.addShape(new CANNON.ConvexPolyhedron({ vertices: coins, faces: [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [3, 0, 4, 7]] }), versCannon(m));
+        i = fin;
+      }
   }
   private fixe(taille: number[], au: number[], cap = 0): CANNON.Body {
     const b = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: G_FIXE, collisionFilterMask: G_VOITURE });
@@ -91,6 +106,10 @@ export class Circuit {
   /** Le bouclier (un cube, ou quatre faces percées et un toit) et les obstacles de ce niveau. */
   niveau(obstacles: Obstacle[], glace: boolean): void {
     this.glace = glace;
+    // Les murs du hall (ou le bout du terrain)
+    for (const m of this.murs) this.world.removeBody(m);
+    const mur = HALL.demi;
+    this.murs = [-1, 1].flatMap((s) => [this.fixe([4, 2 * mur, 60], [s * (mur + 2), 0, 30]), this.fixe([2 * mur, 4, 60], [0, s * (mur + 2), 30])]);
     if (this.bouclier) this.world.removeBody(this.bouclier);
     const b = (this.bouclier = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: G_BOUCLIER, collisionFilterMask: G_VOITURE }));
     const [l, h] = [ZONE.x1 - ZONE.x0, ZONE.haut];
@@ -126,6 +145,11 @@ export class Circuit {
     }
     for (const r of this.rampes) {
       const p = r.rampe.position;
+      if (r.blocs !== r.rampe.blocs) {
+        r.blocs = r.rampe.blocs;
+        r.cle = '';
+        this.former(r.corps, r.blocs);
+      }
       const cle = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(1)},${r.rampe.heading.toFixed(3)}`;
       if (cle === r.cle) continue;
       r.cle = cle;
@@ -148,6 +172,7 @@ export class Circuit {
       const [u, v] = [dx * c + dy * s, -dx * s + dy * c];
       if (Math.abs(v) > RAMPE.large / 2 + 0.6) continue;
       const a = 1.31 * Math.cos(cap - rampe.heading);
+      if (!rampe.porte(u, v, a)) continue;
       const h = (w: number) => Math.max(0, (w + RAMPE.long / 2) * PENTE);
       if (Math.min(u + a, u - a) > RAMPE.long / 2 || Math.max(u + a, u - a) < -RAMPE.long / 2) continue;
       const l: [number, number] = [h(u + a), h(u - a)];
@@ -159,7 +184,7 @@ export class Circuit {
   /** Le rayon d'une roue : le monde cannon, puis les planchers et les murs encore debout de la tour. */
   raycastClosest(de: CANNON.Vec3, a: CANNON.Vec3, options: CANNON.RayOptions, r: CANNON.RaycastResult): boolean {
     this.world.raycastClosest(de, a, { ...options, collisionFilterMask: G_FIXE | G_RAMPE | (this.dedans ? 0 : G_BOUCLIER) }, r);
-    if (!this.city || Math.abs(de.x) > 20 || Math.abs(de.z) > 20) return r.hasHit;
+    if (!this.city || Math.abs(de.x) > 50 || Math.abs(de.z) > 36) return r.hasHit;
     const d = a.vsub(de);
     const long = d.length();
     const h = raycast(this.city, [de.z, de.x, de.y], [d.z / long, d.x / long, d.y / long], r.hasHit ? r.distance : long);

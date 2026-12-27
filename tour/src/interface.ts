@@ -7,7 +7,7 @@ const AIDES = {
   voiture: '<kbd>ZQSD</kbd> conduire &nbsp;<kbd>Espace</kbd> frein à main &nbsp;<kbd>Maj</kbd> roquette &nbsp;<kbd>R</kbd> retour au départ',
   grue: '<kbd>ZQSD</kbd> rouler &nbsp;<kbd>←→</kbd> tourner la flèche &nbsp;<kbd>↑↓</kbd> allonger &nbsp;<kbd>Espace</kbd> prendre ou poser une rampe &nbsp;<kbd>A</kbd><kbd>R</kbd> tourner la rampe',
   bull: '<kbd>ZQSD</kbd> pousser les blocs dans le trou &nbsp;<kbd>↑↓</kbd> lame &nbsp;<kbd>Maj</kbd> plus vite &nbsp;<kbd>R</kbd> retour au départ',
-  pied: '<kbd>ZQSD</kbd> marcher et pousser &nbsp;<kbd>Clic</kbd> ou <kbd>F</kbd> grand coup de pelle &nbsp;<kbd>Maj</kbd> courir &nbsp;<kbd>Espace</kbd> sauter',
+  pied: '<kbd>ZQSD</kbd> marcher et pousser &nbsp;<kbd>Clic</kbd> ou <kbd>F</kbd> coup de pelle (répare aussi une rampe cassée) &nbsp;<kbd>Maj</kbd> courir &nbsp;<kbd>Espace</kbd> sauter',
 };
 const texte = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -118,6 +118,13 @@ export class Interface {
     $('jtrou').style.width = `${Math.min(100, (100 * avales) / objectif)}%`;
     this.mettre('ttrou', `${avales.toLocaleString('fr')} / ${objectif.toLocaleString('fr')}`);
   }
+  /** Le siège : combien d'archers restent (null : pas de siège). */
+  siege(archers: number | null, total: number): void {
+    $('jsiege').classList.toggle('cache', archers === null);
+    if (archers === null) return;
+    $('jarchers').style.width = `${(100 * archers) / total}%`;
+    this.mettre('tarchers', archers ? `${archers} / ${total}` : 'tous tombés !');
+  }
   partie(code: string, joueurs: { name: string; online: boolean }[], niveau: number, hote: boolean): void {
     const n = `<br><small>Niveau ${niveau + 1} : ${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>`;
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
@@ -146,6 +153,7 @@ export class Interface {
   }
   gros(t: string): void {
     const g = $('gros');
+    g.style.fontSize = t.length > 6 ? 'min(84px, 9vw)' : '';
     g.textContent = t;
     g.getAnimations().forEach((a) => a.cancel());
     g.animate([{ opacity: 1, transform: 'scale(1.4)' }, { opacity: 1, transform: 'scale(1)', offset: 0.3 }, { opacity: 0, transform: 'scale(.9)' }], { duration: 950 });

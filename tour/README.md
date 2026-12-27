@@ -29,3 +29,6 @@ Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
 ## Les niveaux
 
 `src/carte.ts` (`NIVEAUX`) : bâtiment (`src/batiments.ts`), bouclier (`src/zone.ts` : bas, cage percée, ascenseur), bâtiment qui tourne (`src/plateau.ts` : ses cubes et les coups sont dans son repère à lui), glace, obstacles (`src/obstacles.ts`), panne de courant (`src/panne.ts`), et la part encore debout sous laquelle c'est démoli. L'hôte choisit au menu, ou avec N en jeu. Le temps du niveau (`horloge`), envoyé par l'hôte, fait bouger le bouclier et les obstacles pareil chez tous.
+
+
+« Spécial château » (`siege: true`) se joue dehors (`src/campagne.ts`, terrain `PLAINE`). `src/siege.ts` : 40 archers tirent sur les voitures et cassent les rampes bloc par bloc (`Rampe.blocs`, 32 bits) ; la grue ou un joueur à pied les répare. Des hordes de cavaliers visent les rampes, puis la grue, puis les joueurs. L'hôte décide de tout ; chaque conducteur compte les flèches qui touchent son engin. Les 40 archers tombés, le bouclier s'ouvre.

@@ -215,3 +215,123 @@ export function manege(w: WorldBuilder): void {
     });
   });
 }
+
+/** Le château fort de « Spécial château » : son milieu et la ligne de ses murs (m). */
+export const FORT = { x: 0, y: 14, demi: 26 } as const;
+const [COIN, PORTE, DONJON_H] = [56, 44, 88];
+/** Les 40 archers : [x, y, hauteur du sol où ils se tiennent] (m). Cinq par grande tour, trois par tour des murs, huit au donjon. */
+export const ARCHERS: [number, number, number][] = (() => {
+  const l: [number, number, number][] = [];
+  const rond = (x: number, y: number, z: number, n: number, r: number) => {
+    for (let k = 0; k < n; k++) l.push([FORT.x + x + Math.cos((k * 2 * Math.PI) / n + 0.4) * r, FORT.y + y + Math.sin((k * 2 * Math.PI) / n + 0.4) * r, (z + 1) / 4]);
+  };
+  const D = FORT.demi;
+  for (const x of [-D, D]) for (const y of [-D, D]) rond(x, y, COIN, 5, 2.1);
+  for (const [x, y] of [[D, 0], [0, D], [-D, 0], [0, -D]]) rond(x, y, PORTE, 3, 1.2);
+  rond(0, 0, DONJON_H, 8, 2.9);
+  return l;
+})();
+
+/**
+ * Le château fort : quatre grandes tours rondes, une tour carrée au milieu de chaque mur (celle de l'est a la porte),
+ * des murs à créneaux et un donjon. Chaque morceau est à part : 17 en tout. Blocs jaunes au-dessus du bouclier.
+ */
+export function forteresse(w: WorldBuilder): void {
+  const [CX, CY, D] = [FORT.x * 4, FORT.y * 4, FORT.demi * 4];
+  const [CLAIRE, PIERRE, SOMBRE, ROUGE_DRAP, OR] = [0xc4bba8, 0xaea592, 0x8d8573, 0xa8231c, 0xd9a92e];
+  const pierre = (x: number, y: number, z: number) => {
+    const n = Math.imul(Math.floor(z / 3) * 31 + Math.floor((x + y + 400 + (Math.floor(z / 3) % 2) * 3) / 6) * 17, 2654435761) >>> 28;
+    return z % 3 === 2 ? SOMBRE : n < 4 ? SOMBRE : n < 9 ? PIERRE : CLAIRE;
+  };
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      centre(w, CX + sx * D, CY + sy * D, 17, COIN + 8, (put, chaque) =>
+        chaque(17, 17, (x, y) => {
+          const r = Math.hypot(x, y);
+          const cran = Math.floor(((Math.atan2(y, x) / (2 * Math.PI)) * 24 + 24) % 24) % 2 === 0;
+          if (r > 16) return;
+          for (let z = 0; z <= COIN; z++) {
+            const jaune = z >= 32 && z < 40;
+            if (r > 14) {
+              // L'encorbellement du sommet
+              if (z >= COIN - 2 && r < 15.6) put(x, y, z, Mat.Trim, PIERRE);
+            } else if (z % 14 === 0 && z) put(x, y, z, Mat.Wood, 0x8a6238);
+            else if (r > 12) {
+              const a = Math.min(Math.abs(x), Math.abs(y));
+              if (!(a < 1 && z % 14 > 5 && z % 14 < 11 && !jaune)) put(x, y, z, jaune ? Mat.Jaune : Mat.Plaster, jaune ? undefined : pierre(x, y, z));
+            } else if (r < 1.6) put(x, y, z, Mat.Rouge);
+          }
+          if (r > 13.6 && r < 15.6) for (let z = COIN + 1; z < COIN + (cran ? 6 : 3); z++) put(x, y, z, Mat.Plaster, pierre(x, y, z));
+        }),
+      );
+  for (const [k, [ux, uy]] of [[1, 0], [0, 1], [-1, 0], [0, -1]].entries())
+    centre(w, CX + ux * D, CY + uy * D, 11, PORTE + 8, (put, chaque) =>
+      chaque(11, 11, (x, y) => {
+        const r = Math.max(Math.abs(x), Math.abs(y));
+        const a = Math.abs(x) > Math.abs(y) ? y : x;
+        const cote = ux ? y : x;
+        const face = ux ? Math.abs(x) >= Math.abs(y) : Math.abs(y) >= Math.abs(x);
+        for (let z = 0; z <= PORTE; z++) {
+          const arche = Math.abs(cote) < 5 && (z < 11 || cote * cote + (z - 11) ** 2 < 25);
+          const jaune = z >= 29 && z < 36;
+          if (r > 9) {
+            if (z >= PORTE - 2 && r < 10.6) put(x, y, z, Mat.Trim, PIERRE);
+            // Une grande bannière sur chaque face
+            else if (face && r < 10 && Math.abs(a) < 3 && z >= 18 && z < 28) put(x, y, z, Mat.Plaster, Math.abs(a) < 1 || z === 18 ? OR : ROUGE_DRAP);
+          } else if (arche && (k === 0 || r < 7)) continue;
+          else if ((z % 14 === 0 && z && z < 40) || z === PORTE) put(x, y, z, Mat.Wood, 0x8a6238);
+          else if (r > 7) {
+            if (arche) put(x, y, z, Mat.Wood, Math.floor(cote + 20) % 3 ? 0x6e4a28 : 0x54371d);
+            else put(x, y, z, jaune ? Mat.Jaune : Mat.Plaster, jaune ? undefined : pierre(x, y, z));
+          }
+        }
+        if (r > 8.6 && r < 10.6) for (let z = PORTE + 1; z < PORTE + ((Math.floor(a / 3) % 2) ? 3 : 6); z++) put(x, y, z, Mat.Plaster, pierre(x, y, z));
+      }),
+    );
+  // Huit pans de mur, entre les tours
+  const [de, a1] = [11, D - 16];
+  const [mi, demi] = [(de + a1) / 2, (a1 - de) / 2];
+  for (const [ux, uy] of [[1, 0], [0, 1], [-1, 0], [0, -1]])
+    for (const s of [-1, 1]) {
+      const [x0, y0] = [CX + ux * D + (ux ? 0 : s * mi), CY + uy * D + (uy ? 0 : s * mi)];
+      centre(w, Math.round(x0), Math.round(y0), Math.ceil(demi) + 1, 31, (put, chaque) =>
+        chaque(Math.ceil(demi) + 1, Math.ceil(demi) + 1, (x, y) => {
+          const [long, travers] = ux ? [y, x * ux] : [x, y * uy];
+          if (Math.abs(long) > demi || Math.abs(travers) > 3) return;
+          const contrefort = ((Math.floor(long + 100) % 12) + 12) % 12 < 2;
+          for (let z = 0; z < 25; z++) {
+            if (travers > 0 && travers < 2) put(x, y, z, Mat.Plaster, pierre(x, y, z));
+            else if (travers > 2 && contrefort && z < 20) put(x, y, z, Mat.Plaster, SOMBRE);
+            // Le chemin de ronde
+            else if (travers < 0 && z === 20) put(x, y, z, Mat.Wood, 0x8a6238);
+          }
+          if (travers > 1 && travers < 2) for (let z = 25; z < (Math.floor((long + 100) / 3) % 2 ? 27 : 30); z++) put(x, y, z, Mat.Plaster, pierre(x, y, z));
+        }),
+      );
+    }
+  // Le donjon
+  centre(w, CX, CY, 19, DONJON_H + 26, (put, chaque) =>
+    chaque(19, 19, (x, y) => {
+      const r = Math.max(Math.abs(x), Math.abs(y));
+      const a = Math.abs(x) > Math.abs(y) ? y : x;
+      for (let z = 0; z <= DONJON_H; z++) {
+        const [e, k] = [Math.floor(z / 14), z % 14];
+        const jaune = e === 3 && k > 1 && k < 12;
+        if (r > 16) {
+          if (z >= DONJON_H - 2 && r < 17.6) put(x, y, z, Mat.Trim, PIERRE);
+        } else if (e === 0 && Math.abs(a) < 4 && z < 11 && r > 14) continue;
+        else if ((k === 0 && z && z < 80) || z === DONJON_H) put(x, y, z, Mat.Wood, 0x8a6238);
+        else if (r > 14) {
+          const fen = Math.abs(Math.abs(a) - 6.5) < 1.6 && k > 4 && k < 11 && e > 0 && !jaune;
+          if (fen) {
+            if (r < 15) put(x, y, z, (e + (a > 0 ? 1 : 0)) % 3 ? Mat.Glass : Mat.LitGlass);
+          } else put(x, y, z, jaune ? Mat.Jaune : Mat.Plaster, jaune ? undefined : pierre(x, y, z));
+        } else if (Math.abs(Math.abs(x) - 8) < 1 && Math.abs(Math.abs(y) - 8) < 1) put(x, y, z, Mat.Rouge);
+      }
+      if (r > 15.6 && r < 17.6) for (let z = DONJON_H + 1; z < DONJON_H + ((Math.floor(a / 3) % 2) ? 3 : 7); z++) put(x, y, z, Mat.Plaster, pierre(x, y, z));
+      // Le grand drapeau
+      if (r < 1) for (let z = DONJON_H + 1; z < DONJON_H + 26; z++) put(x, y, z, Mat.Wood, 0x54371d);
+      if (y > 1 && y < 13 && x > 0 && x < 1) for (let z = DONJON_H + 16; z < DONJON_H + 25; z++) put(x, y, z, Mat.Plaster, Math.abs(z - DONJON_H - 20) < 1 || Math.abs(y - 5) < 1 ? OR : ROUGE_DRAP);
+    }),
+  );
+}

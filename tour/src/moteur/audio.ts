@@ -100,6 +100,33 @@ export class Sounds {
     if ([50, 100, 250, 500, 1000, 2000].some((p) => avant < p && this.serie >= p)) [0, 4, 7, 12].forEach((d, k) => this.tone(0.14 * near, 587 * 2 ** (d / 12), 587 * 2 ** (d / 12), 0.7, 'triangle', 0.12 + k * 0.07));
   }
 
+  /** (Démolition à 6) The castle: an arrow loosed, one striking (metal or wood), the war horn, hooves, someone sent flying. */
+  fleche(distance: number): void {
+    const near = 1 / (1 + distance / 35);
+    this.tone(0.1 * near, 210, 90, 0.09, 'triangle');
+    this.hiss(0.12 * near, 3200, 0.22, 0.02);
+  }
+  pique(distance: number, metal: boolean): void {
+    const near = 1 / (1 + distance / 18);
+    if (metal) this.tone(0.12 * near, 1700, 1650, 0.16, 'triangle');
+    this.rumble(0.35 * near, 2600, 300, 0.09);
+    this.tone(0.2 * near, 240, 110, 0.07, 'triangle');
+  }
+  corne(): void {
+    for (const [f, d, quand] of [[146.8, 0.7, 0], [220, 1.5, 0.6]]) for (const [k, g] of [[1, 0.1], [2, 0.05], [3, 0.03]]) this.tone(g, f * k, f * k * 0.995, d, 'sawtooth', quand);
+  }
+  sabots(distance: number, n: number): void {
+    const near = 1 / (1 + distance / 22);
+    const g = 0.22 * near * Math.min(1.6, 0.6 + n / 12);
+    this.rumble(g, 700 + Math.random() * 500, 120, 0.07);
+    this.tone(g * 0.7, 130 + Math.random() * 60, 60, 0.06);
+  }
+  envole(distance: number): void {
+    const near = 1 / (1 + distance / 30);
+    this.rumble(0.5 * near, 1800, 150, 0.18);
+    this.tone(0.16 * near, 620, 1250, 0.35, 'triangle', 0.04);
+  }
+
   /** (Démolition à 6) A player shows a place: two clear notes. */
   ping(): void {
     this.tone(0.2, 988, 988, 0.16, 'triangle');

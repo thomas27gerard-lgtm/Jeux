@@ -21,9 +21,14 @@ export const TROUS: [number, number, number, number][] = [
 const CYCLE = { bas: 6, monte: 3, haut: 6, sommet: 9 } as const;
 const doux = (x: number) => x * x * (3 - 2 * x);
 
-export function reglerZone(sorte: Sorte, haut: number): void {
-  Object.assign(ZONE, { sorte, haut, bas: 0, vz: 0 });
+/** Le bouclier du niveau : sa sorte, sa hauteur, son milieu et son demi-côté (m). */
+export function reglerZone(sorte: Sorte, haut: number, x = 0, y = 0, demi = 13): void {
+  Object.assign(ZONE, { sorte, haut, bas: 0, vz: 0, x0: x - demi, x1: x + demi, y0: y - demi, y1: y + demi });
   horloge.t = 0;
+}
+/** Le bouclier tombe : il ne gêne plus personne (loin sous terre). */
+export function ouvrirZone(): void {
+  Object.assign(ZONE, { bas: -500, vz: 0, x0: 9000, x1: 9001, y0: 9000, y1: 9001 });
 }
 /** Le bâtiment tourne à `vitesse` rad/s (0 : il ne bouge pas). */
 export function reglerPlateau(vitesse: number): void {

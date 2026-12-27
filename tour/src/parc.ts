@@ -2,7 +2,7 @@
 // ordinateur (celui de son conducteur, ou l'hôte s'il est vide), les autres le suivent. Tout ce qui bouge est aussi
 // une boîte dans le solveur, pour bousculer les gravats.
 import * as THREE from 'three/webgpu';
-import { DEPARTS, LIMITE, PLAQUE, PLAQUES, RAMPES, ROQUETTES, BELIERS } from './carte.ts';
+import { DEPARTS, LIMITE, PIED, PLAQUE, PLAQUES, RAMPES, ROQUETTES, BELIERS } from './carte.ts';
 import { BELIER, Circuit, ELAN, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
 import { BULL, Bulldozer, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe } from './engins.ts';
 import { CLEARANCE, sweep } from './moteur/car.ts';
@@ -94,6 +94,9 @@ interface Etat {
   /** Suivi d'un engin conduit ailleurs : où il va. */
   cible: { p: THREE.Vector3; v: THREE.Vector3; cap: number; w: number; q: THREE.Quaternion | null; vieux: number } | null;
   dernierLourd: number;
+  /** Sa santé (1 : neuf ; 0 : détruit), et sa dernière blessure (s). Sert au siège du château. */
+  vie: number;
+  blesse: number;
 }
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -113,7 +116,7 @@ export class Parc {
   readonly bulls = [new Bulldozer(0xf0b41c), new Bulldozer(0xf06a1c, 0xff8a55)];
   readonly pietons = [0, 1, 2, 3, 4, 5].map((k) => new Pieton(k));
   readonly tous: Machine[] = [...this.voitures, this.grue, ...this.bulls, ...this.pietons];
-  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, coince: 0, perche: 0, degage: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9 }));
+  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, coince: 0, perche: 0, degage: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9, vie: 1, blesse: -99 }));
   readonly flammes = this.voitures.map(() => new Flames(2));
   readonly feux = this.voitures.map(() => new Flames(1));
   readonly traces = this.voitures.map(() => new SkidMarks(2));
@@ -154,8 +157,8 @@ export class Parc {
       this.avantRampes[k] = r.boite().au;
     });
     this.grue.tient = -1;
-    this.roquettes.fill(0);
-    this.beliers.fill(0);
+    this.roquettes.splice(0, 99, ...ROQUETTES.map(() => 0));
+    this.beliers.splice(0, 99, ...BELIERS.map(() => 0));
     for (const c of this.circuits) {
       c.city = monde.city;
       c.niveau(monde.obstacles, monde.glace);
@@ -165,7 +168,7 @@ export class Parc {
     for (const t of this.traces) t.clear();
   }
   auDepart(i: number): void {
-    const [x, y, cap] = DEPARTS[i] ?? [24, 10 + 1.7 * (i - ENGINS), Math.PI];
+    const [x, y, cap] = DEPARTS[i] ?? [PIED[0], PIED[1] + 1.7 * (i - ENGINS), Math.PI];
     const m = this.tous[i];
     const e = this.etats[i];
     m.place(x, y, cap);
@@ -176,7 +179,15 @@ export class Parc {
     }
     if (m instanceof Bulldozer) m.leve = 0;
     if (m instanceof Grue) Object.assign(m, { fleche: 0.6, portee: 12, crochet: 9 });
-    Object.assign(e, { vz: 0, vol: false, toit: 0, coince: 0, perche: 0, degage: 0, mort: 0, tombe: false, charge: 0, cible: null });
+    Object.assign(e, { vz: 0, vol: false, toit: 0, coince: 0, perche: 0, degage: 0, mort: 0, tombe: false, charge: 0, cible: null, vie: 1, blesse: -99 });
+  }
+  /** Il perd `d` de sa santé ; vrai s'il n'en a plus. */
+  blesser(i: number, d: number): boolean {
+    const e = this.etats[i];
+    if (e.mort > 0) return false;
+    e.vie = Math.max(0, e.vie - d);
+    e.blesse = this.temps;
+    return e.vie <= 0;
   }
 
   /** Les boîtes d'un engin dans le monde (milieu, taille). */
@@ -216,6 +227,8 @@ export class Parc {
     });
     for (const [i, m] of this.tous.entries()) {
       const e = this.etats[i];
+      // À l'abri un moment, il se répare
+      if (e.vie < 1 && this.temps - e.blesse > 4) e.vie = Math.min(1, e.vie + dt * 0.08);
       if (m instanceof Pieton && !this.present(i, m, e)) continue;
       const avant = this.boites(i).map((b) => b.au);
       const cap0 = m.heading;
@@ -331,7 +344,8 @@ export class Parc {
     }
     // Au sol à l'intérieur du bouclier : il la repousse dehors, par le côté le plus proche
     if (z < 2.5 && ZONE.bas < 1.5 && profondeur(x, y) > 0) {
-      const [dx, dy] = Math.abs(x) > Math.abs(y) ? [Math.sign(x), 0] : [0, Math.sign(y)];
+      const [rx, ry] = [x - (ZONE.x0 + ZONE.x1) / 2, y - (ZONE.y0 + ZONE.y1) / 2];
+      const [dx, dy] = Math.abs(rx) > Math.abs(ry) ? [Math.sign(rx), 0] : [0, Math.sign(ry)];
       if (c.velocity.x * dx + c.velocity.y * dy < 7) c.lancer(c.velocity.x + dx * 22 * dt, c.velocity.y + dy * 22 * dt, c.vz);
     }
     if (z < 1 && c.auSol && this.temps - e.plaque > 0.9)
@@ -357,13 +371,15 @@ export class Parc {
     const { x, y } = c.position;
     const r = Math.hypot(x, y);
     const f = c.forward;
-    const [dx, dy] = r > 4 && r < 40 ? [x / r, y / r] : [-f.x, -f.y];
+    const [dx, dy] = r > 4 && r < 60 ? [x / r, y / r] : [-f.x, -f.y];
     c.lancer(dx * 6, dy * 6, e.degage > 1.55 ? 1.5 : c.vz);
     e.degage -= dt;
     // Libre : la physique normale reprend, avec un peu d'élan pour s'écarter
     if (!dedans && e.degage < 1.35) e.degage = 0;
   }
 
+  /** Le château ouvert, chaque choc creuse plus gros : c'est l'assaut. */
+  puissance = 1;
   /** La voiture rentre dans des cubes debout : elle passe à travers si elle a assez d'élan, sinon elle les entame. */
   private percuter(i: number, c: Voiture, touche: number[]): boolean {
     const { city } = this.monde;
@@ -388,7 +404,7 @@ export class Parc {
       if (!passe) return false;
     }
     // Plus elle va vite, plus le trou est gros
-    const gros = (0.72 + borne((v - 10) / 40, 0, 1) * 1.1) * (passe ? 1 : 0.9) * (c.belier ? BELIER.trou : 1);
+    const gros = (0.72 + borne((v - 10) / 40, 0, 1) * 1.1) * (passe ? 1 : 0.9) * (c.belier ? BELIER.trou : 1) * this.puissance;
     const coups: Coup[] = [[cm(nez.x), cm(nez.y), cm(nez.z), cm(gros), cm(v * 0.5), 0.15, 0]];
     if (passe) for (const o of [-0.8, 0.8]) coups.push([cm(nez.x - f.y * o), cm(nez.y + f.x * o), cm(nez.z), cm(Math.max(0.7, gros * 0.75)), cm(v * 0.45), 0.12, 0]);
     this.monde.frapper(coups, i);
@@ -560,6 +576,11 @@ export class Parc {
     g.crochet = RAMPE.haut + 0.6;
     return 'prise';
   }
+  /** Le bouclier du niveau a changé (il est tombé). */
+  refaireBouclier(): void {
+    for (const c of this.circuits) c.niveau(this.monde.obstacles, this.monde.glace);
+    this.puissance = 1.5;
+  }
   private lacher(): void {
     if (this.grue.tient < 0) return;
     const r = this.rampes[this.grue.tient];
@@ -720,7 +741,7 @@ export class Parc {
     const e = this.etats[i];
     const r = (v: number) => Math.round(v * 1000) / 1000;
     const vals = [m.position.x, m.position.y, m.position.z, m.heading, m.velocity.x, m.velocity.y, e.vol ? e.vz || 0.01 : 0, m.yawRate];
-    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, m.belier ? 1 : 0);
+    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, m.belier ? 1 : 0, e.vie);
     if (m instanceof Grue) vals.push(m.fleche, m.portee, m.crochet, m.tient);
     if (m instanceof Bulldozer) vals.push(e.effort, m.leve);
     if (m instanceof Pieton) vals.push(...m.vise);
@@ -757,6 +778,7 @@ export class Parc {
       m.roquette = v[9];
       m.allumee = v[10] > 0;
       m.belier = v[11] > 0;
+      e.vie = v[12] ?? 1;
       m.auSol = !e.vol;
     } else if (m instanceof Grue) [m.fleche, m.portee, m.crochet, m.tient] = p.e.slice(8);
     else if (m instanceof Bulldozer) [e.effort, m.leve] = p.e.slice(8);

@@ -43,3 +43,20 @@ window.glisse = async (v, frein = false) => {
   j.force.set(0, { ...vide, gaz: 1, frein: false }); await va(1.5, (t) => { if (Math.abs(cote()) > 4) calme = t; }); j.force.set(0, vide);
   return JSON.stringify({ v: +t0.toFixed(0), frein, tour: Math.round(y * 57.3), derive: Math.round(mx), calmeApres: +calme.toFixed(2), sortie: +c.velocity.length().toFixed(0), droite: +toit.toFixed(2) });
 };
+// Un saut vers le château : rampe à (xr, y), départ à x = 300, avec ou sans roquette.
+window.assaut = async (xr, y, roq, x0 = 300, cap = Math.PI) => {
+  const j = window.jeu, c = j.parc.voitures[0], e = j.parc.etats[0]; if (xr) j.parc.rampes[0].place(xr, y, Math.PI);
+  j.parc.auDepart(0); j.placer(0, x0, y, cap, 0);
+  const a0 = j.siege.archers, d0 = j.mesures().debout, q = { ...vide, gaz: 1, frein: false }; j.force.set(0, q);
+  let s = 0, haut = 0, imp = null, vie = 1, mort = null;
+  for (let t = 0; t < 16; t += 0.05) {
+    await va(0.05); const x = c.position.x, v = Math.hypot(c.velocity.length(), c.vz); vie = Math.min(vie, e.vie);
+    if (e.mort > 0) { mort = [+x.toFixed(0), +c.position.z.toFixed(1)]; break; }
+    if (roq) c.roquette = Math.max(c.roquette, x > xr + 60 ? 3 : 0); q.boost = !!roq && x < xr + 60;
+    if (x > xr - 5.5) s = v; haut = Math.max(haut, c.position.z);
+    if (x < 30 && !imp) imp = [+c.position.z.toFixed(1), +v.toFixed(1)];
+    if (x < 40 && v < 1) break;
+  }
+  j.force.set(0, vide); const p = await va(3);
+  return JSON.stringify({ sortie: +s.toFixed(1), haut: +haut.toFixed(1), imp, vie: +vie.toFixed(2), mort, fin: [c.position.x, c.position.y, c.position.z].map((n) => +n.toFixed(0)), tues: a0 - j.siege.archers, debout: [d0, j.mesures().debout], blocs: j.parc.rampes[0].blocs.toString(2).split('1').length - 1, p });
+};

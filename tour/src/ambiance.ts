@@ -9,8 +9,12 @@ const ECLAIRAGES = [
   { nom: 'Plein éclairage', soleil: 2.6, couleur: new THREE.Color(1, 0.98, 0.94), ambiance: 0.95, brume: new THREE.Color(0.4, 0.43, 0.48), expo: 1 },
   { nom: 'Projecteurs seuls', soleil: 1.9, couleur: new THREE.Color(1, 0.86, 0.66), ambiance: 0.2, brume: new THREE.Color(0.05, 0.06, 0.09), expo: 1.05 },
   { nom: 'Panne de courant', soleil: 0.03, couleur: new THREE.Color(0.55, 0.7, 1), ambiance: 0.022, brume: new THREE.Color(0.004, 0.005, 0.009), expo: 1.1 },
+  { nom: 'Plein soleil', soleil: 3.1, couleur: new THREE.Color(1, 0.95, 0.84), ambiance: 0.55, brume: new THREE.Color(0.62, 0.74, 0.88), expo: 0.88 },
+  { nom: 'Soleil couchant', soleil: 2.7, couleur: new THREE.Color(1, 0.62, 0.34), ambiance: 0.5, brume: new THREE.Color(0.85, 0.55, 0.42), expo: 0.9 },
 ];
 const PANNE = 2;
+/** Dehors : le premier de ses deux éclairages. */
+const DEHORS = 3;
 const CHARGES = [1, 0.7, 0.45];
 const VENT = new THREE.Vector3(0.3, 0.15, 0);
 
@@ -39,27 +43,38 @@ export class Ambiance {
     view.smokeScene.add(this.fumee.object);
     view.scene.add(this.fumee.flash);
   }
+  get dehors(): boolean {
+    return this.eclairage >= DEHORS;
+  }
+  get lumiere(): { couleur: THREE.Color; brume: THREE.Color } {
+    return ECLAIRAGES[this.eclairage];
+  }
   demarrer(): void {
     this.regler(0);
   }
   /** Change d'éclairage, et dit son nom. */
   suivant(): string {
     if (this.eclairage === PANNE) return 'Panne de courant : rien ne s’allume !';
-    this.regler((this.eclairage + 1) % PANNE);
+    this.regler(this.eclairage >= DEHORS ? (this.eclairage === DEHORS ? DEHORS + 1 : DEHORS) : (this.eclairage + 1) % PANNE);
     return ECLAIRAGES[this.eclairage].nom;
   }
   /** Le courant saute, ou revient. */
-  panne(oui: boolean): void {
-    if (oui !== (this.eclairage === PANNE)) this.regler(oui ? PANNE : 0);
+  panne(oui: boolean, dehors = false): void {
+    const veut = dehors ? DEHORS : oui ? PANNE : 0;
+    const est = this.eclairage >= DEHORS ? DEHORS : this.eclairage === PANNE ? PANNE : 0;
+    if (veut !== est) this.regler(veut);
   }
   private regler(n: number): void {
     this.eclairage = n;
     const e = ECLAIRAGES[n];
     const { view } = this;
-    view.sunDirection.set(0.52, -0.3, 0.8).normalize();
+    if (n >= DEHORS) view.sunDirection.set(0.62, -0.5, n === DEHORS ? 0.62 : 0.2).normalize();
+    else view.sunDirection.set(0.52, -0.3, 0.8).normalize();
     view.renderer.toneMappingExposure = e.expo;
-    view.hemi.intensity = [0.35, 0.05, 0.006][n];
-    view.setHall(e.ambiance, e.couleur);
+    view.hemi.intensity = [0.35, 0.05, 0.006, 0.45, 0.35][n];
+    if (n >= DEHORS) view.setEnvironment(e.brume, e.couleur, e.soleil);
+    else view.setHall(e.ambiance, e.couleur);
+    (view.scene.fog as THREE.FogExp2).density = n >= DEHORS ? 0.0011 : 0.0005;
   }
 
   reglerQualite(q: Quality, resolution = 1): void {
