@@ -1,6 +1,6 @@
 // La conduite des voitures : le moteur de conduite des autres jeux (cascade/src/vehicle.js : ressorts, pneus, moteur,
-// boîte auto), réglé ici plus accrocheur, avec une aide qui l'empêche de partir en savonnette (voir tenir()). Le frein à
-// main garde ses dérapages. Ce monde-ci ne
+// boîte auto), réglé ici en propulsion : l'arrière chasse un peu quand on accélère en tournant, le frein à main le fait
+// partir en dérapage, et avec les gaz et le volant à fond elle tourne sur place (voir tenir()). Ce monde-ci ne
 // contient que ce qui arrête une voiture : le sol et son trou, les rampes, le bouclier ; et ses roues portent aussi
 // sur les planchers de la tour. cannon a y en haut et z devant : jeu (x, y, z) = cannon (z, x, y).
 import * as CANNON from 'cannon-es';
@@ -13,15 +13,16 @@ import { Dummy } from './mannequin.ts';
 import { REDRESSE } from './modeles.ts';
 import { type City, raycast } from './moteur/world.ts';
 import { dansLeTrou, PANS } from './trou.ts';
+import { hazardTex } from './textures.ts';
 import { CarMesh } from './voiture3d.ts';
 import { type Obstacle, ou } from './obstacles.ts';
 import { pleins, profondeur, ZONE } from './zone.ts';
 
-/** La voiture de cascade (cascade/src/physics.js, VEH.car) : mais quatre roues motrices, plus de grip, et un volant plus vif. */
+/** La voiture de cascade (cascade/src/physics.js, VEH.car) : mais plus de grip, et un volant plus vif. */
 const V = {
   hx: 0.9, hy: 0.33, hz: 2.05, wheelR: 0.36, rest: 0.35, mass: 1000, spawnY: 0.8,
   wheels: [[-0.8, -0.08, 1.32], [0.8, -0.08, 1.32], [-0.8, -0.08, -1.3], [0.8, -0.08, -1.3]],
-  grip: 1.75, drive: [0.45, 0.55], brakeShare: [1, 0.6], brakeTorque: 2600, handbrake: 4500, antiRoll: 9000, turningCircle: 9.6,
+  grip: 1.75, drive: [0, 1], brakeShare: [1, 0.6], brakeTorque: 2600, handbrake: 4500, antiRoll: 9000, turningCircle: 9.6,
   comHeight: 0.7, tireHeight: 0.42, dragArea: 0.64,
   engine: { torque: 310, idle: 900, max: 7000, brake: 30, inertia: 0.12, gears: [3.2, 2.05, 1.5, 1.16, 0.93], reverse: 3.4, final: 5.8, shiftUp: 6300, shiftDown: 3200 },
 };
@@ -33,6 +34,8 @@ export const ASSIETTE = 0.7;
 /** La poussée de la roquette (m/s²) et sa durée (s) ; l'élan donné par une plaque de boost (m/s). */
 export const ROQUETTE = { poussee: 17, duree: 3 } as const;
 export const ELAN = 13;
+/** Le bélier : ce qu'il ajoute de force au choc et au trou, et ce qu'il coûte en accélération et en volant. */
+export const BELIER = { force: 2.1, trou: 1.45, gaz: 0.74, volant: 0.72, pique: 0.75 } as const;
 
 const [G_VOITURE, G_FIXE, G_RAMPE, G_BOUCLIER] = [1, 8, 16, 32];
 const versCannon = (p: { x: number; y: number; z: number }) => new CANNON.Vec3(p.y, p.z, p.x);
@@ -207,6 +210,10 @@ export class Voiture {
   /** Roquette sur le toit : le carburant qui reste (s), 0 sans roquette ; allumée ou non. */
   roquette = 0;
   allumee = false;
+  /** Un bélier d'acier est monté devant. */
+  belier = false;
+  /** Où en est le dérapage : 0, elle accroche ; 1, elle glisse. */
+  derive = 0;
   readonly corps: CANNON.Body;
   /** Elle vient de cogner le bouclier (m/s). */
   cogne = 0;
@@ -216,6 +223,7 @@ export class Voiture {
   private readonly mesh: InstanceType<typeof CarMesh>;
   private readonly pilote: Dummy;
   private readonly fusee: THREE.Group;
+  private readonly eperon: THREE.Group;
   private readonly avant = new THREE.Vector3();
   private readonly qAvant = new THREE.Quaternion();
   private readonly vu = { p: new THREE.Vector3(), v: new THREE.Vector2() };
@@ -239,11 +247,18 @@ export class Voiture {
     this.fusee = roquette3D();
     this.fusee.position.set(-0.45, 0, 1.36);
     this.object.add(this.fusee);
+    this.eperon = belier3D();
+    this.eperon.position.set(2.15, 0, -0.12);
+    this.object.add(this.eperon);
   }
   /** Vue de l'intérieur : le mannequin du conducteur s'efface. */
-  interieur = false;
+  set interieur(oui: boolean) {
+    this.dansLaVoiture = oui;
+    this.mesh.dedans(oui);
+  }
+  private dansLaVoiture = false;
   set conducteur(la: boolean) {
-    this.pilote.group.visible = la && !this.interieur;
+    this.pilote.group.visible = la && !this.dansLaVoiture;
   }
   get forward(): THREE.Vector2 {
     return new THREE.Vector2(Math.cos(this.heading), Math.sin(this.heading));
@@ -260,7 +275,7 @@ export class Voiture {
     b.force.setZero();
     b.torque.setZero();
     this.controle.reset();
-    this.cogne = 0;
+    this.cogne = this.derive = 0;
     this.lire();
     this.avant.copy(this.position);
     this.qAvant.copy(this.q);
@@ -304,8 +319,8 @@ export class Voiture {
     this.circuit.dedans = profondeur(this.position.x, this.position.y) > 0 && this.position.z < ZONE.bas + ZONE.haut - 0.8;
     b.collisionFilterMask = (this.engagee ? G_FIXE : G_FIXE | G_RAMPE) | (this.circuit.dedans ? 0 : G_BOUCLIER);
     const glace = this.glisse;
-    this.controle.surface = glace ? 0.36 : 1;
-    this.controle.simulate({ th: k.gaz, brake: 0, hand: k.frein ? 1 : 0, steer: k.tourne, idleBrake: k.gaz === 0 && !k.frein ? (conduite ? 70 : 900) : 0, neutral: !conduite }, dt);
+    this.controle.surface = glace ? 0.36 : 1 - 0.5 * this.derive;
+    this.controle.simulate({ th: k.gaz * (this.belier ? BELIER.gaz : 1), brake: 0, hand: k.frein ? (k.gaz > 0 && conduite ? 0 : 1) : 0, steer: k.tourne, idleBrake: k.gaz === 0 && !k.frein ? (conduite ? 70 : 900) : 0, neutral: !conduite }, dt);
     this.tenir(dt, k);
     if (this.allumee && this.roquette > 0) {
       this.roquette = Math.max(0, this.roquette - dt);
@@ -321,8 +336,15 @@ export class Voiture {
   /** L'aide à la conduite, roues au sol : la voiture va où pointe son nez, et tourne autant que le volant le demande. */
   private tenir(dt: number, k: Pilotage): void {
     const portent = this.controle.wheels.filter((w) => w.isGrounded).length;
-    if (!portent || this.renversee) return;
     const b = this.corps;
+    if (!portent && this.belier && !this.renversee && this.position.z > 0.6) {
+      // Le bélier pèse à l'avant : en l'air, le nez plonge
+      const axe = b.quaternion.vmult(new CANNON.Vec3(1, 0, 0));
+      const nez = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1)).y;
+      const tangue = b.angularVelocity.dot(axe);
+      if (nez > -0.75) b.angularVelocity.vadd(axe.scale((BELIER.pique - tangue) * (1 - Math.exp(-dt * 2.2))), b.angularVelocity);
+    }
+    if (!portent || this.renversee) return;
     const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
     const cote = b.quaternion.vmult(new CANNON.Vec3(1, 0, 0));
     // Elle ne se couche pas dans les virages : le roulis est ramené à plat
@@ -331,16 +353,29 @@ export class Voiture {
     b.angularVelocity.vadd(f.scale((-penche * 7 - roulis) * (1 - Math.exp(-dt * 10))), b.angularVelocity);
     if (portent < 2) return;
     const [va, vl] = [b.velocity.dot(f), b.velocity.dot(cote)];
-    if (Math.abs(va) < 1.5) return;
-    // La glisse de côté s'éteint vite, et rend une part de son élan vers l'avant ; au frein à main, elle dure
-    const reste = Math.exp(-dt * (k.frein ? 0.3 : this.glisse ? 0.5 : 5.5));
+    if (Math.abs(va) + Math.abs(vl) < (k.frein && k.gaz ? -1 : 1.5)) return;
+    // Le dérapage : le frein à main le lance ; les gaz et le volant l'entretiennent ; tout lâché, il s'éteint
+    const v = Math.hypot(va, vl);
+    const angle = Math.atan2(Math.abs(vl), Math.abs(va));
+    const tient = k.gaz > 0 && Math.abs(k.tourne) > 0.1 && angle > 0.16 ? 0.72 : 0;
+    // (Propulsion : pleins gaz et volant braqué, l'arrière chasse déjà un peu)
+    const chasse = k.gaz > 0 && v > 6 && v < 24 ? Math.abs(k.tourne) * 0.5 : 0;
+    const vise = k.frein ? 1 : Math.max(tient * Math.min(1, this.derive * 1.6), chasse);
+    this.derive += (vise - this.derive) * (1 - Math.exp(-dt * (vise > this.derive ? 9 : 2.6)));
+    const d = this.derive;
+    // La glisse de côté s'éteint vite quand elle accroche, et rend une part de son élan vers l'avant ; en dérapage, elle dure
+    const reste = Math.exp(-dt * (this.glisse ? 0.5 : 5.2 - 3.5 * d));
     b.velocity.vadd(cote.scale(vl * (reste - 1)), b.velocity);
-    const rendu = Math.sqrt(va * va + vl * vl * (1 - reste * reste) * 0.7) - Math.abs(va);
-    b.velocity.vadd(f.scale(Math.sign(va) * rendu), b.velocity);
-    // Le lacet voulu : le cercle du volant à basse vitesse, puis ce que l'adhérence permet
-    const max = Math.min(Math.abs(va) / (V.turningCircle / 2), (this.glisse ? 20 : 16) / Math.abs(va), 2.2) * (k.frein ? 1.35 : 1);
-    const veut = k.tourne * max * Math.sign(va);
-    b.angularVelocity.y += (veut - b.angularVelocity.y) * (1 - Math.exp(-dt * (k.frein ? 3 : 8)));
+    const rendu = Math.sqrt(va * va + vl * vl * (1 - reste * reste) * (k.gaz > 0 ? 0.86 : 0.6)) - Math.abs(va);
+    b.velocity.vadd(f.scale(Math.sign(va || 1) * rendu), b.velocity);
+    // Un donut : gaz, volant et frein à main, elle garde juste ce qu'il faut de vitesse pour tourner autour de son nez
+    if (k.frein && k.gaz > 0 && Math.abs(k.tourne) > 0.1 && v < 7.5) b.velocity.vadd(f.scale(9 * dt), b.velocity);
+    // Le lacet voulu : le cercle du volant à basse vitesse, puis ce que l'adhérence permet ; en dérapage, bien plus
+    const accroche = Math.min(Math.abs(va) / (V.turningCircle / 2), (this.glisse ? 20 : 16) / Math.max(1, Math.abs(va)), 2.2);
+    const derape = Math.min(k.frein ? 3.1 : 2.3, 34 / Math.max(1, v));
+    const max = (accroche + (Math.max(accroche, derape) - accroche) * d) * (this.belier ? BELIER.volant : 1);
+    const veut = k.tourne * max * (k.frein ? 1 : Math.sign(va || 1));
+    b.angularVelocity.y += (veut - b.angularVelocity.y) * (1 - Math.exp(-dt * (8 - 3.5 * d) * (this.belier ? 0.75 : 1)));
   }
   /** Le monde cannon a avancé. */
   apres(dt: number): void {
@@ -348,7 +383,7 @@ export class Voiture {
     this.lire();
     if (this.engagee) this.monter();
     this.steer = c.frontSteer();
-    this.skid = Math.min(1, c.skid() / 6);
+    this.skid = Math.min(1, Math.max(c.skid() / 6, this.auSol && Math.abs(this.speed) + this.velocity.length() > 5 ? (this.derive - 0.25) * 1.3 : 0));
     this.revs = c.rpm / V.engine.max;
     this.gear = c.gear;
     this.auSol = c.wheels.some((w) => w.isGrounded);
@@ -416,6 +451,7 @@ export class Voiture {
     this.object.quaternion.slerpQuaternions(this.qAvant, this.q, alpha);
     this.mesh.animer(this.roll, this.steer, this.revs, this.freine, this.gear < 0);
     this.fusee.visible = this.roquette > 0;
+    this.eperon.visible = this.belier;
   }
   point(x: number, y: number, z: number): THREE.Vector3 {
     return new THREE.Vector3(x, y, z).applyQuaternion(this.object.quaternion).add(this.object.position);
@@ -464,5 +500,27 @@ export function roquette3D(): THREE.Group {
     met(new THREE.BoxGeometry(0.4, 0.03, 0.26), rouge, -0.6, Math.sin(a) * 0.28, Math.cos(a) * 0.28).rotation.x = -a;
   }
   for (const x of [-0.45, 0.35]) met(new THREE.BoxGeometry(0.08, 0.5, 0.2), noir, x, 0, -0.18);
+  return g;
+}
+
+/** Le bélier (m) : une étrave d'acier rayée, une grosse tête de choc et ses bras. Il part du pare-chocs, le long de x. */
+export function belier3D(): THREE.Group {
+  const g = new THREE.Group();
+  const acier = new THREE.MeshStandardMaterial({ color: 0x8b929a, roughness: 0.32, metalness: 0.9 });
+  const noir = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.55, metalness: 0.5 });
+  const raye = new THREE.MeshStandardMaterial({ map: hazardTex(3, 0.5), roughness: 0.5 });
+  const met = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y = 0, z = 0) => {
+    const o = new THREE.Mesh(geo, m);
+    o.position.set(x, y, z);
+    o.castShadow = true;
+    g.add(o);
+    return o;
+  };
+  for (const y of [-0.62, 0.62]) met(new THREE.BoxGeometry(0.75, 0.13, 0.16), noir, 0.1, y, 0);
+  met(new THREE.BoxGeometry(0.16, 2.05, 0.5), raye, 0.42);
+  met(new THREE.CylinderGeometry(0.24, 0.24, 0.7, 20).rotateZ(Math.PI / 2), noir, 0.75);
+  met(new THREE.CylinderGeometry(0.36, 0.3, 0.3, 20).rotateZ(-Math.PI / 2), acier, 1.1);
+  met(new THREE.SphereGeometry(0.36, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2).scale(0.55, 1, 1), acier, 1.25);
+  for (const y of [-0.85, -0.45, 0.45, 0.85]) met(new THREE.ConeGeometry(0.11, 0.36, 12).rotateZ(-Math.PI / 2), acier, 0.67, y, 0);
   return g;
 }

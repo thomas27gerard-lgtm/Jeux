@@ -1,6 +1,6 @@
 // Les chantiers : la grande tour aux arches et l'immeuble du coin (celui de la démo d'origine), le terrain
 // autour (le sol du labo, avec six pistes qui mènent à la tour), et où tout attend au début.
-import { chateau, jumelle, maison } from './batiments.ts';
+import { chateau, jumelle, maison, manege } from './batiments.ts';
 import { type Obstacle, PARCOURS } from './obstacles.ts';
 import type { Sorte } from './zone.ts';
 import { buildCity, type City, M, Mat, type WorldBuilder, worldBuilder } from './moteur/world.ts';
@@ -24,6 +24,8 @@ interface Niveau {
   bouclier: { sorte: Sorte; haut: number };
   glace?: boolean;
   obstacles?: Obstacle[];
+  /** Le bâtiment tourne sur lui-même (rad/s). */
+  tourne?: number;
   /** Tout est noir. */
   panne?: boolean;
 }
@@ -65,6 +67,13 @@ export const ROQUETTES: [number, number][] = [
   [60, -104],
 ];
 
+/** Les béliers à monter devant une voiture : [x, y]. Au départ, de chaque côté de la piste, et en face. */
+export const BELIERS: [number, number][] = [
+  [122, 7.8],
+  [122, -7.8],
+  [-112, 7.8],
+];
+
 /** Où les deux rampes sont livrées : à côté de la grue, à installer. */
 export const RAMPES: [number, number, number][] = [
   [68, 30, Math.PI / 2],
@@ -80,6 +89,7 @@ export const NIVEAUX: Niveau[] = [
   { nom: 'Le bouclier gruyère', but: 'La zone bleue couvre tout. Vise les trous orange !', dur: 4, marge: 1.6, construire: immeuble, bouclier: { sorte: 'cage', haut: 40 } },
   { nom: 'Les tours jumelles', but: 'Fais tomber la première sur la deuxième.', dur: 4, seuil: 0.35, marge: 2, construire: chantier(13, (w) => { jumelle(w, 27, 0x2f7fd0); jumelle(w, -27, 0xe08a2a); }, 2), bouclier: { sorte: 'bas', haut: 7 } },
   { nom: 'La panne de courant', but: 'Tout est noir ! Un joueur à pied éclaire la tour avec le projecteur.', dur: 5, marge: 2.4, construire: tourAuxArches, bouclier: { sorte: 'bas', haut: 7 }, panne: true },
+  { nom: 'La plaque tournante', but: 'Le bâtiment tourne ! Attends que le côté jaune arrive en face de toi.', dur: 4, marge: 1.9, construire: chantier(21, manege), bouclier: { sorte: 'bas', haut: 7 }, tourne: 0.2 },
 ];
 
 /** Pierre claire, pierre sombre, cuivre, dorures. */

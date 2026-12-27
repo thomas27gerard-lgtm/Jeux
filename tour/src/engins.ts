@@ -3,6 +3,7 @@
 // sont les modèles 3D des autres jeux (modeles.ts) ; sans eux, ceux en cubes prennent leur place.
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
+import { hazardTex } from './textures.ts';
 import { Dummy } from './mannequin.ts';
 import { copie, MODELES, Piece, X, Y } from './modeles.ts';
 import { type Cells, type Finish, type Look, pack, voxelMesh } from './moteur/car.ts';
@@ -94,17 +95,17 @@ export abstract class Engin {
 
 /** Le bulldozer : son corps, et sa lame (m, dans son repère : milieu et taille de chaque boîte pour la physique). */
 export const BULL = {
-  taille: [7.2, 6.2, 4.4],
+  taille: [7.2, 9.3, 4.4],
   /** Les boîtes : le corps, la lame, ses deux joues (qui montent avec elle). */
   boites: [
-    { au: [-0.4, 0, 1.75], taille: [5.4, 4.7, 3.1] },
-    { au: [3.05, 0, 1.0], taille: [0.5, 6.2, 2.0] },
-    { au: [4.1, 3.0, 0.85], taille: [1.8, 0.25, 1.7] },
-    { au: [4.1, -3.0, 0.85], taille: [1.8, 0.25, 1.7] },
+    { au: [-0.4, 0, 1.75], taille: [5.4, 5.2, 3.1] },
+    { au: [3.05, 0, 1.0], taille: [0.5, 9.3, 2.0] },
+    { au: [4.35, 4.55, 0.95], taille: [2.5, 0.25, 1.9] },
+    { au: [4.35, -4.55, 0.95], taille: [2.5, 0.25, 1.9] },
   ],
   /** De combien la lame monte (m), et son milieu devant l'engin, longueur et largeur de ce qu'elle touche. */
   leve: 2.2,
-  devant: { au: 4.1, long: 3.2, large: 7 },
+  devant: { au: 4.3, long: 3.8, large: 10 },
 } as const;
 
 /** L'angle des bras de la lame (rad), en bas et en haut. */
@@ -112,6 +113,7 @@ const LAME = [0.08, 0.62];
 
 export class Bulldozer extends Engin {
   private readonly lame = new THREE.Group();
+  private readonly ailes = new THREE.Group();
   private readonly piston: Piece | null = null;
   /** La lame : 0 au sol, 1 tout en haut. */
   leve = 0;
@@ -120,8 +122,9 @@ export class Bulldozer extends Engin {
     super();
     if (MODELES.bulldozer) {
       // Élargi : il a la taille de l'ancien engin en cubes
-      const m = copie(MODELES.bulldozer, [2.2, 1.75, 1.75], teinte);
-      this.object.add(m);
+      const m = copie(MODELES.bulldozer, [2.45, 1.75, 1.75], teinte);
+      this.object.add(m, this.ailes);
+      this.rallonges(couleur);
       this.piston = new Piece(m, 'Piston');
       return;
     }
@@ -149,12 +152,34 @@ export class Bulldozer extends Engin {
     this.lame.position.set(2.95, 0, 0.05);
     this.object.add(this.lame);
   }
+  /** Les rallonges de la lame : elle dépasse de chaque côté, avec deux grandes joues pour garder les cubes devant. */
+  private rallonges(couleur: number): void {
+    const acier = new THREE.MeshStandardMaterial({ color: 0x8d9298, roughness: 0.35, metalness: 0.85 });
+    const peint = new THREE.MeshStandardMaterial({ color: couleur, roughness: 0.45, metalness: 0.15 });
+    const raye = new THREE.MeshStandardMaterial({ map: hazardTex(2.4, 0.35), roughness: 0.55 });
+    const met = (t: number[], m: THREE.Material, x: number, y: number, z: number) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(t[0], t[1], t[2]), m);
+      o.position.set(x, y, z);
+      o.castShadow = o.receiveShadow = true;
+      this.ailes.add(o);
+    };
+    met([0.14, 9.2, 1.5], peint, 3.12, 0, 0.95);
+    met([0.24, 9.3, 0.2], acier, 3.2, 0, 0.12);
+    met([0.2, 9.3, 0.16], acier, 3.12, 0, 1.75);
+    for (const s of [-1, 1]) {
+      met([2.5, 0.12, 1.5], peint, 4.3, s * 4.6, 0.95);
+      met([2.6, 0.2, 0.18], acier, 4.35, s * 4.6, 0.12);
+      met([2.5, 0.16, 0.26], raye, 4.3, s * 4.6, 1.78);
+      met([0.9, 0.14, 0.9], acier, 2.6, s * 3.2, 0.8);
+    }
+  }
   /** La lame tremble un peu quand elle pousse. */
   vibrer(t: number, effort: number): void {
     this.secoue = Math.sin(t * 40) * 0.004 * effort;
   }
   override draw(alpha: number): void {
     super.draw(alpha);
+    this.ailes.position.z = this.leve * BULL.leve + this.secoue * 4;
     this.lame.position.z = 0.05 + this.leve * BULL.leve + this.secoue * 4;
     this.piston?.tourner(X, -(LAME[0] + this.leve * (LAME[1] - LAME[0]) + this.secoue));
   }

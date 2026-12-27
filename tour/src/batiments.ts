@@ -165,3 +165,53 @@ export function jumelle(w: WorldBuilder, cy: number, teinte: number): void {
     });
   });
 }
+
+/** Le manège : une tour ronde de fête foraine qui tourne. Un quart de ses étages est en blocs jaunes, le reste est blindé de rouge. */
+export function manege(w: WorldBuilder): void {
+  const [R, ETAGE, N] = [27, 12, 9];
+  const [BLANC, TURQUOISE, OR, NUIT] = [0xfaf4e6, 0x1f9e9a, 0xe0a92e, 0x24386b];
+  const H = ETAGE * N;
+  centre(w, 0, 0, 36, H + 56, (put, chaque) => {
+    chaque(35, 35, (x, y) => {
+      const r = Math.hypot(x, y);
+      const a = Math.atan2(y, x);
+      // Le côté fragile regarde vers +x au départ
+      const faible = Math.abs(a) < 0.8;
+      const travee = ((a / (2 * Math.PI)) * 16 + 16) % 1;
+      const pilier = travee < 0.26 || travee > 0.74;
+      const rayure = Math.floor((a / (2 * Math.PI)) * 16 + 16) % 2;
+      for (let z = 0; z < H; z++) {
+        const [e, k] = [Math.floor(z / ETAGE), z % ETAGE];
+        const visee = e >= 2 && e <= 5;
+        if (r > R) {
+          if (r < R + 1.5 && k === 0 && z) put(x, y, z, Mat.Trim, e % 2 ? OR : BLANC);
+          continue;
+        }
+        if (r < R - 2) {
+          if (k === 0) put(x, y, z, Mat.Concrete);
+          else if (r < 3) put(x, y, z, Mat.Rouge);
+          else if (r > 14 && r < 17 && Math.abs(travee - 0.5) < 0.2 && Math.floor((a / (2 * Math.PI)) * 16 + 16) % 4 === 1) put(x, y, z, visee && faible ? Mat.Jaune : Mat.Rouge);
+          continue;
+        }
+        if (e === 0 && k > 0 && k < 10 && !pilier) continue;
+        if (visee && k > 0 && k < 11) {
+          if (faible) put(x, y, z, Mat.Jaune);
+          else if (pilier) put(x, y, z, Mat.Rouge);
+          else if (k < 4 || k > 9) put(x, y, z, Mat.Plaster, rayure ? TURQUOISE : BLANC);
+          else if (r > R - 1) put(x, y, z, Mat.LitGlass);
+          continue;
+        }
+        if (!pilier && k > 3 && k < 10) {
+          if (r > R - 1) put(x, y, z, (e * 5 + rayure) % 3 ? Mat.Glass : Mat.LitGlass);
+        } else put(x, y, z, Mat.Plaster, k === 11 ? OR : rayure ? TURQUOISE : BLANC);
+      }
+      // Le chapiteau rayé, sa boule dorée et son drapeau
+      for (let k = 0; k < 34; k++) {
+        const demi = 34 * (1 - k / 34) ** 1.35 + 0.8;
+        if (r < demi && (r > demi - 2.6 || k === 0)) put(x, y, H + k, Mat.Steel, k < 3 ? OR : rayure ? TURQUOISE : BLANC);
+      }
+      if (r < 1.5) for (let k = 34; k < 50; k++) put(x, y, H + k, Mat.Steel, k < 38 ? OR : NUIT);
+      if (y > 0 && y < 9 && Math.abs(x) < 1) for (let k = 44; k < 50; k++) put(x, y, H + k, Mat.Plaster, 0xffc400);
+    });
+  });
+}

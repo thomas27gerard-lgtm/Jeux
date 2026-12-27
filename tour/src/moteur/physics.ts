@@ -8,7 +8,8 @@ import { GpuSolver3D, gpuParams3D, REF_UP } from 'three-avbd/advanced';
 import { Rigid } from 'three-avbd/advanced';
 import { Solver } from 'three-avbd/advanced';
 import { sphere } from 'three-avbd/advanced';
-import { dansLeTrou, PANS, TROU } from '../trou.ts';
+import { ASPIRE, dansLeTrou, PANS, TROU } from '../trou.ts';
+import { entraine, PLATEAU, versMonde } from '../plateau.ts';
 import { type City, Mat, State, VOXEL, voxelAt } from './world.ts';
 
 /** Bodies kept spare for things thrown into the world. */
@@ -140,6 +141,67 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 }
 `;
 
+/** (Démolition à 6) The standing voxels of a turning building: carried round by the turntable, each step. */
+const manegeWGSL = /* wgsl */ `
+struct Tour { angle: f32, vitesse: f32, nombre: f32, vide: f32 }
+@group(0) @binding(0) var<uniform> tour: Tour;
+@group(0) @binding(1) var<storage, read_write> bodies: array<vec4f>;
+@group(0) @binding(2) var<storage, read> places: array<vec4f>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= u32(tour.nombre) || places[i].w < 0.5) { return; }
+  let base = i * ${BODY_FLOATS / 4}u;
+  let c = cos(tour.angle);
+  let s = sin(tour.angle);
+  let p = places[i].xyz;
+  let q = vec2f(p.x * c - p.y * s, p.x * s + p.y * c);
+  bodies[base + ${B_POS / 4}u] = vec4f(q, p.z, bodies[base + ${B_POS / 4}u].w);
+  bodies[base + ${B_ROT / 4}u] = vec4f(0.0, 0.0, sin(tour.angle / 2.0), cos(tour.angle / 2.0));
+  bodies[base + ${B_VEL / 4}u] = vec4f(-q.y * tour.vitesse, q.x * tour.vitesse, 0.0, bodies[base + ${B_VEL / 4}u].w);
+  bodies[base + ${B_ANGVEL / 4}u] = vec4f(0.0, 0.0, tour.vitesse, bodies[base + ${B_ANGVEL / 4}u].w);
+}
+`;
+
+/** (Démolition à 6) The pit draws the loose cubes near it: they swirl round, slide to the edge and spiral down. */
+const aspireWGSL = /* wgsl */ `
+struct Trou { centre: vec4f, reste: vec4f }  // x, y, rim, reach; body count, time
+@group(0) @binding(0) var<uniform> trou: Trou;
+@group(0) @binding(1) var<storage, read_write> bodies: array<vec4f>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= u32(trou.reste.x)) { return; }
+  let base = i * ${BODY_FLOATS / 4}u;
+  let size = bodies[base + ${B_SIZE / 4}u];
+  if (size.w <= 0.0 || size.x > 0.6) { return; }
+  let p = bodies[base + ${B_POS / 4}u].xyz;
+  let d = p.xy - trou.centre.xy;
+  let r = length(d);
+  if (r > trou.centre.w || p.z > 5.0 || p.z < -20.0) { return; }
+  let dehors = d / max(r, 0.01);
+  let autour = vec2f(-dehors.y, dehors.x);
+  var v = bodies[base + ${B_VEL / 4}u];
+  let hasard = fract(f32(i) * 0.6180340);
+  if (p.z < 0.1 && r < trou.centre.z + 0.4) {
+    // Inside: round and round, held up a little so the whirl is seen
+    let veut = autour * (5.0 + 3.0 * hasard) - dehors * (r - (1.5 + 4.0 * hasard)) * 1.6;
+    v = vec4f(v.xy + (veut - v.xy) * 0.12, max(v.z, -3.6 - 2.5 * hasard), v.w);
+  } else {
+    let k = 1.0 - clamp((r - trou.centre.z) / (trou.centre.w - trou.centre.z), 0.0, 1.0);
+    let veut = -dehors * (2.0 + 5.5 * k) + autour * (1.0 + 4.5 * k);
+    // A little hop, off the ground's grip
+    let saut = select(0.0, 1.1 * k, p.z < 0.35 && fract(trou.reste.y * 1.7 + hasard) < 0.08);
+    v = vec4f(v.xy + (veut - v.xy) * (0.05 + 0.13 * k), select(v.z, max(v.z, saut), saut > 0.0), v.w);
+  }
+  bodies[base + ${B_VEL / 4}u] = v;
+  let w = bodies[base + ${B_ANGVEL / 4}u];
+  bodies[base + ${B_ANGVEL / 4}u] = vec4f(mix(w.xyz, vec3f(3.0 * hasard - 1.5, 2.0 - 4.0 * hasard, 5.0), 0.05), w.w);
+}
+`;
+
 export class CityPhysics {
   readonly solver: GpuSolver3D;
   /** Voxel → GPU body, and back (-1: the ground or a spare). */
@@ -157,6 +219,12 @@ export class CityPhysics {
   private readonly blastPipe: GPUComputePipeline;
   private readonly blastGroup: GPUBindGroup;
   private readonly blastParams: GPUBuffer;
+  private readonly manege: Passe;
+  private readonly aspire: Passe;
+  private readonly places: GPUBuffer;
+  /** (Démolition à 6) What stands has changed: the turntable's list of voxels is out of date. */
+  private change = true;
+  private temps = 0;
   loose = 0;
   /** Loose voxels, in the order they came loose (some since gone or at rest), for readLoose. */
   private looseList: number[] = [];
@@ -216,6 +284,39 @@ export class CityPhysics {
         { binding: 1, resource: { buffer: bodyBuffer } },
       ],
     });
+    this.places = device.createBuffer({ size: ref.bodies.length * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.manege = passe(device, manegeWGSL, 16, [bodyBuffer, this.places]);
+    this.aspire = passe(device, aspireWGSL, 32, [bodyBuffer]);
+  }
+
+  /** (Démolition à 6) The turntable and the pit's pull, on the GPU, before the solver's step. */
+  private entrainer(): void {
+    const n = this.solver.bodyCount;
+    this.temps += 1 / 60;
+    if (PLATEAU.actif) {
+      if (this.change) {
+        const { city } = this;
+        const l = new Float32Array(n * 4);
+        for (let v = 0; v < city.count; v++) {
+          if (city.state[v] !== State.Fixed) continue;
+          const [x, y] = [city.position[3 * v], city.position[3 * v + 1]];
+          if (x * x + y * y < PLATEAU.rayon ** 2) l.set([x, y, city.position[3 * v + 2], 1], 4 * this.body[v]);
+        }
+        this.device.queue.writeBuffer(this.places, 0, l);
+        this.change = false;
+      }
+      this.device.queue.writeBuffer(this.manege.reglage, 0, new Float32Array([PLATEAU.angle - PLATEAU.vitesse / 60, PLATEAU.vitesse, n, 0]));
+    }
+    this.device.queue.writeBuffer(this.aspire.reglage, 0, new Float32Array([TROU.x, TROU.y, TROU.demi, ASPIRE, n, this.temps, 0, 0]));
+    const encoder = this.device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    for (const p of [...(PLATEAU.actif ? [this.manege] : []), ...(this.loose ? [this.aspire] : [])]) {
+      pass.setPipeline(p.pipe);
+      pass.setBindGroup(0, p.groupe);
+      pass.dispatchWorkgroups(Math.ceil(n / 64));
+    }
+    pass.end();
+    this.device.queue.submit([encoder.finish()]);
   }
 
   get bodyCount(): number {
@@ -223,6 +324,7 @@ export class CityPhysics {
   }
 
   step(): void {
+    this.entrainer();
     this.solver.step();
   }
 
@@ -236,13 +338,18 @@ export class CityPhysics {
     const { city } = this;
     const order = voxels.filter((v) => city.state[v] === State.Fixed).sort((a, b) => this.body[a] - this.body[b]);
     if (!order.length) return;
+    this.change = true;
     const bodies = order.map((v) => {
       city.state[v] = State.Loose;
-      const at = city.position.subarray(3 * v, 3 * v + 3);
+      const at = versMonde(city.position.subarray(3 * v, 3 * v + 3));
       const body = new Rigid(this.scratch, CUBE, density(city.material[v]), 0.7, at);
       if (motion) {
         body.velocityLin.set(motion.at(at));
         body.velocityAng.set(motion.spin);
+      } else if (surPlateau(at)) {
+        body.positionAng.set(quart());
+        body.velocityLin.set(entraine(at));
+        body.velocityAng.set([0, 0, PLATEAU.vitesse]);
       }
       return body;
     });
@@ -475,21 +582,27 @@ export class CityPhysics {
           if (u >= 0 && city.state[u] === State.Fixed && !inside.has(u)) return false;
         }
     const slot = this.freeSlots.pop()!;
-    const centre = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+    const milieu = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+    const centre = versMonde(milieu);
     let mass = 0;
     for (const v of voxels) mass += density(city.material[v]);
     const volume = size[0] * size[1] * size[2];
     // The box a hair smaller than the voxels, so it starts clear of what it was cut from
     const box = new Rigid(this.scratch, size.map((s) => s - 0.02) as [number, number, number], (mass * VOXEL ** 3) / volume, 0.7, centre);
+    const q = surPlateau(centre) ? quart() : [0, 0, 0, 1];
+    box.positionAng.set(q);
     if (motion) {
       box.velocityLin.set(motion.at(centre));
       box.velocityAng.set(motion.spin);
+    } else if (surPlateau(centre)) {
+      box.velocityLin.set(entraine(centre));
+      box.velocityAng.set([0, 0, PLATEAU.vitesse]);
     }
     this.solver.rewriteBodies([slot], [box]);
     this.scratch.clear();
     const offsets = new Float32Array(voxels.length * 3);
     voxels.forEach((v, k) => {
-      for (let a = 0; a < 3; a++) offsets[3 * k + a] = city.position[3 * v + a] - centre[a];
+      for (let a = 0; a < 3; a++) offsets[3 * k + a] = city.position[3 * v + a] - milieu[a];
     });
     // Its voxels' own bodies wait parked; they're drawn on the box
     this.park(voxels, State.Carried);
@@ -498,7 +611,7 @@ export class CityPhysics {
       slot,
       offsets,
     );
-    this.sections.set(slot, { slot, voxels, offsets, bond, born: now, velocity: [0, 0, 0], size, pose: [...centre, 0, 0, 0, 1] });
+    this.sections.set(slot, { slot, voxels, offsets, bond, born: now, velocity: [0, 0, 0], size, pose: [...centre, ...q] });
     return true;
   }
 
@@ -619,6 +732,7 @@ export class CityPhysics {
 
   /** Park voxels' bodies out of play in `state` (gone, or carried by a section). */
   private park(voxels: number[], state: number): void {
+    this.change = true;
     const { city } = this;
     const order = voxels.filter((v) => city.state[v] !== State.Gone).sort((a, b) => this.body[a] - this.body[b]);
     if (!order.length) return;
@@ -665,6 +779,7 @@ export class CityPhysics {
 
   /** (Démolition à 6) Voxels put back where they were built, fixed: the host says they still stand. */
   restore(voxels: number[]): void {
+    this.change = true;
     const { city } = this;
     const wanted = new Set(voxels);
     for (const [slot, section] of [...this.sections]) if (section.voxels.some((v) => wanted.has(v))) this.discard(slot);
@@ -812,9 +927,24 @@ export class CityPhysics {
   destroy(): void {
     this.solver.destroy();
     this.blastParams.destroy();
+    for (const b of [this.places, this.manege.reglage, this.aspire.reglage]) b.destroy();
     for (const b of [this.gather?.which, this.gather?.out, this.gather?.staging, this.gather?.count]) b?.destroy();
   }
 }
+
+/** (Démolition à 6) A compute pass over the bodies: its settings (uniform, binding 0), then its buffers. */
+interface Passe {
+  pipe: GPUComputePipeline;
+  groupe: GPUBindGroup;
+  reglage: GPUBuffer;
+}
+function passe(device: GPUDevice, code: string, taille: number, buffers: GPUBuffer[]): Passe {
+  const reglage = device.createBuffer({ size: taille, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const pipe = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }), entryPoint: 'main' } });
+  return { pipe, reglage, groupe: device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [reglage, ...buffers].map((buffer, binding) => ({ binding, resource: { buffer } })) }) };
+}
+const surPlateau = (p: ArrayLike<number>) => PLATEAU.actif && p[0] * p[0] + p[1] * p[1] < PLATEAU.rayon ** 2;
+const quart = () => [0, 0, Math.sin(PLATEAU.angle / 2), Math.cos(PLATEAU.angle / 2)];
 
 /** A parking spot for body k, out of play. */
 function parked(k: number): [number, number, number] {

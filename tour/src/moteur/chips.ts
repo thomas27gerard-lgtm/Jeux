@@ -5,6 +5,7 @@
 // sharp in the sky's reflection, that stay a while glittering on the pavement.
 
 import * as THREE from 'three/webgpu';
+import { versMonde } from '../plateau.ts';
 import { type City, VOXEL, voxelAt } from './world.ts';
 
 const MAX = 8000;
@@ -87,13 +88,14 @@ export class Chips {
   burst(voxels: number[], from: ArrayLike<number>, each: number, speed: number, colour?: number): void {
     const { city } = this;
     for (const vx of voxels) {
+      const ou = versMonde(city.position.subarray(3 * vx, 3 * vx + 3));
       const n = Math.floor(each) + (Math.random() < each % 1 ? 1 : 0);
       this.c.setHex(colour ?? city.color[vx]);
       for (let k = 0; k < n; k++) {
         const i = this.next;
         this.next = (this.next + 1) % MAX;
         const o = 3 * i;
-        for (let a = 0; a < 3; a++) this.p[o + a] = city.position[3 * vx + a] + (Math.random() - 0.5) * 0.9 * VOXEL;
+        for (let a = 0; a < 3; a++) this.p[o + a] = ou[a] + (Math.random() - 0.5) * 0.9 * VOXEL;
         const d = [this.p[o] - from[0], this.p[o + 1] - from[1], this.p[o + 2] - from[2] + 0.6];
         const len = Math.hypot(d[0], d[1], d[2]) || 1;
         const f = speed * (0.3 + Math.random() * 0.8);

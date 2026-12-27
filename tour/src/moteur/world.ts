@@ -11,6 +11,8 @@
 // and the check of what still stands. Glass is grouped into panes (a window each), which
 // shatter whole, and whose openings breathe out dust when a storey fails.
 
+import { direction, PLATEAU, versBatiment } from '../plateau.ts';
+
 /** Voxel edge (m). */
 export const VOXEL = 0.25;
 /** The tower's floors (voxels): the shop floor's height, then each storey's. */
@@ -729,6 +731,7 @@ export function emptyCity(): City {
 /** The fixed voxel at world point (x, y, z) (m), or -1. */
 export function voxelAt(city: City, x: number, y: number, z: number): number {
   if (z < 0) return -1;
+  if (PLATEAU.actif) [x, y] = versBatiment([x, y, z]);
   const [xv, yv, zi] = [Math.floor(x / VOXEL), Math.floor(y / VOXEL), Math.floor(z / VOXEL)];
   for (const b of city.buildings) {
     const xi = xv - b.x0;
@@ -758,13 +761,23 @@ export function buildingsNear(city: City, lo: ArrayLike<number>, hi: ArrayLike<n
  * null for sky.
  */
 export function raycast(city: City, o: ArrayLike<number>, d: ArrayLike<number>, far: number): { t: number; voxel: number; normal: [number, number, number] } | null {
+  if (!PLATEAU.actif) return rayon(city, o, d, far, city.buildings);
+  // (Démolition à 6: what stands on the turntable is asked in its own frame)
+  const tourne = (b: Building) => Math.abs((b.x0 + b.w / 2) * VOXEL) < PLATEAU.rayon / 2 && Math.abs((b.y0 + b.d / 2) * VOXEL) < PLATEAU.rayon / 2;
+  const a = rayon(city, o, d, far, city.buildings.filter((b) => !tourne(b)));
+  const b = rayon(city, direction(o), direction(d), a ? a.t : far, city.buildings.filter(tourne));
+  if (!b || b.voxel < 0) return a;
+  b.normal = direction(b.normal, -1);
+  return b;
+}
+function rayon(city: City, o: ArrayLike<number>, d: ArrayLike<number>, far: number, objets: Building[]): { t: number; voxel: number; normal: [number, number, number] } | null {
   let best: { t: number; voxel: number; normal: [number, number, number] } | null = null;
   if (d[2] < 0 && !city.weightless) {
     const t = -o[2] / d[2];
     if (t >= 0 && t <= far) best = { t, voxel: -1, normal: [0, 0, 1] };
   }
   const ov = [o[0] / VOXEL, o[1] / VOXEL, o[2] / VOXEL];
-  for (const b of city.buildings) {
+  for (const b of objets) {
     const lo = [b.x0, b.y0, 0];
     const dims = [b.w, b.d, b.h];
     const hi = [b.x0 + b.w, b.y0 + b.d, b.h];

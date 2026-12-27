@@ -3,8 +3,8 @@
 // caméras sur trépied qui suivent les voitures, écrans géants qui affichent la partie.
 import * as THREE from 'three/webgpu';
 import { abs, atan, float, fract, fwidth, length, max, min, mix, mod, mx_noise_float, positionWorld, smoothstep, time, uniform, uv, vec3 } from 'three/tsl';
-import { HALL, PISTE, PLAQUE, PLAQUES, ROQUETTES } from './carte.ts';
-import { roquette3D } from './conduite.ts';
+import { HALL, PISTE, PLAQUE, PLAQUES, ROQUETTES, BELIERS } from './carte.ts';
+import { belier3D, roquette3D } from './conduite.ts';
 import * as T from './textures.ts';
 import { TROU } from './trou.ts';
 import { ZONE } from './zone.ts';
@@ -75,6 +75,7 @@ export class Labo {
   private cle = '';
   private readonly gyros: THREE.Mesh[] = [];
   private readonly roquettes: THREE.Group[] = [];
+  private readonly beliers: THREE.Group[] = [];
   private readonly oeil: THREE.MeshStandardMaterial;
 
   constructor() {
@@ -346,6 +347,17 @@ export class Labo {
       this.object.add(d, r);
       this.roquettes.push(r);
     }
+    // Les béliers, sur un disque bleu
+    const bleu = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.1, 2.6), transparent: true, opacity: 0.7, depthWrite: false });
+    for (const [x, y] of BELIERS) {
+      const d = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.1, 40), bleu);
+      d.position.set(x, y, 0.06);
+      const b = belier3D();
+      b.scale.setScalar(1.3);
+      b.position.set(x, y, 1.2);
+      this.object.add(d, b);
+      this.beliers.push(b);
+    }
     // Quatre gyrophares orange autour du trou
     const noir = mat({ color: 0x222222 });
     const orange = mat({ color: 0xff7a00, emissive: 0xff6a00, emissiveIntensity: 2.5 });
@@ -403,7 +415,7 @@ export class Labo {
     this.faisceaux.opacity = [0.012, 0.028, 0][n];
     this.lampes.color.setRGB(5, 4.8, 4.2).multiplyScalar(n === 2 ? 0.001 : 1);
   }
-  image(dt: number, t: number, voitures: THREE.Vector3[], prises: number[], temps: number): void {
+  image(dt: number, t: number, voitures: THREE.Vector3[], prises: number[], beliers: number[], temps: number): void {
     for (const c of this.cams) {
       // (La caméra est dans le groupe redressé : x, y = haut, z = -y du jeu)
       const [x, z] = [c.g.position.x, c.g.position.z];
@@ -424,6 +436,11 @@ export class Labo {
       r.visible = temps >= prises[k];
       r.rotation.z = t * 1.2 + k;
       r.position.z = 1.6 + Math.sin(t * 2 + k) * 0.2;
+    });
+    this.beliers.forEach((b, k) => {
+      b.visible = temps >= beliers[k];
+      b.rotation.z = t * 0.9 + k;
+      b.position.z = 1.2 + Math.sin(t * 2 + k) * 0.15;
     });
   }
 }

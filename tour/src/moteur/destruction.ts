@@ -12,6 +12,7 @@
 // fragments (a section comes down whole and splits along them where it lands). The shell
 // round a blast is cut finer still, into clumps of voxels seeded near the blast.
 
+import { versMonde } from '../plateau.ts';
 import { Bond, type CityPhysics, type Motion, turning } from './physics.ts';
 import type { Structure } from './structure.ts';
 import { buildingsNear, type City, FLOORS, isGlass, Mat, State, VOXEL } from './world.ts';
@@ -299,7 +300,7 @@ export function blasts(city: City, structure: Structure, physics: CityPhysics, h
     }
   }
   // Everything loose near each blast (freshly or already) is thrown
-  for (const { at, radius, push } of hits) physics.blast(at, radius * 1.6, push);
+  for (const { at, radius, push } of hits) physics.blast(versMonde(at), radius * 1.6, push);
   return result;
 }
 

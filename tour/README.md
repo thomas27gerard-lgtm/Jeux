@@ -1,7 +1,7 @@
 # Démolition à 6
 
 Jeu coop (6 joueurs max) dans un gigantesque labo de crash test : une grande tour aux arches faite de 126 000 cubes,
-2 voitures, 1 grue, 2 rampes, 2 bulldozers, des joueurs à pied et un trou rond dans le sol. Tout se fait en même temps.
+2 voitures, 1 grue, 2 rampes, 2 bulldozers, des joueurs à pied et un trou rond dans le sol, qui aspire les cubes proches. Tout se fait en même temps.
 Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
 
 - Un bouclier bleu protège le pied de la tour : ni voiture ni engin n'y entre. La grue pose les rampes, les voitures
@@ -9,7 +9,9 @@ Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
 - Les blocs jaunes de la tour cassent facilement et la portent : c'est là qu'il faut frapper. Les colonnes rouges
   sont très solides (`src/moteur/structure.ts`, `src/moteur/destruction.ts`).
 - À pied (le mannequin de crash test), on sort les blocs du bouclier ; les bulldozers les poussent dans le trou.
-- La conduite des voitures part de celle des autres jeux (`../cascade/src/vehicle.js`), réglée plus accrocheuse dans `src/conduite.ts`.
+- La conduite des voitures part de celle des autres jeux (`../cascade/src/vehicle.js`), réglée dans `src/conduite.ts` : propulsion, dérapages et donuts au frein à main. En voiture, vue du conducteur seulement.
+- Le bélier (`BELIERS`, `BELIER`) : plus de dégâts, mais plus lourd, et le nez plonge en l'air. C ou clic molette : montrer
+  un endroit (`src/ping.ts`). M : la musique, jouée note par note (`src/musique.ts`).
 - Les modèles 3D du bulldozer et de la grue ne sont pas sur GitHub (`cascade/scripts/copier-assets.mjs` les prépare) ;
   sans eux, le jeu prend ses engins en cubes.
 
@@ -26,4 +28,4 @@ Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
 
 ## Les niveaux
 
-`src/carte.ts` (`NIVEAUX`) : bâtiment (`src/batiments.ts`), bouclier (`src/zone.ts` : bas, cage percée, ascenseur), glace, obstacles (`src/obstacles.ts`), panne de courant (`src/panne.ts`), et la part encore debout sous laquelle c'est démoli. L'hôte choisit au menu, ou avec N en jeu. Le temps du niveau (`horloge`), envoyé par l'hôte, fait bouger le bouclier et les obstacles pareil chez tous.
+`src/carte.ts` (`NIVEAUX`) : bâtiment (`src/batiments.ts`), bouclier (`src/zone.ts` : bas, cage percée, ascenseur), bâtiment qui tourne (`src/plateau.ts` : ses cubes et les coups sont dans son repère à lui), glace, obstacles (`src/obstacles.ts`), panne de courant (`src/panne.ts`), et la part encore debout sous laquelle c'est démoli. L'hôte choisit au menu, ou avec N en jeu. Le temps du niveau (`horloge`), envoyé par l'hôte, fait bouger le bouclier et les obstacles pareil chez tous.

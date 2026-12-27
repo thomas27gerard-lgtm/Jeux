@@ -1,5 +1,7 @@
 // Le trou où finissent les gravats : un rond de rayon `demi` m autour de (x, y).
 export const TROU = { x: 0, y: -36, demi: 8, fond: 9 } as const;
+/** Jusqu'où (m, du milieu) il aspire les cubes : le bulldozer s'arrête bien avant le bord. */
+export const ASPIRE = 14.5;
 
 /** Un point (m) au-dessus du trou, agrandi de `marge`. */
 export const dansLeTrou = (x: number, y: number, marge = 0): boolean => Math.hypot(x - TROU.x, y - TROU.y) < TROU.demi + marge;

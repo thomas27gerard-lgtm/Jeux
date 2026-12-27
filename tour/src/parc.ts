@@ -2,8 +2,8 @@
 // ordinateur (celui de son conducteur, ou l'hôte s'il est vide), les autres le suivent. Tout ce qui bouge est aussi
 // une boîte dans le solveur, pour bousculer les gravats.
 import * as THREE from 'three/webgpu';
-import { DEPARTS, LIMITE, PLAQUE, PLAQUES, RAMPES, ROQUETTES } from './carte.ts';
-import { Circuit, ELAN, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
+import { DEPARTS, LIMITE, PLAQUE, PLAQUES, RAMPES, ROQUETTES, BELIERS } from './carte.ts';
+import { BELIER, Circuit, ELAN, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
 import { BULL, Bulldozer, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe } from './engins.ts';
 import { CLEARANCE, sweep } from './moteur/car.ts';
 import { Flames } from './moteur/flames.ts';
@@ -11,6 +11,7 @@ import type { CityPhysics } from './moteur/physics.ts';
 import { SkidMarks } from './moteur/skids.ts';
 import { type City, isGlass, Mat, State, VOXEL, voxelAt } from './moteur/world.ts';
 import { dansLeTrou, TROU } from './trou.ts';
+import { direction, PLATEAU, versMonde } from './plateau.ts';
 import { type Obstacle, Obstacles, ou } from './obstacles.ts';
 import { avancerZone, profondeur, ZONE } from './zone.ts';
 
@@ -21,7 +22,7 @@ export const GENRES: Genre[] = ['voiture', 'voiture', 'grue', 'bull', 'bull', 'p
 export const NOMS = ['Voiture rouge', 'Voiture bleue', 'Grue', 'Bulldozer jaune', 'Bulldozer orange'];
 const COULEURS = [0xd8322a, 0x2b7de0];
 /** Rayon d'encombrement (m), pour que les engins se poussent entre eux. */
-const RAYON = GENRES.map((g) => ({ voiture: 1.9, grue: 3.8, bull: 3.5, pied: 0.6 })[g]);
+const RAYON = GENRES.map((g) => ({ voiture: 1.9, grue: 3.8, bull: 4.1, pied: 0.6 })[g]);
 /** Ce que pèse un cube debout quand une voiture le percute : les blocs jaunes cèdent, les colonnes rouges arrêtent tout. */
 const POIDS: Partial<Record<number, number>> = { [Mat.Leaf]: 2, [Mat.Wood]: 6, [Mat.Jaune]: 9, [Mat.Rouge]: 220 };
 const poids = (m: number) => (isGlass(m as Mat) ? 6 : (POIDS[m] ?? 42));
@@ -60,7 +61,7 @@ export interface Monde {
   /** L'engin bute contre le bouclier bleu. */
   bouclier(i: number, at: THREE.Vector3, vitesse: number): void;
   /** Une plaque de boost, une roquette ramassée. */
-  elan(i: number, quoi: 'plaque' | 'roquette'): void;
+  elan(i: number, quoi: 'plaque' | 'roquette' | 'belier'): void;
   /** Impossible de la dégager : elle explose, et une neuve attend au départ. */
   exploser(i: number, at: THREE.Vector3): void;
   avale(i: number): void;
@@ -98,7 +99,7 @@ const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** L'emprise au sol : arrière, avant, demi-largeur (m). */
-const BULL_RECT = [-3, 4.1, 2.9] as const;
+const BULL_RECT = [-3, 5.4, 4.5] as const;
 const GRUE_RECT = [-4.4, 4.4, 1.9] as const;
 /** Ce qu'on laisse mordre sur le bouclier avant de cogner (m) : frôler ne gêne pas. */
 const FROLE = 0.25;
@@ -118,6 +119,8 @@ export class Parc {
   readonly traces = this.voitures.map(() => new SkidMarks(2));
   /** Quand chaque roquette posée au sol revient (s). */
   readonly roquettes = ROQUETTES.map(() => 0);
+  /** De même pour les béliers. */
+  readonly beliers = BELIERS.map(() => 0);
   readonly obstacles = new Obstacles();
   private slotsObstacles: number[] = [];
   readonly object = new THREE.Group();
@@ -152,6 +155,7 @@ export class Parc {
     });
     this.grue.tient = -1;
     this.roquettes.fill(0);
+    this.beliers.fill(0);
     for (const c of this.circuits) {
       c.city = monde.city;
       c.niveau(monde.obstacles, monde.glace);
@@ -166,7 +170,10 @@ export class Parc {
     const e = this.etats[i];
     m.place(x, y, cap);
     m.object.visible = i < ENGINS;
-    if (m instanceof Voiture) m.roquette = 0;
+    if (m instanceof Voiture) {
+      m.roquette = 0;
+      m.belier = false;
+    }
     if (m instanceof Bulldozer) m.leve = 0;
     if (m instanceof Grue) Object.assign(m, { fleche: 0.6, portee: 12, crochet: 9 });
     Object.assign(e, { vz: 0, vol: false, toit: 0, coince: 0, perche: 0, degage: 0, mort: 0, tombe: false, charge: 0, cible: null });
@@ -369,20 +376,23 @@ export class Parc {
       nez.y += city.position[3 * u + 1] / touche.length;
       nez.z += city.position[3 * u + 2] / touche.length;
     }
-    const garde = MASSE / (MASSE + 0.55 * masse);
+    const garde = MASSE / (MASSE + (0.55 * masse) / (c.belier ? BELIER.force : 1));
+    // (Les cubes sont dans le repère du bâtiment ; on frappe là, et on entend et voit le choc dans le monde)
+    const la = new THREE.Vector3(...versMonde(nez.toArray()));
     const cm = (a: number) => Math.round(a * 100) / 100;
-    const f = new THREE.Vector2(c.velocity.x, c.velocity.y).normalize();
+    const [fx, fy] = PLATEAU.actif && Math.hypot(nez.x, nez.y) < PLATEAU.rayon ? direction([c.velocity.x, c.velocity.y, 0]) : [c.velocity.x, c.velocity.y];
+    const f = new THREE.Vector2(fx, fy).normalize();
     const passe = v * garde > 5;
     if (v < 6) {
-      if (!passe && v > 2) this.monde.heurt(i, nez, v, false);
+      if (!passe && v > 2) this.monde.heurt(i, la, v, false);
       if (!passe) return false;
     }
     // Plus elle va vite, plus le trou est gros
-    const gros = (0.72 + borne((v - 10) / 40, 0, 1) * 1.1) * (passe ? 1 : 0.9);
+    const gros = (0.72 + borne((v - 10) / 40, 0, 1) * 1.1) * (passe ? 1 : 0.9) * (c.belier ? BELIER.trou : 1);
     const coups: Coup[] = [[cm(nez.x), cm(nez.y), cm(nez.z), cm(gros), cm(v * 0.5), 0.15, 0]];
     if (passe) for (const o of [-0.8, 0.8]) coups.push([cm(nez.x - f.y * o), cm(nez.y + f.x * o), cm(nez.z), cm(Math.max(0.7, gros * 0.75)), cm(v * 0.45), 0.12, 0]);
     this.monde.frapper(coups, i);
-    this.monde.heurt(i, nez, v, passe);
+    this.monde.heurt(i, la, v, passe);
     if (passe) c.ralentir(garde);
     return passe;
   }
@@ -456,17 +466,17 @@ export class Parc {
   private bull(i: number, b: Bulldozer, e: Etat, dt: number, k: Commandes): void {
     const { city, tours } = this.monde;
     // Chargé, il ralentit
-    const force = 1 / (1 + e.charge / 700);
+    const force = 1 / (1 + e.charge / 1100);
     b.leve = borne(b.leve + k.b * dt * 0.9, 0, 1);
     const boite = (de: number, long: number, large: number, haut = 0) => {
       const f = b.forward;
       return sweep(city, b.position.x + f.x * de, b.position.y + f.y * de, b.heading, [long, large, 2.3], b.position.z + haut);
     };
-    const debout = () => [...boite(-0.4, 5.4, 4.7), ...boite(3.9, 2.2, 6.2, b.leve * BULL.leve)];
+    const debout = () => [...boite(-0.4, 5.4, 5.2), ...boite(4.2, 2.8, 9.3, b.leve * BULL.leve)];
     const dedans = debout().length;
     b.avancer(dt, k.gaz, k.tourne, (k.boost ? 10 : 8) * force, 1.05);
     this.buter(i, b, BULL_RECT);
-    e.effort = Math.min(1, e.charge / 300) * Math.min(1, Math.abs(b.speed) / 2);
+    e.effort = Math.min(1, e.charge / 450) * Math.min(1, Math.abs(b.speed) / 2);
     const chute = this.sol(b.position.x, b.position.y, b.position.z);
     if (chute < b.position.z - 0.3) {
       e.vz -= 9.81 * dt;
@@ -474,7 +484,7 @@ export class Parc {
       if (b.position.z < FOND) return this.perdre(i, e);
     } else {
       e.vz = 0;
-      if (chute - b.position.z > 0.4 || this.surRampe(b.position, b.heading, 6, 4.4)) return b.undo();
+      if (chute - b.position.z > 0.4 || this.surRampe(b.position, b.heading, 6, 5)) return b.undo();
       b.position.z = Math.max(0, chute);
     }
     const touche = debout();
@@ -650,6 +660,22 @@ export class Parc {
     });
   }
 
+  /** Les béliers, de même : le premier qui passe l'emporte, jusqu'à ce que sa voiture reparte à neuf. */
+  prendreBelier(): void {
+    BELIERS.forEach(([x, y], k) => {
+      if (this.temps < this.beliers[k]) return;
+      for (const [i, c] of this.voitures.entries()) {
+        if (this.etats[i].mort || c.belier || c.position.z > 2 || Math.hypot(c.position.x - x, c.position.y - y) > 2.3) continue;
+        this.beliers[k] = this.temps + 15;
+        if (this.monde.maitre(i)) {
+          c.belier = true;
+          this.monde.elan(i, 'belier');
+        }
+        break;
+      }
+    });
+  }
+
   /** Les engins ne se traversent pas : chacun s'écarte, et la vitesse passe de l'un à l'autre. */
   private entreEux(dt: number): void {
     for (let i = 0; i < this.tous.length; i++)
@@ -694,7 +720,7 @@ export class Parc {
     const e = this.etats[i];
     const r = (v: number) => Math.round(v * 1000) / 1000;
     const vals = [m.position.x, m.position.y, m.position.z, m.heading, m.velocity.x, m.velocity.y, e.vol ? e.vz || 0.01 : 0, m.yawRate];
-    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0);
+    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, m.belier ? 1 : 0);
     if (m instanceof Grue) vals.push(m.fleche, m.portee, m.crochet, m.tient);
     if (m instanceof Bulldozer) vals.push(e.effort, m.leve);
     if (m instanceof Pieton) vals.push(...m.vise);
@@ -730,6 +756,7 @@ export class Parc {
       m.freine = v[8] > 0;
       m.roquette = v[9];
       m.allumee = v[10] > 0;
+      m.belier = v[11] > 0;
       m.auSol = !e.vol;
     } else if (m instanceof Grue) [m.fleche, m.portee, m.crochet, m.tient] = p.e.slice(8);
     else if (m instanceof Bulldozer) [e.effort, m.leve] = p.e.slice(8);
@@ -786,7 +813,7 @@ export class Parc {
       const [x, y, z] = [physics.rest[7 * u], physics.rest[7 * u + 1], physics.rest[7 * u + 2]];
       for (const { m, u0, u1, v, z: haut } of zones) {
         const [dx, dy, dz] = [x - m.position.x, y - m.position.y, z - m.position.z];
-        if (dx * dx + dy * dy > 90 || dz < -0.4 || dz > haut) continue;
+        if (dx * dx + dy * dy > 110 || dz < -0.4 || dz > haut) continue;
         const [c, s] = [Math.cos(m.heading), Math.sin(m.heading)];
         const [a, b] = [dx * c + dy * s, -dx * s + dy * c];
         if (a > u0 && a < u1 && Math.abs(b) < v) {
@@ -805,7 +832,7 @@ export class Parc {
       for (let o = 0; o < data.length; o += 12) {
         const [dx, dy] = [data[o] - b.position.x, data[o + 1] - b.position.y];
         const a = dx * c + dy * s;
-        if (a > 2.5 && a < 8 && Math.abs(-dx * s + dy * c) < 3.6 && data[o + 2] > -0.5 && data[o + 2] < 4) n++;
+        if (a > 2.5 && a < 8 && Math.abs(-dx * s + dy * c) < 4.9 && data[o + 2] > -0.5 && data[o + 2] < 4) n++;
       }
       this.etats[3 + k].charge = n;
     });

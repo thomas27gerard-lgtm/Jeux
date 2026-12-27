@@ -8,6 +8,7 @@
 // world's physics sees it as a box moved each step (physics.ts drive): it shoves debris aside;
 // what it drives into that still stands, it breaks or is stopped by (main.ts).
 
+import { PLATEAU, versBatiment } from '../plateau.ts';
 import * as THREE from 'three/webgpu';
 import { attribute, float, max, mix, mx_noise_float, positionLocal, select, smoothstep, uniform, uniformArray, vec3 } from 'three/tsl';
 import { Bits } from './bits.ts';
@@ -836,6 +837,10 @@ export class Car {
  */
 export function sweep(city: City, x: number, y: number, heading: number, size: number[] = CAR_SIZE, z = 0): number[] {
   const [L, W, H] = size;
+  if (PLATEAU.actif && Math.hypot(x, y) < PLATEAU.rayon) {
+    [x, y] = versBatiment([x, y, 0]);
+    heading -= PLATEAU.angle;
+  }
   const [c, s] = [Math.cos(heading), Math.sin(heading)];
   const hx = L / 2 + VOXEL / 2;
   const hy = W / 2 + VOXEL / 2;

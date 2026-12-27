@@ -1,6 +1,8 @@
 // Le bouclier bleu autour de la tour : ni voiture, ni bulldozer, ni grue n'y entre (les joueurs à pied, si). Trois
 // sortes : `bas` (un cube au pied de la tour, à sauter), `cage` (sur toute la hauteur, avec des trous à viser) et
 // `ascenseur` (il monte et descend : on saute par-dessus, ou on passe dessous).
+import { PLATEAU } from './plateau.ts';
+
 export type Sorte = 'bas' | 'cage' | 'ascenseur';
 /** `bas` : à quelle hauteur (m) il commence ; `haut` : son épaisseur ; `vz` : sa vitesse (m/s). */
 export const ZONE = { x0: -13, x1: 13, y0: -13, y1: 13, haut: 7, bas: 0, vz: 0, sorte: 'bas' as Sorte };
@@ -23,8 +25,13 @@ export function reglerZone(sorte: Sorte, haut: number): void {
   Object.assign(ZONE, { sorte, haut, bas: 0, vz: 0 });
   horloge.t = 0;
 }
+/** Le bâtiment tourne à `vitesse` rad/s (0 : il ne bouge pas). */
+export function reglerPlateau(vitesse: number): void {
+  Object.assign(PLATEAU, { actif: vitesse !== 0, vitesse, angle: 0 });
+}
 export function avancerZone(dt: number): void {
   horloge.t += dt;
+  if (PLATEAU.actif) PLATEAU.angle = horloge.t * PLATEAU.vitesse;
   if (ZONE.sorte !== 'ascenseur') return;
   const { bas, monte, haut, sommet } = CYCLE;
   const t = horloge.t % (bas + haut + 2 * monte);

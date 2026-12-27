@@ -1,3 +1,4 @@
+import { Musique } from '../musique.ts';
 import { type Genre, MoteurSon } from '../moteurson.ts';
 
 // Sounds, synthesised (no samples to load): a blast is a burst of noise through a closing
@@ -65,6 +66,44 @@ export class Sounds {
   /** (Démolition à 6) A vehicle's engine: V8 or diesel (moteurson.ts). */
   moteur(genre: Genre): MoteurSon | null {
     return this.ctx && this.master && this.noise ? new MoteurSon(this.ctx, this.master, this.noise, genre) : null;
+  }
+
+  /** (Démolition à 6) The game's music (musique.ts), beside the master so the sounds stay in front. */
+  musique(): Musique | null {
+    return this.ctx && this.noise ? new Musique(this.ctx, this.ctx.destination, this.noise) : null;
+  }
+
+  private serie = 0;
+  private dernierCube = 0;
+  /**
+   * (Démolition à 6) The pit swallows `n` cubes: a wet little "bloop" for some of them, climbing the scale as the
+   * run goes on (it starts again low after two seconds with nothing), and a chime at each round number.
+   */
+  avaler(n: number, distance: number): void {
+    const { ctx } = this;
+    if (!ctx || !this.master || !n) return;
+    if (ctx.currentTime - this.dernierCube > 2) this.serie = 0;
+    this.dernierCube = ctx.currentTime;
+    const avant = this.serie;
+    this.serie += n;
+    const near = 1 / (1 + distance / 45);
+    const gamme = [0, 2, 4, 7, 9];
+    const note = (s: number) => 146.8 * 2 ** (Math.floor(s / 5) + gamme[s % 5] / 12);
+    const fois = Math.min(6, Math.ceil(Math.sqrt(n)));
+    for (let k = 0; k < fois; k++) {
+      const s = Math.min(20, Math.floor(2 * Math.log2(1 + avant + (n * (k + 1)) / fois)));
+      const [f, quand] = [note(s), (k / fois) * 0.1];
+      this.tone(0.17 * near, f * 0.72, f * 1.5, 0.11, 'sine', quand);
+      this.tone(0.06 * near, f * 2, f * 2.02, 0.2, 'triangle', quand + 0.05);
+    }
+    this.rumble(0.05 * near * Math.min(3, Math.sqrt(n)), 700, 1900, 0.13);
+    if ([50, 100, 250, 500, 1000, 2000].some((p) => avant < p && this.serie >= p)) [0, 4, 7, 12].forEach((d, k) => this.tone(0.14 * near, 587 * 2 ** (d / 12), 587 * 2 ** (d / 12), 0.7, 'triangle', 0.12 + k * 0.07));
+  }
+
+  /** (Démolition à 6) A player shows a place: two clear notes. */
+  ping(): void {
+    this.tone(0.2, 988, 988, 0.16, 'triangle');
+    this.tone(0.2, 1319, 1319, 0.4, 'triangle', 0.11);
   }
 
   /** Everything played, as a stream too (for recording the game with its sound). */
