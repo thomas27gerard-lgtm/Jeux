@@ -1,4 +1,5 @@
 // Ce qui s'affiche par-dessus le jeu : menu, objectifs, engins, aide, annonces.
+import { NIVEAUX } from './carte.ts';
 import { GENRES, NOMS } from './parc.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -13,6 +14,8 @@ const texte = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`
 export class Interface {
   private minuteur = 0;
   private dernier = new Map<string, string>();
+  /** Le niveau choisi au menu. */
+  niveau = 0;
   constructor() {
     const nom = $<HTMLInputElement>('nom');
     try {
@@ -22,6 +25,9 @@ export class Interface {
     }
     const code = new URLSearchParams(location.search).get('code');
     if (code) $<HTMLInputElement>('code').value = code.toUpperCase();
+    this.niveau = Math.min(NIVEAUX.length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
+    this.liste('niveaux', this.niveau, (n) => (this.niveau = n));
+    $('fermer').onclick = () => $('choix').classList.add('cache');
     $('autres').onclick = () => (location.href = '../');
   }
   /** Le menu : `jouer` rend une promesse, son échec s'affiche. */
@@ -54,6 +60,48 @@ export class Interface {
       if (e.key === 'Enter') void lancer('join')();
     };
   }
+  /** Le meilleur temps (s) de chaque niveau réussi sur cet ordinateur. */
+  private faits(): (number | null)[] {
+    try {
+      const t = JSON.parse(localStorage.getItem('demolition-niveaux') ?? '{}');
+      return NIVEAUX.map((n) => t[n.nom] ?? null);
+    } catch {
+      return NIVEAUX.map(() => null);
+    }
+  }
+  /** Niveau réussi : rend vrai si c'est un record. */
+  reussi(n: number, s: number): boolean {
+    const avant = this.faits()[n];
+    if (avant !== null && avant <= s) return false;
+    try {
+      const t = Object.fromEntries(NIVEAUX.map((x, k) => [x.nom, k === n ? s : this.faits()[k]]).filter(([, v]) => v !== null));
+      localStorage.setItem('demolition-niveaux', JSON.stringify(t));
+    } catch {
+      // pas de stockage
+    }
+    return true;
+  }
+  private liste(ou: string, choisi: number, prendre: (n: number) => void): void {
+    const faits = this.faits();
+    $(ou).innerHTML = NIVEAUX.map((n, k) => `<button type="button" class="niveau${k === choisi ? ' pris' : ''}"><b>${k + 1}. ${n.nom}</b><small>${'★'.repeat(n.dur)}${'☆'.repeat(5 - n.dur)}${faits[k] === null ? '' : ` &nbsp;✓ ${Math.floor(faits[k]! / 60)}:${String(faits[k]! % 60).padStart(2, '0')}`}</small></button>`).join('') + `<p>${NIVEAUX[choisi].but}</p>`;
+    [...$(ou).querySelectorAll<HTMLElement>('.niveau')].forEach((b, k) => {
+      b.onclick = () => {
+        prendre(k);
+        this.liste(ou, k, prendre);
+      };
+    });
+  }
+  /** (Hôte) Changer de niveau en pleine partie. */
+  choisir(actuel: number, prendre: (n: number) => void): void {
+    const ouvert = !$('choix').classList.toggle('cache');
+    if (!ouvert) return;
+    document.exitPointerLock?.();
+    this.liste('niveaux2', actuel, (n) => {
+      $('choix').classList.add('cache');
+      (document.activeElement as HTMLElement | null)?.blur();
+      prendre(n);
+    });
+  }
   jeu(): void {
     $('menu').classList.add('cache');
     $('hud').classList.remove('cache');
@@ -70,9 +118,10 @@ export class Interface {
     $('jtrou').style.width = `${Math.min(100, (100 * avales) / objectif)}%`;
     this.mettre('ttrou', `${avales.toLocaleString('fr')} / ${objectif.toLocaleString('fr')}`);
   }
-  partie(code: string, joueurs: { name: string; online: boolean }[]): void {
+  partie(code: string, joueurs: { name: string; online: boolean }[], niveau: number, hote: boolean): void {
+    const n = `<br><small>Niveau ${niveau + 1} : ${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>`;
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
-    this.mettre('partie', code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo');
+    this.mettre('partie', (code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo') + n);
   }
   engins(moi: number, qui: string[][]): void {
     this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => `<div class="${i === Math.min(moi, 5) ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < 5 ? 'libre' : '')}</small></div>`).join(''));
@@ -104,7 +153,7 @@ export class Interface {
   fin(bilan: string | null, hote: boolean, suivant?: () => void): void {
     $('fin').classList.toggle('cache', bilan === null);
     if (bilan === null) return;
-    $('bilan').innerHTML = bilan + (hote ? '' : '<br>L’hôte lance le chantier suivant.');
+    $('bilan').innerHTML = bilan + (hote ? '' : '<br>L’hôte lance le niveau suivant.');
     $('suivant').classList.toggle('cache', !hote);
     $('suivant').onclick = () => suivant?.();
   }

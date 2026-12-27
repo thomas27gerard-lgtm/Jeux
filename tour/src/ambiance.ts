@@ -8,7 +8,9 @@ import type { CityRenderer } from './moteur/render.ts';
 const ECLAIRAGES = [
   { nom: 'Plein éclairage', soleil: 2.6, couleur: new THREE.Color(1, 0.98, 0.94), ambiance: 0.95, brume: new THREE.Color(0.4, 0.43, 0.48), expo: 1 },
   { nom: 'Projecteurs seuls', soleil: 1.9, couleur: new THREE.Color(1, 0.86, 0.66), ambiance: 0.2, brume: new THREE.Color(0.05, 0.06, 0.09), expo: 1.05 },
+  { nom: 'Panne de courant', soleil: 0.03, couleur: new THREE.Color(0.55, 0.7, 1), ambiance: 0.022, brume: new THREE.Color(0.004, 0.005, 0.009), expo: 1.1 },
 ];
+const PANNE = 2;
 const CHARGES = [1, 0.7, 0.45];
 const VENT = new THREE.Vector3(0.3, 0.15, 0);
 
@@ -42,8 +44,13 @@ export class Ambiance {
   }
   /** Change d'éclairage, et dit son nom. */
   suivant(): string {
-    this.regler((this.eclairage + 1) % ECLAIRAGES.length);
+    if (this.eclairage === PANNE) return 'Panne de courant : rien ne s’allume !';
+    this.regler((this.eclairage + 1) % PANNE);
     return ECLAIRAGES[this.eclairage].nom;
+  }
+  /** Le courant saute, ou revient. */
+  panne(oui: boolean): void {
+    if (oui !== (this.eclairage === PANNE)) this.regler(oui ? PANNE : 0);
   }
   private regler(n: number): void {
     this.eclairage = n;
@@ -51,7 +58,7 @@ export class Ambiance {
     const { view } = this;
     view.sunDirection.set(0.52, -0.3, 0.8).normalize();
     view.renderer.toneMappingExposure = e.expo;
-    view.hemi.intensity = n ? 0.05 : 0.35;
+    view.hemi.intensity = [0.35, 0.05, 0.006][n];
     view.setHall(e.ambiance, e.couleur);
   }
 

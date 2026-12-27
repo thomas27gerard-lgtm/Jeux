@@ -1,5 +1,8 @@
 // Les chantiers : la grande tour aux arches et l'immeuble du coin (celui de la démo d'origine), le terrain
 // autour (le sol du labo, avec six pistes qui mènent à la tour), et où tout attend au début.
+import { chateau, jumelle, maison } from './batiments.ts';
+import { type Obstacle, PARCOURS } from './obstacles.ts';
+import type { Sorte } from './zone.ts';
 import { buildCity, type City, M, Mat, type WorldBuilder, worldBuilder } from './moteur/world.ts';
 
 export interface Chantier {
@@ -12,7 +15,26 @@ interface Niveau {
   /** Part d'un étage à casser avant qu'il cède (structure.ts margin). */
   marge: number;
   construire: () => Chantier;
+  /** Une phrase pour le menu et le début du niveau. */
+  but: string;
+  /** Difficulté, sur 5. */
+  dur: number;
+  /** Sous cette part encore debout, c'est démoli (30 % sinon). */
+  seuil?: number;
+  bouclier: { sorte: Sorte; haut: number };
+  glace?: boolean;
+  obstacles?: Obstacle[];
+  /** Tout est noir. */
+  panne?: boolean;
 }
+/** Un bâtiment à nous, avec le matériel d'essai autour. */
+const chantier = (graine: number, batir: (w: WorldBuilder) => void, n = 1) => (): Chantier => {
+  const w = worldBuilder(graine);
+  batir(w);
+  decor(w);
+  return { city: w.finish({ pitch: 46, street: 16, blocks: 0 }), tours: Array.from({ length: n }, (_, k) => k) };
+};
+const immeuble = (): Chantier => ({ city: buildCity(), tours: [0] });
 
 /** La limite du terrain (rayon, m), le hall (demi-côté et hauteur), la largeur des pistes. */
 export const LIMITE = 172;
@@ -50,12 +72,14 @@ export const RAMPES: [number, number, number][] = [
 ];
 
 export const NIVEAUX: Niveau[] = [
-  { nom: 'La tour aux arches', marge: 2.4, construire: tourAuxArches },
-  {
-    nom: 'L’immeuble du coin',
-    marge: 1.5,
-    construire: () => ({ city: buildCity(), tours: [0] }),
-  },
+  { nom: 'La maison de briques', but: 'Pour apprendre : un petit bouclier, une maison fragile.', dur: 1, seuil: 0.45, marge: 1.4, construire: chantier(5, maison), bouclier: { sorte: 'bas', haut: 3.5 } },
+  { nom: 'La tour aux arches', but: 'La grande tour. Saute le bouclier et vise les blocs jaunes.', dur: 2, marge: 2.4, construire: tourAuxArches, bouclier: { sorte: 'bas', haut: 7 } },
+  { nom: 'Le château de glace', but: 'Le sol est gelé : freine tôt, prends ton élan de loin.', dur: 2, seuil: 0.62, marge: 1.8, construire: chantier(9, chateau), bouclier: { sorte: 'bas', haut: 7 }, glace: true },
+  { nom: 'Le parcours d’obstacles', but: 'Des murets et des blocs qui bougent barrent les pistes.', dur: 3, marge: 1.6, construire: immeuble, bouclier: { sorte: 'bas', haut: 7 }, obstacles: PARCOURS },
+  { nom: 'Le bouclier ascenseur', but: 'La zone bleue monte et descend : saute quand elle est en bas, passe dessous quand elle est en haut.', dur: 3, marge: 2.6, construire: tourAuxArches, bouclier: { sorte: 'ascenseur', haut: 7 } },
+  { nom: 'Le bouclier gruyère', but: 'La zone bleue couvre tout. Vise les trous orange !', dur: 4, marge: 1.6, construire: immeuble, bouclier: { sorte: 'cage', haut: 40 } },
+  { nom: 'Les tours jumelles', but: 'Fais tomber la première sur la deuxième.', dur: 4, seuil: 0.35, marge: 2, construire: chantier(13, (w) => { jumelle(w, 27, 0x2f7fd0); jumelle(w, -27, 0xe08a2a); }, 2), bouclier: { sorte: 'bas', haut: 7 } },
+  { nom: 'La panne de courant', but: 'Tout est noir ! Un joueur à pied éclaire la tour avec le projecteur.', dur: 5, marge: 2.4, construire: tourAuxArches, bouclier: { sorte: 'bas', haut: 7 }, panne: true },
 ];
 
 /** Pierre claire, pierre sombre, cuivre, dorures. */

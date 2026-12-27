@@ -853,6 +853,11 @@ export class CityRenderer {
     material.needsUpdate = true;
   }
 
+  /** (Démolition à 6) Ice shines, concrete doesn't. */
+  floorRoughness(rough: number): void {
+    if (this.groundMaterial) this.groundMaterial.roughness = rough;
+  }
+
   /** (Démolition à 6) Indoors: light from all round, the ceiling's rows of lamps in the reflections, no sky. */
   setHall(ambient: number, tint: THREE.Color): void {
     const env = new THREE.Scene();

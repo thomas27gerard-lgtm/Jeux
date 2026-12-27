@@ -11,7 +11,8 @@ import type { CityPhysics } from './moteur/physics.ts';
 import { SkidMarks } from './moteur/skids.ts';
 import { type City, isGlass, Mat, State, VOXEL, voxelAt } from './moteur/world.ts';
 import { dansLeTrou, TROU } from './trou.ts';
-import { profondeur, ZONE } from './zone.ts';
+import { type Obstacle, Obstacles, ou } from './obstacles.ts';
+import { avancerZone, profondeur, ZONE } from './zone.ts';
 
 export type Genre = 'voiture' | 'grue' | 'bull' | 'pied';
 /** Les engins (0 à 4), puis un joueur à pied par place dans la partie (5 à 10). */
@@ -48,6 +49,8 @@ export type Pose = { i: number; e: number[]; m?: number };
 export interface Monde {
   city: City;
   tours: number[];
+  obstacles: Obstacle[];
+  glace: boolean;
   physics: CityPhysics;
   /** L'engin casse quelque chose. */
   frapper(coups: Coup[], i: number): void;
@@ -115,6 +118,8 @@ export class Parc {
   readonly traces = this.voitures.map(() => new SkidMarks(2));
   /** Quand chaque roquette posée au sol revient (s). */
   readonly roquettes = ROQUETTES.map(() => 0);
+  readonly obstacles = new Obstacles();
+  private slotsObstacles: number[] = [];
   readonly object = new THREE.Group();
   temps = 0;
   private slotsRampes: number[] = [];
@@ -123,7 +128,7 @@ export class Parc {
   monde!: Monde;
 
   constructor() {
-    for (const m of [...this.tous, ...this.rampes]) this.object.add(m.object);
+    for (const m of [...this.tous, ...this.rampes, this.obstacles]) this.object.add(m.object);
     for (const f of [...this.flammes, ...this.feux, ...this.traces]) this.object.add(f.object);
     for (const f of this.feux) for (const m of f.object.children) (m as THREE.Mesh).geometry = (m as THREE.Mesh).geometry.clone().scale(2.6, 3.4, 2.6);
   }
@@ -147,7 +152,12 @@ export class Parc {
     });
     this.grue.tient = -1;
     this.roquettes.fill(0);
-    for (const c of this.circuits) c.city = monde.city;
+    for (const c of this.circuits) {
+      c.city = monde.city;
+      c.niveau(monde.obstacles, monde.glace);
+    }
+    this.obstacles.poser(monde.obstacles);
+    this.slotsObstacles = monde.obstacles.map((o) => physics.vehicle(o.taille, [o.x, o.y, o.taille[2] / 2]));
     for (const t of this.traces) t.clear();
   }
   auDepart(i: number): void {
@@ -191,7 +201,12 @@ export class Parc {
   pas(dt: number, commandes: (i: number) => Commandes): void {
     this.temps += dt;
     const { monde } = this;
+    avancerZone(dt);
     for (const c of this.circuits) c.suivre();
+    monde.obstacles.forEach((o, k) => {
+      const [x, y, vx, vy] = ou(o);
+      if (this.slotsObstacles[k] >= 0 && (o.course || this.temps % 1 < dt)) monde.physics.drive(this.slotsObstacles[k], [x, y, o.taille[2] / 2], [0, 0, Math.sin(o.cap / 2), Math.cos(o.cap / 2)], [vx, vy, 0], [0, 0, 0]);
+    });
     for (const [i, m] of this.tous.entries()) {
       const e = this.etats[i];
       if (m instanceof Pieton && !this.present(i, m, e)) continue;
@@ -210,6 +225,7 @@ export class Parc {
         else if (m instanceof Pieton) this.marcher(i, m, e, dt, k);
         else this.conduireGrue(i, m, e, dt, k);
         this.limites(m, dt);
+        if (!(m instanceof Voiture)) this.contourner(m, RAYON[i] * 0.85);
       }
       if (m instanceof Voiture) m.conducteur = monde.conduit(i);
       if (m instanceof Pieton || m instanceof Grue) m.animer(dt);
@@ -300,11 +316,16 @@ export class Parc {
       return;
     }
     // Le dessus du bouclier repousse vers le bord : pas moyen de s'y garer
-    if (c.auSol && Math.abs(z - ZONE.haut) < 0.6 && profondeur(x, y, 1) > 0) {
+    if (c.auSol && Math.abs(z - ZONE.bas - ZONE.haut) < 0.6 && profondeur(x, y, 1) > 0) {
       const [dx, dy] = [x - (ZONE.x0 + ZONE.x1) / 2, y - (ZONE.y0 + ZONE.y1) / 2];
       const d = Math.hypot(dx, dy) || 1;
       c.position.x += (dx / d) * 3 * dt;
       c.position.y += (dy / d) * 3 * dt;
+    }
+    // Au sol à l'intérieur du bouclier : il la repousse dehors, par le côté le plus proche
+    if (z < 2.5 && ZONE.bas < 1.5 && profondeur(x, y) > 0) {
+      const [dx, dy] = Math.abs(x) > Math.abs(y) ? [Math.sign(x), 0] : [0, Math.sign(y)];
+      if (c.velocity.x * dx + c.velocity.y * dy < 7) c.lancer(c.velocity.x + dx * 22 * dt, c.velocity.y + dy * 22 * dt, c.vz);
     }
     if (z < 1 && c.auSol && this.temps - e.plaque > 0.9)
       for (const [px, py, cap] of PLAQUES) {
@@ -378,7 +399,7 @@ export class Parc {
       p.yawRate = borne(tour * 10, -7, 7);
     } else p.yawRate = 0;
     p.heading += p.yawRate * dt;
-    p.velocity.lerp(veut, 1 - Math.exp(-dt * (e.vol ? 1.5 : 10)));
+    p.velocity.lerp(veut, 1 - Math.exp(-dt * (e.vol ? 1.5 : this.monde.glace && p.position.z < 0.5 ? 2.4 : 10)));
     const dans = (x: number, y: number, z: number) => sweep(this.monde.city, x, y, 0, [0.6, 0.6, 1.6], z).length;
     const { x, y, z } = p.position;
     const deja = dans(x, y, z);
@@ -548,6 +569,8 @@ export class Parc {
     const [zx, zy] = [(ZONE.x0 + ZONE.x1) / 2, (ZONE.y0 + ZONE.y1) / 2];
     const [hx, hy] = [(ZONE.x1 - ZONE.x0) / 2 - FROLE, (ZONE.y1 - ZONE.y0) / 2 - FROLE];
     const [dx, dy] = [m.position.x + u * c - zx, m.position.y + u * s - zy];
+    // Le bouclier est monté : on passe dessous
+    if (ZONE.bas > 4.4) return { fond: 0, nx: 0, ny: 0 };
     let sortie = { fond: Infinity, nx: 0, ny: 0 };
     for (const [ax, ay] of [[1, 0], [0, 1], [c, s], [-s, c]]) {
       const d = dx * ax + dy * ay;
@@ -561,8 +584,10 @@ export class Parc {
   private buter(i: number, m: Grue | Bulldozer, rect: readonly number[]): void {
     const { fond, nx, ny } = this.dansZone(m, rect);
     if (fond <= 0) return;
-    m.position.x += nx * Math.min(fond, 0.4);
-    m.position.y += ny * Math.min(fond, 0.4);
+    // (Pris dessous quand il redescend : il le pousse dehors sans à-coup)
+    const pas = fond > 0.8 ? 0.12 : Math.min(fond, 0.4);
+    m.position.x += nx * pas;
+    m.position.y += ny * pas;
     const vers = -(m.velocity.x * nx + m.velocity.y * ny);
     if (vers <= 0) return;
     m.velocity.x += vers * nx;
@@ -581,6 +606,24 @@ export class Parc {
     return false;
   }
 
+  /** Un muret ou un bloc mobile repousse les engins et les joueurs à pied (les voitures le heurtent pour de vrai). */
+  private contourner(m: Machine, rayon: number): void {
+    for (const o of this.monde.obstacles) {
+      const [x, y] = ou(o);
+      const [c, s] = [Math.cos(o.cap), Math.sin(o.cap)];
+      const [dx, dy] = [m.position.x - x, m.position.y - y];
+      if (Math.abs(dx) + Math.abs(dy) > 16 || m.position.z > o.taille[2]) continue;
+      const [u, v] = [dx * c + dy * s, -dx * s + dy * c];
+      const [a, b] = [o.taille[0] / 2, o.taille[1] / 2];
+      let [nu, nv] = [u - borne(u, -a, a), v - borne(v, -b, b)];
+      let d = Math.hypot(nu, nv);
+      if (d >= rayon) continue;
+      if (d < 0.01) [nu, nv, d] = [Math.sign(u) || 1, 0, 1];
+      const trop = Math.min(0.3, rayon - (Math.abs(u) < a && Math.abs(v) < b ? 0 : d));
+      m.position.x += ((nu * c - nv * s) / d) * trop;
+      m.position.y += ((nu * s + nv * c) / d) * trop;
+    }
+  }
   private limites(m: Machine, dt: number): void {
     const { x, y } = m.position;
     const r = Math.hypot(x, y);
@@ -654,6 +697,7 @@ export class Parc {
     if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0);
     if (m instanceof Grue) vals.push(m.fleche, m.portee, m.crochet, m.tient);
     if (m instanceof Bulldozer) vals.push(e.effort, m.leve);
+    if (m instanceof Pieton) vals.push(...m.vise);
     return e.mort > 0 ? { i, e: vals.map(r), m: r(e.mort - this.temps) } : { i, e: vals.map(r) };
   }
   recevoir(p: Pose, tout = false): void {
@@ -689,6 +733,7 @@ export class Parc {
       m.auSol = !e.vol;
     } else if (m instanceof Grue) [m.fleche, m.portee, m.crochet, m.tient] = p.e.slice(8);
     else if (m instanceof Bulldozer) [e.effort, m.leve] = p.e.slice(8);
+    else if (m instanceof Pieton) [m.vise[0], m.vise[1]] = p.e.slice(8);
   }
   private suivre(i: number, dt: number): void {
     const { cible } = this.etats[i];

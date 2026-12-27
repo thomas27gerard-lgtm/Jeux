@@ -14,7 +14,8 @@ import { REDRESSE } from './modeles.ts';
 import { type City, raycast } from './moteur/world.ts';
 import { dansLeTrou, PANS } from './trou.ts';
 import { CarMesh } from './voiture3d.ts';
-import { ZONE } from './zone.ts';
+import { type Obstacle, ou } from './obstacles.ts';
+import { pleins, profondeur, ZONE } from './zone.ts';
 
 /** La voiture de cascade (cascade/src/physics.js, VEH.car) : mais quatre roues motrices, plus de grip, et un volant plus vif. */
 const V = {
@@ -33,13 +34,18 @@ export const ASSIETTE = 0.7;
 export const ROQUETTE = { poussee: 17, duree: 3 } as const;
 export const ELAN = 13;
 
-const [G_VOITURE, G_FIXE, G_RAMPE] = [1, 8, 16];
+const [G_VOITURE, G_FIXE, G_RAMPE, G_BOUCLIER] = [1, 8, 16, 32];
 const versCannon = (p: { x: number; y: number; z: number }) => new CANNON.Vec3(p.y, p.z, p.x);
 
 /** Le sol, les rampes et le bouclier, pour les voitures. */
 export class Circuit {
   readonly world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
-  readonly bouclier: CANNON.Body;
+  bouclier!: CANNON.Body;
+  /** Le sol est gelé (hors des rampes). */
+  glace = false;
+  /** La voiture est déjà dans le bouclier : il la laisse sortir. */
+  dedans = false;
+  private obstacles: { corps: CANNON.Body; o: Obstacle }[] = [];
   city: City | null = null;
   private readonly rampes: { corps: CANNON.Body; rampe: Rampe; cle: string }[] = [];
 
@@ -58,7 +64,7 @@ export class Circuit {
       this.fixe([4, 2 * h, 60], [s * (h + 2), 0, 30]);
       this.fixe([2 * h, 4, 60], [0, s * (h + 2), 30]);
     }
-    this.bouclier = this.fixe([ZONE.x1 - ZONE.x0, ZONE.y1 - ZONE.y0, ZONE.haut], [(ZONE.x0 + ZONE.x1) / 2, (ZONE.y0 + ZONE.y1) / 2, ZONE.haut / 2]);
+    this.niveau([], false);
     for (const rampe of rampes) {
       // Le plan incliné, son dos et ses flancs
       const corps = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: G_RAMPE, collisionFilterMask: G_VOITURE });
@@ -79,8 +85,42 @@ export class Circuit {
     this.world.addBody(b);
     return b;
   }
+  /** Le bouclier (un cube, ou quatre faces percées et un toit) et les obstacles de ce niveau. */
+  niveau(obstacles: Obstacle[], glace: boolean): void {
+    this.glace = glace;
+    if (this.bouclier) this.world.removeBody(this.bouclier);
+    const b = (this.bouclier = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: G_BOUCLIER, collisionFilterMask: G_VOITURE }));
+    const [l, h] = [ZONE.x1 - ZONE.x0, ZONE.haut];
+    const boite = (t: number[], au: number[]) => b.addShape(new CANNON.Box(new CANNON.Vec3(t[1] / 2, t[2] / 2, t[0] / 2)), new CANNON.Vec3(au[1], au[2], au[0]));
+    if (ZONE.sorte !== 'cage') boite([l, l, h], [0, 0, h / 2]);
+    else {
+      boite([l, l, 0.8], [0, 0, h - 0.4]);
+      for (const [a0, a1, z0, z1] of pleins())
+        for (const s of [-1, 1]) {
+          boite([0.8, a1 - a0, z1 - z0], [s * (l / 2 - 0.4), (a0 + a1) / 2, (z0 + z1) / 2]);
+          boite([a1 - a0, 0.8, z1 - z0], [(a0 + a1) / 2, s * (l / 2 - 0.4), (z0 + z1) / 2]);
+        }
+    }
+    b.position.set((ZONE.y0 + ZONE.y1) / 2, ZONE.bas, (ZONE.x0 + ZONE.x1) / 2);
+    this.world.addBody(b);
+    for (const o of this.obstacles) this.world.removeBody(o.corps);
+    this.obstacles = obstacles.map((o) => ({ o, corps: this.fixe(o.taille, [o.x, o.y, o.taille[2] / 2], o.cap) }));
+  }
   /** Les rampes sont où la grue les a mises ; en l'air, elles ne gênent pas. */
   suivre(): void {
+    const b = this.bouclier;
+    b.position.y = ZONE.bas;
+    b.velocity.y = ZONE.vz;
+    b.aabbNeedsUpdate = true;
+    b.updateAABB();
+    for (const { o, corps } of this.obstacles) {
+      if (!o.course) continue;
+      const [x, y, vx, vy] = ou(o);
+      corps.position.set(y, o.taille[2] / 2, x);
+      corps.velocity.set(vy, 0, vx);
+      corps.aabbNeedsUpdate = true;
+      corps.updateAABB();
+    }
     for (const r of this.rampes) {
       const p = r.rampe.position;
       const cle = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(1)},${r.rampe.heading.toFixed(3)}`;
@@ -115,7 +155,7 @@ export class Circuit {
   }
   /** Le rayon d'une roue : le monde cannon, puis les planchers et les murs encore debout de la tour. */
   raycastClosest(de: CANNON.Vec3, a: CANNON.Vec3, options: CANNON.RayOptions, r: CANNON.RaycastResult): boolean {
-    this.world.raycastClosest(de, a, { ...options, collisionFilterMask: G_FIXE | G_RAMPE }, r);
+    this.world.raycastClosest(de, a, { ...options, collisionFilterMask: G_FIXE | G_RAMPE | (this.dedans ? 0 : G_BOUCLIER) }, r);
     if (!this.city || Math.abs(de.x) > 20 || Math.abs(de.z) > 20) return r.hasHit;
     const d = a.vsub(de);
     const long = d.length();
@@ -137,6 +177,7 @@ export interface Pilotage {
 }
 interface Controleur {
   simulate(inp: object, dt: number): void;
+  surface: number;
   reset(): void;
   skid(): number;
   frontSteer(): number;
@@ -181,7 +222,7 @@ export class Voiture {
 
   constructor(circuit: Circuit, couleur: number, id: number) {
     this.circuit = circuit;
-    const b = (this.corps = new CANNON.Body({ mass: V.mass, angularDamping: 0.08, linearDamping: 0.005, collisionFilterGroup: G_VOITURE, collisionFilterMask: G_FIXE | G_RAMPE }));
+    const b = (this.corps = new CANNON.Body({ mass: V.mass, angularDamping: 0.08, linearDamping: 0.005, collisionFilterGroup: G_VOITURE, collisionFilterMask: G_FIXE | G_RAMPE | G_BOUCLIER }));
     b.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, 0.28, V.hz)), new CANNON.Vec3(0, 0.13, 0));
     b.addShape(new CANNON.Box(new CANNON.Vec3(0.78, 0.25, 1)), new CANNON.Vec3(0, 0.66, -0.2));
     b.addEventListener('collide', (e: { body: CANNON.Body; contact: CANNON.ContactEquation }) => {
@@ -259,7 +300,11 @@ export class Voiture {
     // Engagée sur une rampe, seules ses roues la touchent ; par le côté ou par derrière, c'est un mur
     const loin = new THREE.Vector3(this.position.x + this.velocity.x * 0.05, this.position.y + this.velocity.y * 0.05, this.position.z);
     this.engagee = !!(this.circuit.sousEssieux(this.position, this.heading) ?? this.circuit.sousEssieux(loin, this.heading));
-    b.collisionFilterMask = this.engagee ? G_FIXE : G_FIXE | G_RAMPE;
+    // Tombée de la tour, ou sous le bouclier qui redescend : il ne la retient pas
+    this.circuit.dedans = profondeur(this.position.x, this.position.y) > 0 && this.position.z < ZONE.bas + ZONE.haut - 0.8;
+    b.collisionFilterMask = (this.engagee ? G_FIXE : G_FIXE | G_RAMPE) | (this.circuit.dedans ? 0 : G_BOUCLIER);
+    const glace = this.glisse;
+    this.controle.surface = glace ? 0.36 : 1;
     this.controle.simulate({ th: k.gaz, brake: 0, hand: k.frein ? 1 : 0, steer: k.tourne, idleBrake: k.gaz === 0 && !k.frein ? (conduite ? 70 : 900) : 0, neutral: !conduite }, dt);
     this.tenir(dt, k);
     if (this.allumee && this.roquette > 0) {
@@ -268,6 +313,10 @@ export class Voiture {
       f.y = Math.max(0, f.y);
       b.velocity.vadd(f.scale(ROQUETTE.poussee * dt), b.velocity);
     }
+  }
+  /** Ses roues sont sur la glace. */
+  private get glisse(): boolean {
+    return this.circuit.glace && !this.engagee && this.position.z < 0.5;
   }
   /** L'aide à la conduite, roues au sol : la voiture va où pointe son nez, et tourne autant que le volant le demande. */
   private tenir(dt: number, k: Pilotage): void {
@@ -284,12 +333,12 @@ export class Voiture {
     const [va, vl] = [b.velocity.dot(f), b.velocity.dot(cote)];
     if (Math.abs(va) < 1.5) return;
     // La glisse de côté s'éteint vite, et rend une part de son élan vers l'avant ; au frein à main, elle dure
-    const reste = Math.exp(-dt * (k.frein ? 0.5 : 5.5));
+    const reste = Math.exp(-dt * (k.frein ? 0.3 : this.glisse ? 0.5 : 5.5));
     b.velocity.vadd(cote.scale(vl * (reste - 1)), b.velocity);
     const rendu = Math.sqrt(va * va + vl * vl * (1 - reste * reste) * 0.7) - Math.abs(va);
     b.velocity.vadd(f.scale(Math.sign(va) * rendu), b.velocity);
     // Le lacet voulu : le cercle du volant à basse vitesse, puis ce que l'adhérence permet
-    const max = Math.min(Math.abs(va) / (V.turningCircle / 2), 16 / Math.abs(va), 2.2) * (k.frein ? 1.35 : 1);
+    const max = Math.min(Math.abs(va) / (V.turningCircle / 2), (this.glisse ? 20 : 16) / Math.abs(va), 2.2) * (k.frein ? 1.35 : 1);
     const veut = k.tourne * max * Math.sign(va);
     b.angularVelocity.y += (veut - b.angularVelocity.y) * (1 - Math.exp(-dt * (k.frein ? 3 : 8)));
   }

@@ -132,7 +132,7 @@
 
       .cache { display: none !important; }
       #menu { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: flex-start; background: linear-gradient(90deg, rgba(10,11,15,.88), rgba(10,11,15,.35) 60%, transparent); }
-      #menu .carte { width: min(400px, 86vw); margin-left: max(5vw, 20px); }
+      #menu .carte { width: min(440px, 86vw); max-height: 100vh; overflow-y: auto; scrollbar-width: none; margin-left: max(5vw, 20px); }
       #menu h1 { font-size: 46px; line-height: 1; margin: 0 0 10px; letter-spacing: -.02em; }
       #menu p { margin: 0 0 20px; opacity: .8; line-height: 1.45; }
       #menu label { display: block; font-size: 13px; opacity: .7; margin-bottom: 5px; }
@@ -143,6 +143,15 @@
       button:disabled { opacity: .5; cursor: default; }
       .rang { display: flex; gap: 10px; margin-top: 12px; }
       .rang > * { flex: 1; }
+      #niveaux, #niveaux2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 14px 0 4px; }
+      #niveaux p, #niveaux2 p { grid-column: 1 / -1; min-height: 40px; margin: 4px 0 0; font-size: 14px; }
+      button.niveau { text-align: left; padding: 8px 11px; background: rgba(255,255,255,.1); color: inherit; font-weight: 400; border: 1px solid transparent; }
+      button.niveau.pris { background: rgba(255,179,71,.25); border-color: #ffb347; }
+      button.niveau b { display: block; font-size: 13.5px; }
+      button.niveau small { opacity: .75; color: #ffcf8a; }
+      #choix { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; background: rgba(8,9,13,.55); }
+      #choix > div { width: min(520px, 90vw); background: rgba(16,17,22,.94); border-radius: 16px; padding: 22px; }
+      #choix h2 { margin: 0; }
       #code { text-transform: uppercase; letter-spacing: .3em; text-align: center; font-weight: 700; }
       #erreur { min-height: 20px; margin-top: 12px; color: #ff9d80; }
       #hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; text-shadow: 0 1px 4px rgba(0,0,0,.75); }
@@ -158,7 +167,7 @@
       #engins { bottom: 16px; left: 16px; font-size: 14px; }
       #engins div { padding: 4px 8px; border-radius: 7px; display: flex; gap: 9px; align-items: center; }
       #engins div.moi { background: rgba(255,179,71,.3); }
-      #engins kbd, #aide kbd { font: inherit; font-weight: 700; background: rgba(255,255,255,.17); border-radius: 5px; padding: 1px 7px; }
+      #engins kbd, #aide kbd, #partie kbd { font: inherit; font-weight: 700; background: rgba(255,255,255,.17); border-radius: 5px; padding: 1px 7px; }
       #engins small { opacity: .75; }
       #aide { bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 14px; line-height: 1.7; width: max-content; max-width: calc(100vw - 48px); text-align: center; }
       #compteur { bottom: 16px; right: 16px; text-align: right; min-width: 130px; }
@@ -204,16 +213,18 @@
     <div id="menu" class="cache">
       <div class="carte">
         <h1>Démolition à 6</h1>
-        <p>Une tour géante dans un labo de crash test. Sautez le bouclier bleu en voiture, visez les blocs jaunes, évitez les colonnes rouges, et poussez tout dans le trou.</p>
+        <p>Sautez le bouclier bleu en voiture, visez les blocs jaunes, évitez les colonnes rouges, et poussez tout dans le trou.</p>
         <label for="nom">Ton nom</label>
         <input id="nom" maxlength="16" autocomplete="off" />
+        <div id="niveaux"></div>
         <div class="rang"><button id="creer">Créer une partie</button></div>
         <div class="rang"><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Code de la partie" /><button id="rejoindre">Rejoindre</button></div>
         <div class="rang"><button id="solo" class="doux">Jouer seul</button><button id="autres" class="doux">Les autres jeux</button></div>
         <div id="erreur"></div>
       </div>
     </div>
-    <div id="fin" class="cache"><h2>Chantier terminé !</h2><p id="bilan"></p><button id="suivant">Chantier suivant</button></div>
+    <div id="choix" class="cache"><div><h2>Changer de niveau</h2><div id="niveaux2"></div><button id="fermer" class="doux">Continuer celui-ci</button></div></div>
+    <div id="fin" class="cache"><h2>Niveau réussi !</h2><p id="bilan"></p><button id="suivant">Niveau suivant</button></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

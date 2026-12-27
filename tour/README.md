@@ -23,3 +23,7 @@ Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
 - Moteur (`src/moteur`) : [three-voxel-destruction](https://github.com/sbobyn/three-voxel-destruction), licence MIT
   (`src/moteur/LICENSE`), adapté ; physique [three-avbd](https://www.npmjs.com/package/three-avbd).
 - Textures : CC0 (voir le projet d'origine).
+
+## Les niveaux
+
+`src/carte.ts` (`NIVEAUX`) : bâtiment (`src/batiments.ts`), bouclier (`src/zone.ts` : bas, cage percée, ascenseur), glace, obstacles (`src/obstacles.ts`), panne de courant (`src/panne.ts`), et la part encore debout sous laquelle c'est démoli. L'hôte choisit au menu, ou avec N en jeu. Le temps du niveau (`horloge`), envoyé par l'hôte, fait bouger le bouclier et les obstacles pareil chez tous.

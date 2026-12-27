@@ -11,7 +11,7 @@ import { PENTE, Pieton, RAMPE } from './engins.ts';
 import { coderDebout, coderListe, coderPoses, empreinte, lireDebout, lireListe, lirePoses } from './etat.ts';
 import { Fosse } from './fosse.ts';
 import { Interface } from './interface.ts';
-import { Labo, solDuLabo } from './labo.ts';
+import { gel, Labo, solDuLabo } from './labo.ts';
 import { chargerModeles } from './modeles.ts';
 import { Sounds } from './moteur/audio.ts';
 import { chooseProfile, type DeviceProfile, deviceKey, measureFrames, measurePhysics, savedProfile, saveProfile } from './moteur/calibrate.ts';
@@ -26,7 +26,8 @@ import { type City, emptyCity, Mat, raycast, State, voxelAt } from './moteur/wor
 import { type Commandes, type Coup, ENGINS, FOND, GENRES, NOMS, Parc, type Pose, REPOS } from './parc.ts';
 import { type Message, Reseau } from './reseau.ts';
 import { dansLeTrou, TROU } from './trou.ts';
-import { ZONE } from './zone.ts';
+import { Panne } from './panne.ts';
+import { horloge, reglerZone, ZONE } from './zone.ts';
 import { Voiture } from './conduite.ts';
 
 const essai = new URLSearchParams(location.search).has('test');
@@ -38,12 +39,13 @@ await chargerModeles();
 const parc = new Parc();
 const labo = new Labo();
 const bouclier = new Bouclier();
+const panne = new Panne();
 let ambiance: Ambiance;
 let device: GPUDevice;
 
 // ------------------------------------------------------------------ le chantier
 /** Sous cette part encore debout, la tour compte comme démolie. */
-const SEUIL = 0.3;
+let seuil = 0.3;
 /** Gravats posés gardés au plus : au-delà, ils partent en poussière (il en vient toujours d'autres de la tour). */
 const GRAVATS = 12000;
 let city: City = emptyCity();
@@ -69,16 +71,27 @@ let enVol = 0;
 const eclats = new Chips(city);
 const verre = Chips.glass(city);
 const impacts = new Impacts();
-view.scene.add(view.camera, eclats.object, verre.object, impacts.object, parc.object, labo.object, new Fosse().object, bouclier.object);
+view.scene.add(view.camera, eclats.object, verre.object, impacts.object, parc.object, labo.object, new Fosse().object, bouclier.object, panne.object);
 
 function construire(n: number, p: number): void {
   niveau = n % NIVEAUX.length;
   partie = p;
   physics?.destroy();
-  const plan = NIVEAUX[niveau].construire();
+  const ce = NIVEAUX[niveau];
+  reglerZone(ce.bouclier.sorte, ce.bouclier.haut);
+  bouclier.placer();
+  gel.value = ce.glace ? 1 : 0;
+  view.floorRoughness(ce.glace ? 0.16 : 0.5);
+  panne.object.visible = !!ce.panne;
+  if (ambiance) {
+    ambiance.panne(!!ce.panne);
+    labo.tamiser(ambiance.eclairage);
+  }
+  const plan = ce.construire();
   ({ city, tours } = plan);
   structure = new Structure(city);
-  structure.margin = NIVEAUX[niveau].marge;
+  structure.margin = ce.marge;
+  seuil = ce.seuil ?? 0.3;
   volume = tours.reduce((a, t) => a + structure.standing(t), 0);
   eclats.city = verre.city = city;
   eclats.clear();
@@ -102,6 +115,8 @@ function construire(n: number, p: number): void {
   parc.installer({
     city,
     tours,
+    obstacles: ce.obstacles ?? [],
+    glace: !!ce.glace,
     physics,
     frapper,
     heurt,
@@ -114,7 +129,7 @@ function construire(n: number, p: number): void {
       sons.zap();
       if (i !== monEngin) return;
       secousse = Math.max(secousse, Math.min(0.9, v / 30));
-      ui.annoncer(GENRES[i] === 'voiture' ? 'Bouclier ! Prends une rampe pour sauter par-dessus' : 'Bouclier ! Les joueurs à pied doivent d’abord sortir les blocs');
+      ui.annoncer(GENRES[i] === 'voiture' ? { bas: 'Bouclier ! Prends une rampe pour sauter par-dessus', cage: 'Bouclier ! Prends une rampe et vise un trou orange', ascenseur: 'Bouclier ! Passe dessous quand il est en haut, ou saute quand il est en bas' }[ZONE.sorte] : 'Bouclier ! Les joueurs à pied doivent d’abord sortir les blocs');
     },
     elan: (i, quoi) => {
       const d = distance(parc.tous[i].position);
@@ -140,7 +155,21 @@ function construire(n: number, p: number): void {
     conduit: (i) => conducteurs[i] >= 0,
   });
   ui.fin(null, false);
+  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote);
 }
+/** (Hôte) Tout le monde passe au niveau `v`. */
+function allerAuNiveau(v: number): void {
+  const [p, o] = [partie + 1, objectifPour(enLigne().length)];
+  reseau.tous({ t: 'niveau', v, p, o });
+  construire(v, p);
+  objectif = o;
+  placesChangees();
+  presenter();
+}
+const presenter = () => {
+  ui.gros(`Niveau ${niveau + 1}`);
+  ui.annoncer(NIVEAUX[niveau].but, 6000);
+};
 const objectifPour = (n: number) => 1000 + 500 * n;
 const debout = () => tours.reduce((a, t) => a + structure.standing(t), 0) / volume;
 
@@ -525,6 +554,7 @@ function etatComplet(): Message {
     o: objectif,
     age: performance.now() - debutPartie,
     fini,
+    h: horloge.t,
     d: coderDebout(city),
     c: coderPoses(cubes, Float32Array.from(cubes.flatMap((v) => Array.from(physics.rest.subarray(7 * v, 7 * v + 7))))),
     e: parc.tous.map((_, i) => parc.pose(i)),
@@ -538,6 +568,7 @@ function prendreEtat(m: Message): void {
   if (neuf) construire(m.v, m.p);
   [coupsVus, avales, objectif, enVol] = [m.n, m.a, m.o, 0];
   debutPartie = performance.now() - m.age;
+  horloge.t = m.h;
   const tient = lireDebout(m.d);
   const { cubes, poses } = lirePoses(m.c);
   const manquent: number[] = [];
@@ -583,7 +614,7 @@ reseau.recu = (m) => {
     construire(m.v, m.p);
     objectif = m.o;
     placesChangees();
-    return ui.annoncer(NIVEAUX[niveau].nom);
+    return presenter();
   }
   if (m.t === 'sieges') {
     conducteurs = m.c;
@@ -617,6 +648,8 @@ reseau.recu = (m) => {
     }
     if (m.x) for (const v of lireListe(m.x)) attente.set(v, { pose: null, t });
   } else if (m.t === 'chk') {
+    // Le bouclier et les obstacles bougent en même temps chez tous
+    horloge.t += Math.abs(m.h - horloge.t) > 0.5 ? m.h - horloge.t : (m.h - horloge.t) * 0.4;
     // Même numéro de coup, tour différente : on demande l'état à l'hôte
     if (enVol === 0 && m.n === coupsVus && empreinte(city) !== m.e && performance.now() - demande > 3000) {
       demande = performance.now();
@@ -670,7 +703,7 @@ reseau.change = () => {
     revoirPlaces();
   }
   etaitHote = reseau.estHote;
-  ui.partie(reseau.code, reseau.joueurs);
+  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote);
   placesChangees();
 };
 reseau.etat = (e) => ui.annoncer(e === 'coupé' ? 'Connexion coupée, on se reconnecte…' : e === 'revenu' ? 'Reconnecté !' : 'Connexion perdue : recharge la page', e === 'perdu' ? 60000 : 3000);
@@ -695,15 +728,15 @@ function envoyer(t: number): void {
     quandGravats = t;
     envoyerGravats();
     // Plus assez de gravats sur le chantier pour finir ? L'objectif baisse
-    if (debout() < SEUIL && !physics.sections.size) objectif = Math.min(objectif, Math.max(500, Math.floor((avales + physics.rubble.size + physics.loose) * 0.8)));
-    if (!fini && avales >= objectif && debout() < SEUIL) {
+    if (debout() < seuil && !physics.sections.size) objectif = Math.min(objectif, Math.max(500, Math.floor((avales + physics.rubble.size + physics.loose) * 0.8)));
+    if (!fini && avales >= objectif && debout() < seuil) {
       reseau.tous({ t: 'fin', p: partie });
       finir();
     }
   }
   if (t - quandChk > 2) {
     quandChk = t;
-    if (!reseau.seul) reseau.tous({ t: 'chk', p: partie, n: coupsVus, e: empreinte(city) });
+    if (!reseau.seul) reseau.tous({ t: 'chk', p: partie, n: coupsVus, h: horloge.t, e: empreinte(city) });
   }
 }
 function finir(): void {
@@ -711,14 +744,8 @@ function finir(): void {
   fini = true;
   document.exitPointerLock?.();
   const s = Math.round((performance.now() - debutPartie) / 1000);
-  ui.fin(`${NIVEAUX[niveau].nom} : démoli en ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}<br>${avales.toLocaleString('fr')} cubes jetés dans le trou`, reseau.estHote, () => {
-    const [v, p, o] = [(niveau + 1) % NIVEAUX.length, partie + 1, objectifPour(enLigne().length)];
-    reseau.tous({ t: 'niveau', v, p, o });
-    construire(v, p);
-    objectif = o;
-    placesChangees();
-    ui.annoncer(NIVEAUX[niveau].nom);
-  });
+  const record = ui.reussi(niveau, s);
+  ui.fin(`${NIVEAUX[niveau].nom} : démoli en ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}<br>${avales.toLocaleString('fr')} cubes jetés dans le trou${record ? '<br>Ton meilleur temps !' : ''}`, reseau.estHote, () => allerAuNiveau((niveau + 1) % NIVEAUX.length));
 }
 let compteEnCours = false;
 function compter(): void {
@@ -750,7 +777,11 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') descendreOuMonter();
   if (e.code === 'KeyT') {
     ui.annoncer(ambiance.suivant(), 1200);
-    labo.tamiser(ambiance.eclairage === 1);
+    labo.tamiser(ambiance.eclairage);
+  }
+  if (e.code === 'KeyN') {
+    if (reseau.estHote) ui.choisir(niveau, allerAuNiveau);
+    else ui.annoncer('C’est l’hôte qui change de niveau', 1600);
   }
   if (e.code === 'KeyG') {
     reseau.tous({ t: 'compte' });
@@ -961,6 +992,9 @@ function image(maintenant: number): void {
   eclats.update(dt);
   verre.update(dt);
   bouclier.image(dt);
+  parc.obstacles.image();
+  if (monEngin >= ENGINS) (parc.tous[monEngin] as Pieton).vise.splice(0, 2, camera.cap, 0.15 - camera.haut);
+  panne.image(parc, monEngin, (i) => conducteurs[i] >= 0);
   parc.ramasser();
   labo.image(dt, maintenant / 1000, parc.voitures.map((v) => v.position), parc.roquettes, parc.temps);
   ambiance.image(dt, dt);
@@ -972,7 +1006,7 @@ function image(maintenant: number): void {
   if (images % 8 === 0) affichage();
 }
 function affichage(): void {
-  ui.but(debout(), SEUIL, avales, objectif);
+  ui.but(debout(), seuil, avales, objectif);
   const s = Math.max(0, Math.floor((performance.now() - debutPartie) / 1000));
   labo.afficher(fini ? 'ESSAI TERMINÉ' : 'ESSAI EN COURS', `${Math.ceil(debout() * 100)} %`, `Tour debout · ${avales.toLocaleString('fr')} / ${objectif.toLocaleString('fr')} cubes dans le trou`, `Chrono ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
   ui.images(`${ips.toFixed(0)} images/s<br>${physics.loose.toLocaleString('fr')} cubes en mouvement`);
@@ -1121,14 +1155,14 @@ async function jouer(quoi: 'create' | 'join' | 'solo', name: string, code: strin
 }
 function commencer(): void {
   if (reseau.estHote) {
-    construire(0, partie + 1 + Math.floor(Math.random() * 1e6));
+    construire(ui.niveau, partie + 1 + Math.floor(Math.random() * 1e6));
     objectif = objectifPour(enLigne().length);
     revoirPlaces();
   }
   enJeu = true;
-  ui.partie(reseau.code, reseau.joueurs);
+  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote);
   placesChangees();
-  ui.annoncer('Cassez la tour et jetez tout dans le trou ! Visez les blocs jaunes', 6000);
+  presenter();
 }
 
 addEventListener('resize', () => view.resize(innerWidth, innerHeight));
@@ -1142,7 +1176,7 @@ view.resize(innerWidth, innerHeight);
 if (essai || import.meta.env.DEV)
   Object.assign(window, {
     jeu: {
-      parc, view, reseau, labo, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
+      parc, view, reseau, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
       image: (dt: number) => image(dernier + dt * 1000),
       mesures: () => ({ debout: +debout().toFixed(3), avales, objectif, libres: physics.loose, gravats: physics.rubble.size, pans: physics.sections.size, coupsVus, empreinte: empreinte(city), decalages, attente: attente.size, enVol, ips: Math.round(ips), imageMs: +ambiance.imageMs.toFixed(1), hote: reseau.estHote, monEngin, conducteurs, profil: ambiance.profil, octets: reseau.octets, fini, t: parc.temps }),
       marge: (x: number) => (structure.margin = x), refaire: () => { construire(niveau, partie + 1); revoirPlaces(); },

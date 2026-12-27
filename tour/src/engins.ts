@@ -317,6 +317,8 @@ export class Pieton extends Engin {
   /** Penché en avant : il pousse. Et le temps restant de son grand coup de pelle. */
   coup = 0;
   enLair = false;
+  /** Où il regarde (cap, hauteur, en radians) : le projecteur de la panne de courant éclaire là. */
+  readonly vise: [number, number] = [0, 0.2];
   private readonly mannequin: Dummy;
   private readonly pelle = new THREE.Group();
   constructor(slot: number) {

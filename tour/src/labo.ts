@@ -2,12 +2,15 @@
 // pistes, murs blancs à bande bleue, salle de contrôle et l'œil d'É.V.A., charpente et néons, grands projecteurs,
 // caméras sur trépied qui suivent les voitures, écrans géants qui affichent la partie.
 import * as THREE from 'three/webgpu';
-import { abs, atan, float, fract, fwidth, length, max, min, mix, mod, mx_noise_float, positionWorld, smoothstep, time, uv, vec3 } from 'three/tsl';
+import { abs, atan, float, fract, fwidth, length, max, min, mix, mod, mx_noise_float, positionWorld, smoothstep, time, uniform, uv, vec3 } from 'three/tsl';
 import { HALL, PISTE, PLAQUE, PLAQUES, ROQUETTES } from './carte.ts';
 import { roquette3D } from './conduite.ts';
 import * as T from './textures.ts';
 import { TROU } from './trou.ts';
 import { ZONE } from './zone.ts';
+
+/** 1 : le sol est gelé. */
+export const gel = uniform(0);
 
 type N = ReturnType<typeof float>;
 const mat = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
@@ -46,6 +49,10 @@ export function solDuLabo(): unknown {
   const bord = max(abs(p.x), abs(p.y)).sub(ZONE.x1 + 0.5) as unknown as N;
   const rayures = smoothstep(float(0.45), float(0.55), abs(fract(p.x.add(p.y).div(1.8)).sub(0.5)).mul(2));
   c = mix(c, mix(vec3(0.03, 0.03, 0.03), vec3(0.85, 0.55, 0.03), rayures), trait(bord, 0.45));
+  // La glace : bleu pâle, des fissures blanches, les marques au travers
+  const fissure = smoothstep(float(0.05), float(0), abs(mx_noise_float(vec3(p.mul(0.13), 9)))).mul(0.5).add(smoothstep(float(0.04), float(0), abs(mx_noise_float(vec3(p.mul(0.5), 21)))).mul(0.25));
+  const glace = mix(c, mix(vec3(0.34, 0.56, 0.72), vec3(0.62, 0.8, 0.9), bruit), 0.62).add(vec3(0.5, 0.6, 0.65).mul(fissure));
+  c = mix(c, glace, gel);
   // La lumière des projecteurs, plus forte vers la tour
   return c.mul(smoothstep(float(150), float(20), r).mul(0.3).add(0.85));
 }
@@ -61,6 +68,7 @@ export class Labo {
   readonly object = new THREE.Group();
   private readonly cams: Camera3[] = [];
   private readonly neons: THREE.MeshBasicMaterial;
+  private readonly lampes = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.8, 4.2), fog: false });
   private readonly faisceaux: THREE.MeshBasicMaterial;
   private readonly toile = document.createElement('canvas');
   private readonly ecran: THREE.CanvasTexture;
@@ -212,7 +220,7 @@ export class Labo {
   /** Des projecteurs géants sur pied, dans les coins et le long des murs, tournés vers la tour. */
   private projecteurs(g: THREE.Group): void {
     const noir = mat({ color: 0x23262c, metalness: 0.5, roughness: 0.5 });
-    const panneau = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.8, 4.2), fog: false });
+    const panneau = this.lampes;
     const cone = new THREE.CylinderGeometry(4.5, 26, 150, 32, 1, true).translate(0, -75, 0).rotateX(-Math.PI / 2);
     const lieux: [number, number, number][] = [];
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) lieux.push([sx * 158, sz * 158, 46], [sx * 172, sz * 118, 32], [sx * 118, sz * 172, 32]);
@@ -389,9 +397,11 @@ export class Labo {
     this.ecran.needsUpdate = true;
   }
   /** Plein éclairage, ou les projecteurs seuls. */
-  tamiser(oui: boolean): void {
-    this.neons.color.setScalar(oui ? 0.028 : 1.6);
-    this.faisceaux.opacity = oui ? 0.028 : 0.012;
+  /** 0 : tout allumé, 1 : les projecteurs seuls, 2 : panne de courant. */
+  tamiser(n: number): void {
+    this.neons.color.setScalar([1.6, 0.028, 0.002][n]);
+    this.faisceaux.opacity = [0.012, 0.028, 0][n];
+    this.lampes.color.setRGB(5, 4.8, 4.2).multiplyScalar(n === 2 ? 0.001 : 1);
   }
   image(dt: number, t: number, voitures: THREE.Vector3[], prises: number[], temps: number): void {
     for (const c of this.cams) {
