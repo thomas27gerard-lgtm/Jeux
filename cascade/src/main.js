@@ -9,6 +9,7 @@ import { loadModels } from './assets.js';
 import { loadMatieres } from './matieres.js';
 import { LEVELS } from './levels.js';
 import { lireSauvegarde, effacerSauvegarde, ROMAIN } from './quete.js';
+import { JEUX, jeu, carte, vignette } from './accueil.js';
 import { IS_MOBILE, setupTouch, goFullscreen } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,23 +31,39 @@ const urlCode = new URLSearchParams(location.search).get('code');
 if (urlCode) $('jcode').value = urlCode.toUpperCase();
 const myName = () => { const n = pname.value.trim() || 'Cascadeur'; localStorage.setItem('tass-name', n); return n; };
 const err = (m) => { $('lobby-err').textContent = m; };
-// mode de jeu choisi sur l'écran titre (solo et « Créer une partie ») ; ceux qui rejoignent suivent l'hôte
-let gmSel = new URLSearchParams(location.search).get('mode') || localStorage.getItem('tass-gm') || 'fossile';
-if (!document.querySelector(`.gmode button[data-gm="${gmSel}"]`)) gmSel = 'cascade';
-const drawModes = () => { for (const b of document.querySelectorAll('.gmode button')) b.classList.toggle('on', b.dataset.gm === gmSel); drawPartie(); };
+// Accueil : une seule vue à la fois (les cartes, la fiche d'un jeu, les niveaux, la salle d'attente)
+const VUES = ['lobby-home', 'lobby-jeu', 'lobby-test', 'lobby-room'];
+const vue = (id) => { for (const v of VUES) $(v).classList.toggle('hidden', v !== id); $('title').classList.toggle('en-salle', id === 'lobby-room'); $('title').scrollTop = 0; err(''); };
+// jeu choisi (solo et « Créer une partie ») ; ceux qui rejoignent suivent l'hôte
+const MODES = JEUX.filter((j) => !j.page);
+const urlMode = new URLSearchParams(location.search).get('mode');
+let gmSel = [urlMode, localStorage.getItem('tass-gm')].find((k) => MODES.some((j) => j.id === k)) || 'fossile';
+function choisir(id) { gmSel = id; localStorage.setItem('tass-gm', id); drawPartie(); for (const b of $('room-gmode').children) { b.classList.toggle('on', b.dataset.gm === id); b.setAttribute('aria-pressed', b.dataset.gm === id); } }
+function ouvrirFiche(id) {
+  const j = jeu(id); choisir(id); vue('lobby-jeu');
+  $('jeu-img').src = j.img; $('jeu-nom').textContent = j.nom; $('jeu-joueurs').textContent = j.joueurs; $('jeu-texte').textContent = j.texte;
+  $('jeu-touches').innerHTML = j.touches.map(([k, t]) => `<li><kbd>${k}</kbd> ${t}</li>`).join('');
+  $('testmode').classList.toggle('hidden', id !== 'cascade');
+}
+$('cartes').innerHTML = JEUX.map(carte).join('');
+$('room-gmode').innerHTML = MODES.map(vignette).join('');
 // « Gloire à Lindomitus » : la partie sauvegardée reprend toute seule ; deux clics pour repartir de zéro
 function drawPartie(sur = false) {
   const s = gmSel === 'fossile' ? lireSauvegarde() : null, e = $('partie'); e.classList.toggle('hidden', !s); if (!s) return;
   e.innerHTML = `Partie en cours : ère ${s.era} · rocher n°${s.n} · tablettes ${s.q.k ? ROMAIN.slice(0, s.q.k).join(' ') : 'aucune'} · ${Math.round(s.money)} 💰 <button>${sur ? 'Sûr ? Tout effacer' : 'Repartir de zéro'}</button>`;
   e.querySelector('button').onclick = () => { if (!sur) return drawPartie(true); effacerSauvegarde(); drawPartie(); };
 }
-for (const box of document.querySelectorAll('.gmode')) box.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; gmSel = b.dataset.gm; localStorage.setItem('tass-gm', gmSel); drawModes(); };
-drawModes();
+$('cartes').onclick = (e) => { const b = e.target.closest('button[data-gm]'); if (b) ouvrirFiche(b.dataset.gm); };
+$('room-gmode').onclick = (e) => { const b = e.target.closest('button[data-gm]'); if (b) choisir(b.dataset.gm); };
+$('jeu-back').onclick = () => vue('lobby-home');
+choisir(gmSel);
+if (urlMode === gmSel) ouvrirFiche(gmSel); // lien direct vers un jeu : ?mode=tank
+if (urlCode) { $('title').classList.add('invite'); $('join-txt').textContent = 'Tu es invité dans une partie !'; }
 
 $('solo').onclick = () => { A.initAudio(); start(true); };
 // Mode test : solo, choix de l'essai, pas de chrono
-$('testmode').onclick = () => { gmSel = 'cascade'; drawModes(); $('lobby-home').classList.add('hidden'); $('lobby-test').classList.remove('hidden'); };
-$('test-back').onclick = () => { $('lobby-test').classList.add('hidden'); $('lobby-home').classList.remove('hidden'); };
+$('testmode').onclick = () => vue('lobby-test');
+$('test-back').onclick = () => vue('lobby-jeu');
 const lvButtons = () => LEVELS.map((L, i) => `<button data-lv="${i}"><b>${i + 1}</b>${L.name}</button>`).join('');
 $('levels').innerHTML = lvButtons();
 $('levels').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; A.initAudio(); start(true, +b.dataset.lv); };
@@ -55,19 +72,23 @@ $('create').onclick = async () => {
   if (!Net.available()) { err('Le multijoueur marche quand le jeu est lancé avec le serveur (fichier .bat ou site en ligne).'); return; }
   try { await net.connect({ t: 'create', name: myName() }); showRoom(); } catch (e) { err(e.message); }
 };
-$('join').onclick = async () => {
+$('join-form').onsubmit = async (ev) => {
+  ev.preventDefault();
   A.initAudio();
   const code = $('jcode').value.trim().toUpperCase();
   if (code.length !== 4) { err('Le code a 4 lettres.'); return; }
-  try { await net.connect({ t: 'join', code, name: myName() }); showRoom(); } catch (e) { err(e.message); }
+  try { await net.connect({ t: 'join', code, name: myName() }); showRoom(); } catch (e) {
+    // le code d'un jeu qui a sa propre page (Démolition à 6) : on y va directement
+    const p = e.jeu && JEUX.find((j) => j.id === e.jeu && j.page);
+    if (p) location.href = `${p.page}?code=${code}`; else err(e.message);
+  }
 };
 function showRoom() {
-  $('lobby-home').classList.add('hidden');
-  $('lobby-room').classList.remove('hidden');
+  vue('lobby-room');
   $('room-code').textContent = net.code;
   $('room-link').value = `${location.origin}${location.pathname}?code=${net.code}`;
   drawRoster(net.roster);
-  $('room-gmode').classList.toggle('hidden', !net.isHost); $('room-mode-tip').textContent = net.isHost ? 'Choisis le mode de jeu :' : 'Le créateur de la partie choisit le mode.';
+  $('room-gmode').classList.toggle('hidden', !net.isHost); $('room-mode-tip').textContent = net.isHost ? 'Tu peux encore changer de jeu :' : 'Le créateur de la partie choisit le jeu.';
 }
 function drawRoster(r) {
   $('roster').innerHTML = r.map((p) => `<div style="color:${DUMMY_CSS[p.slot % 4]}">${p.name.replace(/</g, '')}${p.online ? '' : ' (déco)'}</div>`).join('');

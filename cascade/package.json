@@ -12,6 +12,7 @@
     "assets": "node scripts/copier-assets.mjs"
   },
   "dependencies": {
+    "@fontsource/barlow-condensed": "^6.0.1",
     "cannon-es": "^0.20.0",
     "three": "^0.187.0",
     "ws": "^8.23.2"

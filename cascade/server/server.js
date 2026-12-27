@@ -91,7 +91,7 @@ wss.on('connection', (ws) => {
         code = String(m.code || '').toUpperCase().slice(0, 4);
         room = rooms.get(code);
         if (!room) { send(ws, { t: 'error', msg: 'Partie introuvable. Vérifie le code.' }); return; }
-        if ((m.jeu || null) !== room.jeu) { send(ws, { t: 'error', msg: room.jeu ? 'Ce code est celui de « Démolition à 6 » : ouvre ce jeu-là pour le rejoindre.' : 'Ce code est celui d\'un autre jeu du site.' }); room = null; return; }
+        if ((m.jeu || null) !== room.jeu) { send(ws, { t: 'error', jeu: room.jeu, msg: room.jeu ? 'Ce code est celui de « Démolition à 6 » : ouvre ce jeu-là pour le rejoindre.' : 'Ce code est celui d\'un autre jeu du site.' }); room = null; return; }
         if (m.t === 'rejoin' && m.token) {
           const old = [...room.players.values()].find((p) => p.token === m.token);
           if (old) {

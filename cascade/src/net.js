@@ -33,7 +33,7 @@ export class Net {
       ws.onerror = () => { clearTimeout(timer); reject(new Error('Serveur injoignable (le multijoueur marche sur le site en ligne)')); };
       ws.onmessage = (ev) => {
         const m = JSON.parse(ev.data);
-        if (m.t === 'error') { clearTimeout(timer); reject(new Error(m.msg)); return; }
+        if (m.t === 'error') { clearTimeout(timer); reject(Object.assign(new Error(m.msg), { jeu: m.jeu })); return; }
         if (m.t === 'welcome') {
           clearTimeout(timer);
           this.solo = false; this.online = true; this.retry = 0;

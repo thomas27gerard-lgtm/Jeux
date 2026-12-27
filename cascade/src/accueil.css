@@ -1,0 +1,89 @@
+/* Accueil du site : les cartes des jeux, la fiche d'un jeu, les niveaux et la salle d'attente */
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 600; font-display: swap; src: url('@fontsource/barlow-condensed/files/barlow-condensed-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: italic; font-weight: 800; font-display: swap; src: url('@fontsource/barlow-condensed/files/barlow-condensed-latin-800-italic.woff2') format('woff2'); }
+
+#title { position: fixed; inset: 0; z-index: 5; overflow: auto; background: #14181f; color: #f4f1e8; font-size: 16px; line-height: 1.45;
+  padding: 0 max(20px, calc((100vw - 1500px) / 2)) 28px; }
+#title::before { content: ''; display: block; height: 10px; margin: 0 calc(-1 * max(20px, (100vw - 1500px) / 2)); background: repeating-linear-gradient(-45deg, #ffc61a 0 18px, #14181f 18px 36px); }
+#title h1, #title h2, .ac-txt b { font-family: 'Barlow Condensed', 'Arial Narrow', Arial, sans-serif; font-weight: 800; font-style: italic; line-height: 1; margin: 0; }
+#title h1 { font-size: 54px; }
+#title h2 { font-size: 46px; }
+#title p { margin: 6px 0; }
+#title button, #title .ac-carte { box-shadow: none; letter-spacing: 0; }
+#title :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+#title input { border: 2px solid #475063; background: #0c0f14; color: #fff; min-width: 0; }
+#title input::placeholder { color: #9aa3b4; opacity: 1; }
+
+.ac-tete { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 10px 32px; padding: 20px 0 16px; }
+.ac-titre p { color: #b9c0cd; }
+.ac-barre { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: end; }
+.ac-barre label { display: block; font-size: 14px; color: #b9c0cd; }
+.ac-barre .name input { display: block; width: 170px; margin-top: 4px; }
+.join span { display: flex; gap: 8px; margin-top: 4px; }
+.join input { width: 104px; text-transform: uppercase; text-align: center; letter-spacing: 3px; }
+#lobby-err { flex-basis: 100%; }
+#lobby-err:empty { display: none; }
+.invite .join { background: #ffc61a; padding: 10px 12px; border-radius: 8px; }
+.invite .join label { color: #14181f; font-weight: 800; }
+.en-salle .ac-tete { display: none; }
+
+#cartes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.ac-carte { position: relative; display: block; padding: 0; overflow: hidden; border-radius: 8px; background: #0c0f14; color: #fff; text-align: left; text-decoration: none; font-weight: 400; height: clamp(250px, calc((100vh - 176px) / 2), 400px); }
+.ac-carte:first-child { grid-column: span 2; }
+#title .ac-carte:hover { filter: none; }
+.ac-carte img { position: absolute; left: 0; top: 0; width: 100%; height: 80%; object-fit: cover; transition: transform .3s ease-out; }
+[data-gm=cascade] img { object-position: 22% 50%; }
+[data-gm=coop] img { object-position: 30% 50%; }
+.ac-carte:hover img, .ac-carte:focus-visible img { transform: scale(1.05); }
+.ac-carte::after { content: ''; position: absolute; inset: 0; border-radius: 8px; border: 3px solid transparent; }
+.ac-carte:hover::after, .ac-carte:focus-visible::after { border-color: #ffc61a; }
+.ac-txt { position: absolute; left: 0; right: 0; bottom: 0; padding: 56px 16px 14px; background: linear-gradient(transparent, #0c0f14 52%); display: flex; flex-direction: column; gap: 4px; }
+.ac-txt b { font-size: 30px; }
+.ac-carte:first-child .ac-txt b { font-size: 44px; }
+.ac-txt i { font: 600 17px/1 'Barlow Condensed', Arial, sans-serif; vertical-align: middle; background: #ffc61a; color: #14181f; padding: 3px 7px; border-radius: 4px; }
+.ac-txt > span { font-size: 15px; line-height: 1.35; }
+.ac-txt small { font-size: 14px; color: #ffd75e; }
+
+.ac-retour { background: none; color: #ffd75e; padding: 10px 0; min-height: 44px; }
+.ac-corps { display: grid; grid-template-columns: 3fr 2fr; gap: 32px; align-items: start; margin-top: 6px; }
+.ac-corps img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; display: block; }
+#title .ac-joueurs { color: #ffd75e; }
+.btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; }
+#title #create, #title #enter { background: #ffc61a; color: #14181f; }
+#title #solo, #title #testmode { background: #333c4b; color: #fff; }
+#jeu-touches { list-style: none; margin: 0; padding: 14px 0 0; border-top: 1px solid #333c4b; font-size: 15px; }
+#jeu-touches li { margin: 7px 0; }
+#jeu-touches kbd { font: inherit; font-weight: 700; background: #333c4b; border-radius: 4px; padding: 2px 7px; margin-right: 6px; }
+#title #partie button { padding: 6px 10px; font-size: 13px; }
+
+.ac-salle { max-width: 900px; margin: 0 auto; text-align: center; padding-top: 24px; }
+.code { font-size: 64px; line-height: 1.1; letter-spacing: 12px; margin-right: -12px; color: #ffc61a; }
+#room-link { width: 280px; font-size: 14px; }
+#roster { display: flex; gap: 8px; justify-content: center; margin: 14px 0 22px; flex-wrap: wrap; }
+#roster div { padding: 6px 12px; border-radius: 6px; font-weight: 800; background: #232a35; border: 2px solid currentColor; }
+#room-gmode { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 20px; }
+#room-gmode button { padding: 0 0 9px; overflow: hidden; background: #232a35; color: #fff; font-size: 15px; border: 3px solid #232a35; }
+#room-gmode button.on { border-color: #ffc61a; }
+#room-gmode img { display: block; width: 100%; aspect-ratio: 16 / 7; object-fit: cover; margin-bottom: 8px; }
+
+@media (max-width: 1100px) {
+  #cartes { grid-template-columns: repeat(2, 1fr); }
+  .ac-carte { height: auto; aspect-ratio: 16 / 10; min-height: 220px; }
+  .ac-carte:first-child { aspect-ratio: 2 / 1; }
+}
+@media (max-width: 700px) {
+  #title h1 { font-size: 42px; }
+  #title h2 { font-size: 36px; }
+  #cartes, .ac-corps { grid-template-columns: 1fr; }
+  .ac-carte:first-child { grid-column: auto; aspect-ratio: 16 / 10; }
+  .ac-carte:first-child .ac-txt b { font-size: 34px; }
+  .ac-corps { gap: 16px; }
+  .ac-barre, .ac-barre > * { width: 100%; }
+  .ac-barre .name input { width: 100%; }
+  .join input { flex: 1; }
+  #title input { font-size: 16px; }
+  #title #levels { grid-template-columns: repeat(2, 1fr); }
+  #room-gmode { grid-template-columns: repeat(2, 1fr); }
+  .code { font-size: 52px; }
+}
+@media (prefers-reduced-motion: reduce) { .ac-carte img { transition: none; } }
