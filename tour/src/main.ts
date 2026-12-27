@@ -125,6 +125,10 @@ function construire(n: number, p: number): void {
       if (quoi === 'plaque') elan = 1;
       else ui.annoncer('Roquette fixée ! Maj pour l’allumer', 2000);
     },
+    exploser: (i, at) => {
+      frapper([[at.x, at.y, at.z, 1.7, 11, 0.4, 1]], i);
+      if (i === monEngin) ui.annoncer('Voiture coincée ! Elle explose, une neuve t’attend au départ');
+    },
     avale: (i) => {
       if (i === monEngin) ui.annoncer('Tombé dans le trou !');
     },
@@ -185,7 +189,7 @@ function placesChangees(): void {
       parc.etats[v].mort = 0;
     } else if (p instanceof Pieton && monEngin < 0) parc.auDepart(v);
     camera.cap = p.heading;
-    camera.orbite = camera.haut = 0;
+    camera.haut = 0;
   }
   monEngin = v;
   parc.pietons.forEach((p, k) => p.nommer(reseau.joueurs.find((j) => conducteurs[ENGINS + k] === j.id && j.id !== reseau.id)?.name ?? ''));
@@ -738,6 +742,10 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   touches.add(e.code);
   const chiffre = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
+  if (e.code === 'KeyV' && monEngin >= 0) {
+    camera.dedans = !camera.dedans;
+    ui.annoncer(camera.dedans ? 'Vue à la première personne' : 'Vue de derrière', 1000);
+  }
   if (chiffre) demanderPlace(+chiffre[1] - 1);
   if (e.code === 'KeyE') descendreOuMonter();
   if (e.code === 'KeyT') {
@@ -762,14 +770,14 @@ addEventListener('keyup', (e) => touches.delete(e.code));
 addEventListener('blur', () => touches.clear());
 view.renderer.domElement.addEventListener('click', () => {
   if (enJeu && !fini && document.pointerLockElement && monEngin >= ENGINS && jeConduis()) donnerUnCoup();
-  if (enJeu && !fini && !document.pointerLockElement) void (view.renderer.domElement.requestPointerLock() as Promise<void> | undefined)?.catch(() => {});
+  if (enJeu && !fini && !document.pointerLockElement && monEngin >= ENGINS) void (view.renderer.domElement.requestPointerLock() as Promise<void> | undefined)?.catch(() => {});
 });
 addEventListener('mousemove', (e) => {
-  if (!enJeu || (!document.pointerLockElement && !e.buttons)) return;
+  // À pied, la souris tourne la tête ; dans un engin, la caméra reste derrière (ou à la place du conducteur)
+  if (!enJeu || monEngin < ENGINS || (!document.pointerLockElement && !e.buttons)) return;
   if (Math.abs(e.movementX) > 400) return;
-  camera.orbite -= e.movementX * 0.0022;
-  camera.haut = Math.max(-0.2, Math.min(1.1, camera.haut + e.movementY * 0.0022));
-  camera.calme = 0;
+  camera.cap -= e.movementX * 0.0022;
+  camera.haut = Math.max(-1.1, Math.min(1, camera.haut + e.movementY * 0.0022));
 });
 /** Pour les essais : des commandes imposées à un engin. */
 const force = new Map<number, Commandes>();
@@ -786,23 +794,49 @@ function commandes(i: number): Commandes {
   const lame = GENRES[i] === 'bull';
   return {
     gaz: grue || lame ? k('KeyW') - k('KeyS') : k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'),
-    tourne: grue ? k('KeyA') - k('KeyD') : k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight'),
+    tourne: grue || i >= ENGINS ? k('KeyA') - k('KeyD') : k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight'),
     frein: k('Space') === 1,
     boost: k('ShiftLeft', 'ShiftRight') === 1,
     a: grue ? k('ArrowLeft') - k('ArrowRight') : 0,
     b: grue || lame ? k('ArrowUp') - k('ArrowDown') : 0,
-    cap: camera.cap + camera.orbite,
+    cap: camera.cap,
   };
 }
 
 // ------------------------------------------------------------------ la caméra
-const camera = { cap: Math.PI, orbite: 0, haut: 0, calme: 0, fixe: false };
+const camera = { cap: Math.PI, haut: 0, dedans: false, fixe: false };
 const regard = new THREE.Vector3();
 const RECUL = { voiture: [6.8, 0.2, 1.3], grue: [21, 0.5, 5], bull: [16, 0.42, 2.4], pied: [6.8, 0.5, 1.6] } as const;
 /** L'élan d'une plaque de boost, pour l'image (1, puis il s'éteint). */
 let elan = 0;
+/** Les yeux du conducteur, dans l'engin (devant, à gauche, en haut : m). */
+const YEUX = { grue: [1.5, 1.35, 3.3], bull: [0.35, 0, 3.75] } as const;
+function premierePersonne(m: (typeof parc.tous)[number], genre: (typeof GENRES)[number]): void {
+  if (m instanceof Voiture) {
+    // Avec la caisse : elle penche et tangue comme la voiture
+    oeil.copy(m.point(-0.12, 0.42, 0.85));
+    regard.copy(m.point(20, 0.42, -0.4));
+    view.camera.up.copy(m.point(0, 0, 1)).sub(m.object.position);
+    return;
+  }
+  const p = m.object.position;
+  if (genre === 'pied') {
+    const h = -camera.haut;
+    oeil.set(p.x, p.y, p.z + 1.66);
+    regard.set(p.x + Math.cos(camera.cap) * Math.cos(h) * 10, p.y + Math.sin(camera.cap) * Math.cos(h) * 10, p.z + 1.66 + Math.sin(h) * 10);
+    return;
+  }
+  const cap = m.heading + (genre === 'grue' ? parc.grue.fleche : 0);
+  const [u, v, z] = YEUX[genre === 'grue' ? 'grue' : 'bull'];
+  const [c, s] = [Math.cos(cap), Math.sin(cap)];
+  oeil.set(p.x + u * c - v * s, p.y + u * s + v * c, p.z + z);
+  regard.set(oeil.x + c * 14, oeil.y + s * 14, oeil.z - (genre === 'grue' ? 0.5 : 4));
+}
 function placerCamera(dt: number, maintenant: number): void {
   const cam = view.camera;
+  cam.up.set(0, 0, 1);
+  parc.voitures.forEach((c, i) => (c.interieur = camera.dedans && i === monEngin));
+  parc.pietons.forEach((q, i) => (q.interieur = camera.dedans && ENGINS + i === monEngin));
   let fov = 72;
   if (camera.fixe) return;
   if (!enJeu || monEngin < 0) {
@@ -815,16 +849,12 @@ function placerCamera(dt: number, maintenant: number): void {
     const p = parc.etats[monEngin].mort > 0 ? m.position : m.object.position;
     const [recul, plongee, vise] = RECUL[genre];
     const cap = m.heading + (genre === 'grue' ? parc.grue.fleche * 0.8 : 0);
-    camera.cap += Math.atan2(Math.sin(cap - camera.cap), Math.cos(cap - camera.cap)) * Math.min(1, dt * (genre === 'voiture' ? 4.5 : 2.5));
-    camera.calme += dt;
-    if (camera.calme > 2) {
-      camera.orbite *= Math.exp(-dt * 2);
-      camera.haut *= Math.exp(-dt * 2);
-    }
+    if (genre === 'pied') camera.cap += ((touches.has('ArrowLeft') ? 1 : 0) - (touches.has('ArrowRight') ? 1 : 0)) * dt * 2.4;
+    else camera.cap += Math.atan2(Math.sin(cap - camera.cap), Math.cos(cap - camera.cap)) * Math.min(1, dt * (genre === 'voiture' ? 4.5 : 2.5));
     const vite = genre === 'voiture' ? Math.abs(m.speed) : 0;
     const l = recul + Math.min(4, vite * 0.045);
-    const lacet = touches.has('KeyV') ? Math.atan2(-p.y, -p.x) : camera.cap + camera.orbite;
-    const tangage = plongee + camera.haut;
+    const lacet = camera.cap;
+    const tangage = Math.max(0.05, Math.min(1.35, plongee + camera.haut));
     oeil.set(p.x - Math.cos(lacet) * l * Math.cos(tangage), p.y - Math.sin(lacet) * l * Math.cos(tangage), Math.max(0.5, p.z + vise + l * Math.sin(tangage)));
     // Un mur entre la caméra et l'engin : on passe devant
     const de = new THREE.Vector3(p.x, p.y, p.z + vise + 0.3);
@@ -834,7 +864,8 @@ function placerCamera(dt: number, maintenant: number): void {
     const mur = de.z > 0 ? raycast(city, de.toArray(), vers.toArray(), loin) : null;
     if (mur && mur.voxel >= 0) oeil.copy(de).addScaledVector(vers, Math.max(2, mur.t - 0.4));
     const devant = genre === 'voiture' ? 40 : 9;
-    regard.set(p.x + Math.cos(lacet) * devant, p.y + Math.sin(lacet) * devant, touches.has('KeyV') ? 20 : p.z + vise + (genre === 'grue' ? 1.5 : 0.4));
+    regard.set(p.x + Math.cos(lacet) * devant, p.y + Math.sin(lacet) * devant, p.z + vise + (genre === 'grue' ? 1.5 : 0.4));
+    if (camera.dedans && parc.etats[monEngin].mort <= 0) premierePersonne(m, genre);
     elan = Math.max(0, elan - dt * 1.2);
     fov += Math.min(16, vite * 0.2) + elan * 9 + (parc.voitures[monEngin]?.allumee ? 6 : 0);
   }
@@ -879,7 +910,10 @@ let derniereImage = 0;
 let reste = 0;
 let images = 0;
 let ips = 60;
-const moteurs: ReturnType<Sounds['engine']>[] = [];
+const moteurs: ReturnType<Sounds['moteur']>[] = [];
+/** Le régime du diesel (tr/min) ; celui des voitures à l'image d'avant. */
+let regime = 750;
+const revsAvant = [0, 0];
 const fumees = [0, 0];
 let montees = [0, 0];
 let quandReveil = 0;
@@ -959,7 +993,6 @@ function effetsVoitures(dt: number): void {
       montees[i] = c.gear;
       if (!plus) return;
       parc.flammes[i].fire();
-      sons.pop(distance(c.position));
     }
     parc.flammes[i].update(dt, e.mort > 0 ? at.map(() => new THREE.Vector3(0, 0, -50)) : at, back);
     // La roquette allumée : sa flamme, sa fumée, son souffle
@@ -970,21 +1003,30 @@ function effetsVoitures(dt: number): void {
     }
     parc.feux[i].update(dt, c.tuyere(), back);
     if (!e.vol && e.mort === 0) parc.traces[i].update(c.pneus(), c.skid, parc.temps);
-    if (e.mort > 0) return void moteurs[i]?.update(0.1, 0, 0, 400);
+    if (e.mort > 0) return void moteurs[i]?.taire();
     if (i === monEngin && c.skid > 0.05) sons.skid(c.skid);
     fumees[i] -= dt;
     if (fumees[i] <= 0) {
       fumees[i] = 0.06;
       if (c.skid > 0.1) for (const p of c.pneus()) ambiance.fumee.tyreSmoke(p.toArray(), c.skid);
     }
-    moteurs[i] ??= sons.engine();
-    moteurs[i]?.update(c.revs, i === monEngin ? Math.max(0, commandes(i).gaz) : c.speed > 2 ? 0.6 : 0, c.skid * 6, i === monEngin ? 3 : distance(c.position));
+    moteurs[i] ??= sons.moteur('v8');
+    // Une voiture vide a le moteur coupé
+    if (conducteurs[i] < 0) return void moteurs[i]?.taire();
+    const moi = i === monEngin;
+    const vite = Math.hypot(c.velocity.length(), c.vz);
+    const gaz = maitre(i) ? Math.abs(commandes(i).gaz) : vite > 2 && c.revs > revsAvant[i] - 0.002 ? 0.8 : 0;
+    revsAvant[i] = c.revs;
+    moteurs[i]?.update({ tours: c.revs * 7000, gaz, vitesse: vite, rapport: c.gear, roquette: c.allumee && c.roquette > 0, distance: moi ? 0 : distance(c.position), dedans: moi && camera.dedans }, dt);
   });
   // Le moteur de l'engin de chantier où je suis
   if (monEngin >= 2 && monEngin < ENGINS) {
-    moteurs[2] ??= sons.engine();
-    moteurs[2]?.update(0.18 + Math.min(0.2, Math.abs(parc.tous[monEngin].speed) * 0.02), 0.3, 0, 9);
-  } else moteurs[2]?.update(0.1, 0, 0, 400);
+    moteurs[2] ??= sons.moteur('diesel');
+    const v = Math.abs(parc.tous[monEngin].speed);
+    const force = Math.max(Math.abs(commandes(monEngin).gaz) * 0.7, parc.etats[monEngin].effort);
+    regime += (750 + Math.min(1, v / 9) * 850 + force * 450 - regime) * Math.min(1, dt * 3);
+    moteurs[2]?.update({ tours: regime, gaz: force, vitesse: 0, rapport: 1, roquette: false, distance: 3, dedans: camera.dedans }, dt);
+  } else moteurs[2]?.taire();
 }
 
 const metronome = () => {
@@ -1100,7 +1142,7 @@ view.resize(innerWidth, innerHeight);
 if (essai || import.meta.env.DEV)
   Object.assign(window, {
     jeu: {
-      parc, view, reseau, labo, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
+      parc, view, reseau, labo, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
       image: (dt: number) => image(dernier + dt * 1000),
       mesures: () => ({ debout: +debout().toFixed(3), avales, objectif, libres: physics.loose, gravats: physics.rubble.size, pans: physics.sections.size, coupsVus, empreinte: empreinte(city), decalages, attente: attente.size, enVol, ips: Math.round(ips), imageMs: +ambiance.imageMs.toFixed(1), hote: reseau.estHote, monEngin, conducteurs, profil: ambiance.profil, octets: reseau.octets, fini, t: parc.temps }),
       marge: (x: number) => (structure.margin = x), refaire: () => { construire(niveau, partie + 1); revoirPlaces(); },

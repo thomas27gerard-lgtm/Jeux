@@ -58,6 +58,8 @@ export interface Monde {
   bouclier(i: number, at: THREE.Vector3, vitesse: number): void;
   /** Une plaque de boost, une roquette ramassée. */
   elan(i: number, quoi: 'plaque' | 'roquette'): void;
+  /** Impossible de la dégager : elle explose, et une neuve attend au départ. */
+  exploser(i: number, at: THREE.Vector3): void;
   avale(i: number): void;
   /** Un engin d'un autre joueur est bousculé. */
   bousculer(i: number, dx: number, dy: number, vx: number, vy: number): void;
@@ -73,6 +75,10 @@ interface Etat {
   vol: boolean;
   /** Depuis quand (s) la voiture est sur le toit ; sa dernière plaque de boost. */
   toit: number;
+  /** Depuis quand (s) elle est coincée dans la tour, ou perchée sans bouger ; et le temps qui reste pour s'en dégager. */
+  coince: number;
+  perche: number;
+  degage: number;
   plaque: number;
   /** Hors jeu jusqu'à (s) : explosé ou avalé. */
   mort: number;
@@ -89,8 +95,10 @@ const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** L'emprise au sol : arrière, avant, demi-largeur (m). */
-const BULL_RECT = [-3.2, 5, 3.1] as const;
-const GRUE_RECT = [-4.7, 4.7, 2.2] as const;
+const BULL_RECT = [-3, 4.1, 2.9] as const;
+const GRUE_RECT = [-4.4, 4.4, 1.9] as const;
+/** Ce qu'on laisse mordre sur le bouclier avant de cogner (m) : frôler ne gêne pas. */
+const FROLE = 0.25;
 
 export class Parc {
   readonly rampes = RAMPES.map(() => new Rampe());
@@ -101,7 +109,7 @@ export class Parc {
   readonly bulls = [new Bulldozer(0xf0b41c), new Bulldozer(0xf06a1c, 0xff8a55)];
   readonly pietons = [0, 1, 2, 3, 4, 5].map((k) => new Pieton(k));
   readonly tous: Machine[] = [...this.voitures, this.grue, ...this.bulls, ...this.pietons];
-  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9 }));
+  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, coince: 0, perche: 0, degage: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9 }));
   readonly flammes = this.voitures.map(() => new Flames(2));
   readonly feux = this.voitures.map(() => new Flames(1));
   readonly traces = this.voitures.map(() => new SkidMarks(2));
@@ -151,7 +159,7 @@ export class Parc {
     if (m instanceof Voiture) m.roquette = 0;
     if (m instanceof Bulldozer) m.leve = 0;
     if (m instanceof Grue) Object.assign(m, { fleche: 0.6, portee: 12, crochet: 9 });
-    Object.assign(e, { vz: 0, vol: false, toit: 0, mort: 0, tombe: false, charge: 0, cible: null });
+    Object.assign(e, { vz: 0, vol: false, toit: 0, coince: 0, perche: 0, degage: 0, mort: 0, tombe: false, charge: 0, cible: null });
   }
 
   /** Les boîtes d'un engin dans le monde (milieu, taille). */
@@ -254,14 +262,18 @@ export class Parc {
     const h = dt / n;
     const touches = () => (Math.hypot(c.position.x, c.position.y) > 150 ? [] : sweep(this.monde.city, c.position.x, c.position.y, c.heading, TAILLE, c.position.z));
     let dedans = touches().length;
+    let bute = false;
+    if (e.degage > 0) this.degager(c, e, dt, dedans);
     const avant = new THREE.Vector3();
     for (let part = 0; part < n; part++) {
       avant.copy(c.position);
       c.piloter(h, { gaz: k.gaz, tourne: k.tourne, frein: k.frein || !conduite }, conduite);
       this.circuits[i].world.step(h);
       c.apres(h);
+      if (e.degage > 0) continue;
       const touche = touches();
       if (touche.length > dedans && !this.percuter(i, c, touche)) {
+        bute = true;
         c.bloquer(avant, 0.25);
         break;
       }
@@ -272,6 +284,21 @@ export class Parc {
     if (c.cogne > 2.5) this.monde.bouclier(i, new THREE.Vector3(c.position.x + Math.cos(c.heading) * 2, c.position.y + Math.sin(c.heading) * 2, c.position.z + 0.7), c.cogne);
     c.cogne = 0;
     const { x, y, z } = c.position;
+    // Coincée dans la tour : elle recule toute seule et retombe. Perchée pour de bon : elle explose
+    const lente = Math.hypot(c.velocity.length(), c.vz) < 1.8;
+    const retenue = (bute || dedans > 0) && lente && e.degage <= 0 && (z > 0.8 || k.gaz !== 0);
+    e.coince = retenue ? e.coince + dt : Math.max(0, e.coince - dt * 2);
+    if (e.coince > (z > 0.8 && !c.auSol ? 0.45 : 1.5)) {
+      e.coince = 0;
+      e.degage = 1.6;
+    }
+    e.perche = z > 1.2 && lente && !c.surRampe ? e.perche + dt : Math.max(0, e.perche - dt * 0.7);
+    if (e.perche > 4.5) {
+      this.monde.exploser(i, new THREE.Vector3(x, y, z + 0.7));
+      this.hors(i, 1.6);
+      e.perche = 0;
+      return;
+    }
     // Le dessus du bouclier repousse vers le bord : pas moyen de s'y garer
     if (c.auSol && Math.abs(z - ZONE.haut) < 0.6 && profondeur(x, y, 1) > 0) {
       const [dx, dy] = [x - (ZONE.x0 + ZONE.x1) / 2, y - (ZONE.y0 + ZONE.y1) / 2];
@@ -295,6 +322,18 @@ export class Parc {
       c.place(x, y, c.heading, Math.max(0, z) + 0.4);
     }
     if (z < FOND) this.perdre(i, e);
+  }
+
+  /** Elle s'arrache des blocs, vers l'extérieur de la tour (ou en marche arrière si elle est en plein milieu). */
+  private degager(c: Voiture, e: Etat, dt: number, dedans: number): void {
+    const { x, y } = c.position;
+    const r = Math.hypot(x, y);
+    const f = c.forward;
+    const [dx, dy] = r > 4 && r < 40 ? [x / r, y / r] : [-f.x, -f.y];
+    c.lancer(dx * 6, dy * 6, e.degage > 1.55 ? 1.5 : c.vz);
+    e.degage -= dt;
+    // Libre : la physique normale reprend, avec un peu d'élan pour s'écarter
+    if (!dedans && e.degage < 1.35) e.degage = 0;
   }
 
   /** La voiture rentre dans des cubes debout : elle passe à travers si elle a assez d'élan, sinon elle les entame. */
@@ -404,9 +443,8 @@ export class Parc {
     };
     const debout = () => [...boite(-0.4, 5.4, 4.7), ...boite(3.9, 2.2, 6.2, b.leve * BULL.leve)];
     const dedans = debout().length;
-    const zone0 = this.dansZone(b, BULL_RECT);
     b.avancer(dt, k.gaz, k.tourne, (k.boost ? 10 : 8) * force, 1.05);
-    if (this.buter(i, b, BULL_RECT, zone0)) return;
+    this.buter(i, b, BULL_RECT);
     e.effort = Math.min(1, e.charge / 300) * Math.min(1, Math.abs(b.speed) / 2);
     const chute = this.sol(b.position.x, b.position.y, b.position.z);
     if (chute < b.position.z - 0.3) {
@@ -448,9 +486,8 @@ export class Parc {
   private conduireGrue(i: number, g: Grue, e: Etat, dt: number, k: Commandes): void {
     const long = GRUE.taille[0];
     const dedans = sweep(this.monde.city, g.position.x, g.position.y, g.heading, [...GRUE.taille]).length;
-    const zone0 = this.dansZone(g, GRUE_RECT);
     g.avancer(dt, k.gaz, k.tourne, 6.5, 0.7);
-    this.buter(i, g, GRUE_RECT, zone0);
+    this.buter(i, g, GRUE_RECT);
     if (dansLeTrou(g.position.x, g.position.y)) {
       e.vz -= 9.81 * dt;
       g.position.z += e.vz * dt;
@@ -500,25 +537,41 @@ export class Parc {
     this.grue.tient = -1;
   }
 
-  /** De combien (m) un engin (son rectangle : arrière, avant, demi-largeur) mord sur la zone du bouclier. */
-  private dansZone(m: Machine, [u0, u1, w]: readonly number[]): number {
+  /**
+   * De combien (m) un engin (son rectangle : arrière, avant, demi-largeur) mord sur la zone du bouclier, et par où il
+   * en sort au plus court. Les deux rectangles sont comparés suivant les axes de chacun : de biais, le coin compte
+   * pour de vrai, pas un grand carré autour de l'engin.
+   */
+  private dansZone(m: Machine, [u0, u1, w]: readonly number[]): { fond: number; nx: number; ny: number } {
     const [c, s] = [Math.cos(m.heading), Math.sin(m.heading)];
     const [u, l] = [(u0 + u1) / 2, (u1 - u0) / 2];
-    const [x, y] = [m.position.x + u * c, m.position.y + u * s];
-    const [ex, ey] = [Math.abs(c) * l + Math.abs(s) * w, Math.abs(s) * l + Math.abs(c) * w];
-    return Math.min(x + ex - ZONE.x0, ZONE.x1 + ex - x, y + ey - ZONE.y0, ZONE.y1 + ey - y);
-  }
-  /** Le bouclier arrête l'engin s'il s'y enfonce plus qu'avant ce pas. */
-  private buter(i: number, m: Grue | Bulldozer, rect: readonly number[], avant: number): boolean {
-    if (this.dansZone(m, rect) <= Math.max(0, avant)) return false;
-    const v = Math.abs(m.speed);
-    m.undo();
-    const f = m.forward;
-    if (v > 0.6 && this.temps - this.etats[i].dernierLourd > 1) {
-      this.etats[i].dernierLourd = this.temps;
-      this.monde.bouclier(i, new THREE.Vector3(borne(m.position.x + f.x * rect[1], ZONE.x0, ZONE.x1), borne(m.position.y + f.y * rect[1], ZONE.y0, ZONE.y1), 1.5), v);
+    const [zx, zy] = [(ZONE.x0 + ZONE.x1) / 2, (ZONE.y0 + ZONE.y1) / 2];
+    const [hx, hy] = [(ZONE.x1 - ZONE.x0) / 2 - FROLE, (ZONE.y1 - ZONE.y0) / 2 - FROLE];
+    const [dx, dy] = [m.position.x + u * c - zx, m.position.y + u * s - zy];
+    let sortie = { fond: Infinity, nx: 0, ny: 0 };
+    for (const [ax, ay] of [[1, 0], [0, 1], [c, s], [-s, c]]) {
+      const d = dx * ax + dy * ay;
+      const portee = Math.abs(c * ax + s * ay) * l + Math.abs(-s * ax + c * ay) * w + Math.abs(ax) * hx + Math.abs(ay) * hy;
+      const fond = portee - Math.abs(d);
+      if (fond < sortie.fond) sortie = { fond, nx: ax * Math.sign(d || 1), ny: ay * Math.sign(d || 1) };
     }
-    return true;
+    return sortie;
+  }
+  /** Le bouclier arrête l'engin : il glisse le long, et ne cogne que s'il fonce dedans. */
+  private buter(i: number, m: Grue | Bulldozer, rect: readonly number[]): void {
+    const { fond, nx, ny } = this.dansZone(m, rect);
+    if (fond <= 0) return;
+    m.position.x += nx * Math.min(fond, 0.4);
+    m.position.y += ny * Math.min(fond, 0.4);
+    const vers = -(m.velocity.x * nx + m.velocity.y * ny);
+    if (vers <= 0) return;
+    m.velocity.x += vers * nx;
+    m.velocity.y += vers * ny;
+    if (vers > 2.5 && this.temps - this.etats[i].dernierLourd > 1) {
+      this.etats[i].dernierLourd = this.temps;
+      const f = m.forward;
+      this.monde.bouclier(i, new THREE.Vector3(borne(m.position.x + f.x * rect[1], ZONE.x0, ZONE.x1), borne(m.position.y + f.y * rect[1], ZONE.y0, ZONE.y1), 1.5), vers);
+    }
   }
 
   /** Une rampe posée sous l'emprise d'un engin (long × large). */

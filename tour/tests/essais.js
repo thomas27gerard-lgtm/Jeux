@@ -34,3 +34,12 @@ window.tomber = async (sec = 8) => { const c = []; for (const x of [-7, 7]) for 
 // Combien de cubes tombés dans la zone du bouclier, et dehors.
 window.zone = () => { const p = window.jeu.physics; let a = 0, b = 0; for (const v of p.rubble) Math.max(Math.abs(p.rest[7 * v]), Math.abs(p.rest[7 * v + 1])) < 13 ? a++ : b++; return { dedans: a, dehors: b, libres: p.loose }; };
 window.aller = async (i, k, sec) => { const j = window.jeu; j.force.set(i, { ...vide, frein: false, ...k }); const p = await va(sec); j.force.set(i, vide); const m = j.parc.tous[i]; return [m.position.x, m.position.y, m.position.z, m.heading].map((a) => +a.toFixed(2)).concat(p); };
+// Un virage à fond, volant braqué 1,5 s : combien elle tourne, combien elle glisse de côté (degrés), et quand elle se calme.
+window.glisse = async (v, frein = false) => {
+  const j = window.jeu, c = j.parc.voitures[0], cote = () => { const f = c.forward; return Math.atan2(-c.velocity.x * f.y + c.velocity.y * f.x, c.speed) * 57.3; };
+  j.parc.auDepart(0); j.placer(0, 150, -60, Math.PI / 2, v); j.force.set(0, { ...vide, gaz: 1, frein: false }); await va(0.6);
+  const t0 = c.velocity.length(); let y = 0, mx = 0, calme = 0, toit = 1; j.force.set(0, { ...vide, gaz: 1, frein, tourne: 1 });
+  await va(1.5, () => { y += c.yawRate / 60; mx = Math.max(mx, Math.abs(cote())); toit = Math.min(toit, 1 - 2 * (c.q.x ** 2 + c.q.y ** 2)); });
+  j.force.set(0, { ...vide, gaz: 1, frein: false }); await va(1.5, (t) => { if (Math.abs(cote()) > 4) calme = t; }); j.force.set(0, vide);
+  return JSON.stringify({ v: +t0.toFixed(0), frein, tour: Math.round(y * 57.3), derive: Math.round(mx), calmeApres: +calme.toFixed(2), sortie: +c.velocity.length().toFixed(0), droite: +toit.toFixed(2) });
+};

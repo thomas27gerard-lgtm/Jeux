@@ -1,3 +1,5 @@
+import { type Genre, MoteurSon } from '../moteurson.ts';
+
 // Sounds, synthesised (no samples to load): a blast is a burst of noise through a closing
 // low-pass with a sub-bass thump; the hammer a short knock; the blaster a falling chirp; a
 // collapse a long low rumble. Quieter and duller with distance.
@@ -58,6 +60,11 @@ export class Sounds {
     this.suitFilter!.frequency.value = this.muffled ? 500 : this.ctx.sampleRate / 2;
     this.muffle!.frequency.value = this.muffled ? 380 : this.ctx.sampleRate / 2;
     this.body!.gain.value = this.muffled ? 4 : 0;
+  }
+
+  /** (Démolition à 6) A vehicle's engine: V8 or diesel (moteurson.ts). */
+  moteur(genre: Genre): MoteurSon | null {
+    return this.ctx && this.master && this.noise ? new MoteurSon(this.ctx, this.master, this.noise, genre) : null;
   }
 
   /** Everything played, as a stream too (for recording the game with its sound). */

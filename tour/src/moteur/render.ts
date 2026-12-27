@@ -201,7 +201,7 @@ const AO_FADE = [120, 250];
 export class CityRenderer {
   readonly renderer: THREE.WebGPURenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(75, 1, 0.05, 6000);
+  readonly camera = new THREE.PerspectiveCamera(75, 1, 0.2, 1500);
   readonly sun = new THREE.DirectionalLight(0xffffff, 3);
   readonly hemi = new THREE.HemisphereLight(0xbcd4ff, 0x6b5f52, 0.25);
   /** Unit vector towards the sun. */

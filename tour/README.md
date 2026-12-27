@@ -9,7 +9,7 @@ Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
 - Les blocs jaunes de la tour cassent facilement et la portent : c'est là qu'il faut frapper. Les colonnes rouges
   sont très solides (`src/moteur/structure.ts`, `src/moteur/destruction.ts`).
 - À pied (le mannequin de crash test), on sort les blocs du bouclier ; les bulldozers les poussent dans le trou.
-- La conduite des voitures est celle des autres jeux : `src/conduite.ts` se sert de `../cascade/src/vehicle.js`.
+- La conduite des voitures part de celle des autres jeux (`../cascade/src/vehicle.js`), réglée plus accrocheuse dans `src/conduite.ts`.
 - Les modèles 3D du bulldozer et de la grue ne sont pas sur GitHub (`cascade/scripts/copier-assets.mjs` les prépare) ;
   sans eux, le jeu prend ses engins en cubes.
 

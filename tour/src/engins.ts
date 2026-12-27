@@ -345,6 +345,10 @@ export class Pieton extends Engin {
     this.pelle.position.x = PIETON.pelle.au;
     this.object.add(this.pelle);
   }
+  /** Vue de ses yeux : on ne voit que sa pelle. */
+  set interieur(oui: boolean) {
+    this.mannequin.group.visible = !oui;
+  }
   nommer(nom: string): void {
     this.mannequin.nommer(nom);
   }

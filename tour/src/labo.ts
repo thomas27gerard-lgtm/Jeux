@@ -91,7 +91,7 @@ export class Labo {
 
   private murs(g: THREE.Group): void {
     const { demi: h, haut } = HALL;
-    const wm = mat({ map: T.wallTex((2 * h) / 12, haut / 12), roughness: 0.75 });
+    const wm = mat({ map: T.wallTex((2 * h) / 12, (haut - 14) / 12), roughness: 0.75 });
     const raye = mat({ map: T.hazardTex((2 * h) / 6, 1), roughness: 0.6 });
     const bleu = mat({ color: 0x1f4fc4, roughness: 0.5 });
     const gris = mat({ color: 0x4a515c, roughness: 0.9 });
@@ -106,10 +106,10 @@ export class Labo {
         m.add(o);
         return o;
       };
-      plan(2 * h, haut, haut / 2, 0, wm);
-      plan(2 * h, 3.6, 1.8, 0.1, raye);
-      plan(2 * h, 1.6, 15, 0.1, bleu);
-      plan(2 * h, 14, haut - 7, 0.1, gris);
+      plan(2 * h, haut - 14, (haut - 14) / 2, 0, wm);
+      plan(2 * h, 3.6, 1.8, 0.4, raye);
+      plan(2 * h, 1.6, 15, 0.4, bleu);
+      plan(2 * h, 14, haut - 7, 0, gris);
       // Des poteaux
       const poteaux = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, haut, 1.6), gris, 13);
       for (let i = 0; i < 13; i++) poteaux.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-h + (i * h) / 6, haut / 2, 0.5));
@@ -117,7 +117,7 @@ export class Labo {
       g.add(m);
       return m;
     });
-    const panneau = (m: THREE.Group, tex: THREE.Texture, l: number, ht: number, x: number, y: number, z = 1.6) => {
+    const panneau = (m: THREE.Group, tex: THREE.Texture, l: number, ht: number, x: number, y: number, z = 2.4) => {
       const cadre = new THREE.Mesh(new THREE.BoxGeometry(l + 1.6, ht + 1.6, 0.8), mat({ color: 0x15171b, roughness: 0.6 }));
       cadre.position.set(x, y, z - 0.6);
       const o = new THREE.Mesh(new THREE.PlaneGeometry(l, ht), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
@@ -153,7 +153,7 @@ export class Labo {
         const cible = T.targetTex();
         for (const x of [-90, 90]) {
           const o = new THREE.Mesh(new THREE.CircleGeometry(15, 48), new THREE.MeshBasicMaterial({ map: cible, transparent: true }));
-          o.position.set(x, 38, 0.4);
+          o.position.set(x, 38, 0.6);
           m.add(o);
         }
         return;
@@ -162,7 +162,7 @@ export class Labo {
       panneau(m, T.textTex('SALLE DE CONTRÔLE', { bg: '#1f3a8a', fg: '#fff' }), 30, 4.4, -62, 46);
       // L'œil d'É.V.A.
       const oeil = new THREE.Group();
-      oeil.position.set(-128, 34, 1.4);
+      oeil.position.set(-128, 34, 2.4);
       const anneau = new THREE.Mesh(new THREE.TorusGeometry(9, 1.2, 12, 48), mat({ color: 0x222222, metalness: 0.7, roughness: 0.3 }));
       const lentille = new THREE.Mesh(new THREE.CircleGeometry(8, 40), this.oeil);
       const pupille = new THREE.Mesh(new THREE.CircleGeometry(2.6, 32), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -230,7 +230,7 @@ export class Labo {
       tete.add(new THREE.Mesh(new THREE.BoxGeometry(15, 9.5, 1.8), noir));
       for (let i = 0; i < 8; i++) {
         const l = new THREE.Mesh(new THREE.CircleGeometry(1.55, 24), panneau);
-        l.position.set(-5.4 + (i % 4) * 3.6, i < 4 ? 2.1 : -2.1, 0.95);
+        l.position.set(-5.4 + (i % 4) * 3.6, i < 4 ? 2.1 : -2.1, 1.35);
         tete.add(l);
       }
       const f = new THREE.Mesh(cone, this.faisceaux);

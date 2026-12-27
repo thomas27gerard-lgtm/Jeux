@@ -1,5 +1,6 @@
-// La conduite des voitures : exactement celle des autres jeux (Cascades, Crash-Trou). C'est le même fichier,
-// cascade/src/vehicle.js (ressorts, pneus, moteur, boîte auto), dans un monde cannon-es réglé pareil. Ce monde-ci ne
+// La conduite des voitures : le moteur de conduite des autres jeux (cascade/src/vehicle.js : ressorts, pneus, moteur,
+// boîte auto), réglé ici plus accrocheur, avec une aide qui l'empêche de partir en savonnette (voir tenir()). Le frein à
+// main garde ses dérapages. Ce monde-ci ne
 // contient que ce qui arrête une voiture : le sol et son trou, les rampes, le bouclier ; et ses roues portent aussi
 // sur les planchers de la tour. cannon a y en haut et z devant : jeu (x, y, z) = cannon (z, x, y).
 import * as CANNON from 'cannon-es';
@@ -15,11 +16,11 @@ import { dansLeTrou, PANS } from './trou.ts';
 import { CarMesh } from './voiture3d.ts';
 import { ZONE } from './zone.ts';
 
-/** La voiture de cascade (cascade/src/physics.js, VEH.car) : mêmes réglages. */
+/** La voiture de cascade (cascade/src/physics.js, VEH.car) : mais quatre roues motrices, plus de grip, et un volant plus vif. */
 const V = {
   hx: 0.9, hy: 0.33, hz: 2.05, wheelR: 0.36, rest: 0.35, mass: 1000, spawnY: 0.8,
   wheels: [[-0.8, -0.08, 1.32], [0.8, -0.08, 1.32], [-0.8, -0.08, -1.3], [0.8, -0.08, -1.3]],
-  grip: 1.2, drive: [0, 1], brakeShare: [1, 0.6], brakeTorque: 2600, handbrake: 4500, antiRoll: 9000, turningCircle: 10.4,
+  grip: 1.75, drive: [0.45, 0.55], brakeShare: [1, 0.6], brakeTorque: 2600, handbrake: 4500, antiRoll: 9000, turningCircle: 9.6,
   comHeight: 0.7, tireHeight: 0.42, dragArea: 0.64,
   engine: { torque: 310, idle: 900, max: 7000, brake: 30, inertia: 0.12, gears: [3.2, 2.05, 1.5, 1.16, 0.93], reverse: 3.4, final: 5.8, shiftUp: 6300, shiftDown: 3200 },
 };
@@ -198,8 +199,10 @@ export class Voiture {
     this.fusee.position.set(-0.45, 0, 1.36);
     this.object.add(this.fusee);
   }
+  /** Vue de l'intérieur : le mannequin du conducteur s'efface. */
+  interieur = false;
   set conducteur(la: boolean) {
-    this.pilote.group.visible = la;
+    this.pilote.group.visible = la && !this.interieur;
   }
   get forward(): THREE.Vector2 {
     return new THREE.Vector2(Math.cos(this.heading), Math.sin(this.heading));
@@ -258,12 +261,37 @@ export class Voiture {
     this.engagee = !!(this.circuit.sousEssieux(this.position, this.heading) ?? this.circuit.sousEssieux(loin, this.heading));
     b.collisionFilterMask = this.engagee ? G_FIXE : G_FIXE | G_RAMPE;
     this.controle.simulate({ th: k.gaz, brake: 0, hand: k.frein ? 1 : 0, steer: k.tourne, idleBrake: k.gaz === 0 && !k.frein ? (conduite ? 70 : 900) : 0, neutral: !conduite }, dt);
+    this.tenir(dt, k);
     if (this.allumee && this.roquette > 0) {
       this.roquette = Math.max(0, this.roquette - dt);
       const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
       f.y = Math.max(0, f.y);
       b.velocity.vadd(f.scale(ROQUETTE.poussee * dt), b.velocity);
     }
+  }
+  /** L'aide à la conduite, roues au sol : la voiture va où pointe son nez, et tourne autant que le volant le demande. */
+  private tenir(dt: number, k: Pilotage): void {
+    const portent = this.controle.wheels.filter((w) => w.isGrounded).length;
+    if (!portent || this.renversee) return;
+    const b = this.corps;
+    const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
+    const cote = b.quaternion.vmult(new CANNON.Vec3(1, 0, 0));
+    // Elle ne se couche pas dans les virages : le roulis est ramené à plat
+    const penche = Math.asin(Math.max(-1, Math.min(1, cote.y)));
+    const roulis = b.angularVelocity.dot(f);
+    b.angularVelocity.vadd(f.scale((-penche * 7 - roulis) * (1 - Math.exp(-dt * 10))), b.angularVelocity);
+    if (portent < 2) return;
+    const [va, vl] = [b.velocity.dot(f), b.velocity.dot(cote)];
+    if (Math.abs(va) < 1.5) return;
+    // La glisse de côté s'éteint vite, et rend une part de son élan vers l'avant ; au frein à main, elle dure
+    const reste = Math.exp(-dt * (k.frein ? 0.5 : 5.5));
+    b.velocity.vadd(cote.scale(vl * (reste - 1)), b.velocity);
+    const rendu = Math.sqrt(va * va + vl * vl * (1 - reste * reste) * 0.7) - Math.abs(va);
+    b.velocity.vadd(f.scale(Math.sign(va) * rendu), b.velocity);
+    // Le lacet voulu : le cercle du volant à basse vitesse, puis ce que l'adhérence permet
+    const max = Math.min(Math.abs(va) / (V.turningCircle / 2), 16 / Math.abs(va), 2.2) * (k.frein ? 1.35 : 1);
+    const veut = k.tourne * max * Math.sign(va);
+    b.angularVelocity.y += (veut - b.angularVelocity.y) * (1 - Math.exp(-dt * (k.frein ? 3 : 8)));
   }
   /** Le monde cannon a avancé. */
   apres(dt: number): void {
@@ -340,7 +368,7 @@ export class Voiture {
     this.mesh.animer(this.roll, this.steer, this.revs, this.freine, this.gear < 0);
     this.fusee.visible = this.roquette > 0;
   }
-  private point(x: number, y: number, z: number): THREE.Vector3 {
+  point(x: number, y: number, z: number): THREE.Vector3 {
     return new THREE.Vector3(x, y, z).applyQuaternion(this.object.quaternion).add(this.object.position);
   }
   /** Les pneus arrière au sol ; les pots ; la tuyère de la roquette ; et la direction de l'arrière. */
@@ -355,6 +383,10 @@ export class Voiture {
   }
   get arriere(): THREE.Vector3 {
     return new THREE.Vector3(-1, 0, 0).applyQuaternion(this.object.quaternion);
+  }
+  /** Une rampe est sous elle. */
+  get surRampe(): boolean {
+    return this.engagee;
   }
   auDessusDuTrou(): boolean {
     return dansLeTrou(this.position.x, this.position.y);

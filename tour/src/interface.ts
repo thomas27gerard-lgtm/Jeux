@@ -78,7 +78,7 @@ export class Interface {
     this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => `<div class="${i === Math.min(moi, 5) ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < 5 ? 'libre' : '')}</small></div>`).join(''));
   }
   aide(i: number, conduit: boolean): void {
-    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < 5 ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> regarder la tour &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
+    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < 5 ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> changer de vue &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
     this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>6</kbd>' : (conduit ? AIDES[GENRES[i]] : 'Tu es passager. <kbd>1</kbd> à <kbd>6</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {
