@@ -573,6 +573,15 @@ export class Arena {
         const uv = geo.attributes.uv;
         for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * b.hx);
         g.add(new THREE.Mesh(geo, this.barrierMat ||= mat({ map: Object.assign(T.barrierTex(), { wrapS: THREE.RepeatWrapping }), roughness: 0.8 })));
+      } else if (b.kind === 'passe') {
+        // passage bas : mur de béton suspendu, fente de 50 cm au ras du sol, bord inférieur jaune et noir
+        g.add(new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2, b.hy * 2, b.hz * 2), mat({ map: T.concreteTex(Math.max(1, b.hz), Math.max(1, b.hy)), roughness: 0.9 })));
+        const edgeB = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2 + 0.04, 0.3, b.hz * 2), mat({ map: T.hazardTex(40, 1), roughness: 0.6 })); edgeB.position.y = -b.hy + 0.15; g.add(edgeB);
+        for (const sz of [-1, 0, 1]) {
+          const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.1), new THREE.MeshBasicMaterial({ map: T.textTex(['HAUTEUR', '50 cm'], { w: 300, h: 110, bg: '#fff', fg: '#c00', border: '#c00' }) }));
+          sign.position.set(b.hx + 0.03, -b.hy + 1.2, sz * 14); sign.rotation.y = Math.PI / 2; g.add(sign);
+        }
+        // poteaux de soutien tous les 8 m (la fente reste libre entre eux)
       } else if (b.kind === 'bollard') {
         const m = new THREE.Mesh(new THREE.CylinderGeometry(b.hx, b.hx, b.hy * 2, 14), yb); g.add(m);
       } else if (b.kind === 'ramp') {

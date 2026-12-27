@@ -70,7 +70,8 @@ export const LINES = {
   fo_attend: ['Le rocher attend à l\'entrée du tunnel. Un grutier au pupitre, sur le balcon.', 'Rocher arrivé. Quelqu\'un monte au pupitre, ou la pince se débrouille seule.'],
   coop_intro: ["Bonjour, mannequins. Ici É.V.A. Le protocole Crash-Trou reprend. Vingt essais. Toutes les voitures dans le trou. Ensemble. Je sais, c'est beaucoup demander."],
   coop_ok: ['Essai réussi. Notez que je ne suis pas surprise. Enfin, un peu.', "Toutes dans le trou. On passe à plus difficile. Parce que je le peux.", 'Validé. Votre prime de risque arrive. Elle est symbolique.'],
-  coop_fin: ["Vingt essais sur vingt. Je n'ai pas prévu de vingt et unième. Je vais en inventer un."],
+  coop_fin: ["Tous les essais réussis. Je n'en ai pas prévu d'autre. Je vais en inventer un."],
+  crush: ['Crêpe de voiture. Spécialité du labo.', 'Elle est plus plate que mon électrocardiogramme. Je n\'en ai pas.'],
   zone: ['Zone interdite. Le laser vous a grillé. Ça sent le plastique.', 'Je vous avais dit : pas de mannequins dans la zone rouge.'],
   trou_intro: ["Bonjour, sujets de test. Ici É.V.A. Vous êtes de retour au laboratoire. Cinquante voitures, deux équipes, un trou. Je vous laisse faire le calcul.", "Bienvenue au laboratoire. Aujourd'hui, nous testons votre capacité à jeter des voitures dans un trou. Les résultats seront publiés. Probablement."],
   chars_intro: ["Bienvenue sur l'anneau de test. Une voiture par équipe, deux tours. Les perdants nettoieront la piste. À la main.", "Course de chars, version laboratoire. Pas de chevaux. Juste des voitures, et beaucoup de regrets."],
@@ -86,7 +87,7 @@ export const LINES = {
 };
 
 // répliques importantes : elles passent toujours (elles coupent les autres)
-const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 12 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset', 'trou_intro', 'chars_intro', 'action_eva', 'gagne_0', 'gagne_1', 'fin_solo', 'manche_0', 'manche_1', 'pose', 'coop_intro', 'coop_ok', 'coop_fin', 'tank_intro', 'tank_go', 'fossile_intro', 'fo_rocher', 'tk_wave', 'tk_fin', 'tk_win', ...Array.from({ length: 20 }, (_, i) => 'c' + i)]);
+const IMPORTANT = new Set(['bienvenue', ...Array.from({ length: 15 }, (_, i) => 'l' + i), 'action', 'coupez', 'reussi', 'rejete', 'fin', 'reset', 'trou_intro', 'chars_intro', 'action_eva', 'gagne_0', 'gagne_1', 'fin_solo', 'manche_0', 'manche_1', 'pose', 'coop_intro', 'coop_ok', 'coop_fin', 'tank_intro', 'tank_go', 'fossile_intro', 'fo_rocher', 'tk_wave', 'tk_fin', 'tk_win', ...Array.from({ length: 30 }, (_, i) => 'c' + i)]);
 
 let voice = null;
 function pickVoice() {

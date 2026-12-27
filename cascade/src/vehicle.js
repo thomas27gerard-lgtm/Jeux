@@ -333,7 +333,7 @@ export class Vehicle {
     const len = w.travel + w.radius;
     const to = new CANNON.Vec3(from.x - w.up.x * len, from.y - w.up.y * len, from.z - w.up.z * len);
     ray.reset();
-    this.world.raycastClosest(from, to, { skipBackfaces: true }, ray);
+    this.world.raycastClosest(from, to, this.V.rayMask ? { skipBackfaces: true, collisionFilterMask: this.V.rayMask } : { skipBackfaces: true }, ray);
     w.isGrounded = ray.hasHit;
     if (!ray.hasHit) { w.springLength = w.travel; w.suspensionForce = 0; w.forwardSpeed = 0; w.sideSpeed = 0; w.groundBody = null; w.groundVel = null; return; }
     w.springLength = Math.max(0, ray.distance - w.radius);

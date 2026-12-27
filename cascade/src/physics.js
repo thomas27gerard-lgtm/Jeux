@@ -44,6 +44,17 @@ export const VEH = {
     motor: { torque: 560, power: 140, ratio: 26, maxRpm: 6000, inertia: 0.3, limit: 40 },
     boom: { pivot: [0, 1.64, -1.26], len: 9.8, a0: 0.05, a1: 1.15 }, // flèche : pivot, longueur, angle mini / maxi
   },
+  // rouleau compresseur : gros cylindre à l'avant (les roues avant), lent et très lourd ; il aplatit les voitures
+  rouleau: {
+    hx: 1.05, hy: 0.45, hz: 2.1, wheelR: 0.62, rest: 0.2, mass: 9000, spawnY: 1.25, drum: { z: 1.45, w: 2.2 },
+    rayMask: 8, // le cylindre roule sur le sol, il passe par-dessus la crêpe sans la catapulter (8 = décor fixe)
+    wheels: [[-0.75, -0.25, 1.45], [0.75, -0.25, 1.45], [-0.9, -0.25, -1.35], [0.9, -0.25, -1.35]],
+    seats: [[0, 0.75, -0.55]],
+    vmax: 4, top: 2.7, wheelMass: 200,
+    grip: 1.1, drive: [1, 1], brakeShare: [1, 1], brakeTorque: 40000, handbrake: 0, antiRoll: 150000, turningCircle: 11,
+    comHeight: 1.0, tireHeight: 0.62, dragArea: 3,
+    motor: { torque: 900, power: 120, ratio: 30, maxRpm: 5000, inertia: 0.3, limit: 16 },
+  },
   // remorque (tirée par une voiture, 4 petites roues au milieu)
   remorque: {
     hx: 0.85, hy: 0.3, hz: 1.35, wheelR: 0.32, rest: 0.25, mass: 350, spawnY: 0.7,
@@ -157,6 +168,9 @@ export class Physics {
       body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.12, 0));
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.8, 0.06, 0.8)), new CANNON.Vec3(0, 2.55, -0.3)); // toit de protection
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.55, 1.4, 0.08)), new CANNON.Vec3(0, 1.0, V.hz + 0.02)); // mât
+    } else if (kind === 'rouleau') {
+      body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, 1.2)), new CANNON.Vec3(0, 0.15, -0.8)); // châssis (derrière le cylindre)
+      body.addShape(new CANNON.Box(new CANNON.Vec3(0.75, 0.6, 0.6)), new CANNON.Vec3(0, 1.1, -0.7)); // cabine
     } else if (kind === 'remorque') {
       body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.1, 0));
     } else {
@@ -228,6 +242,36 @@ export class Physics {
 
   // un gros choc à l'avant fatigue le moteur. Mode Boucle : la voiture s'use par étapes
   //  1 = moteur HS (il faut la pousser à 2), 2 = roue arrachée (seule la grue peut la porter)
+  // rouleau compresseur : le cylindre avant qui touche une voiture l'aplatit (crêpe de 30 cm de haut)
+  rollerCrush() {
+    for (const r of this.cars) {
+      if (r.kind !== 'rouleau' || Math.abs(this.forwardSpeed(r)) < 0.3) continue;
+      const D = r.V.drum, drum = r.body.position.vadd(r.body.quaternion.vmult(new CANNON.Vec3(0, -0.2, D.z)));
+      for (const c of this.cars) {
+        if (c.kind !== 'car' || c.squash || c.done) continue;
+        const l = c.body.quaternion.inverse().vmult(drum.vsub(c.body.position));
+        if (Math.abs(l.x) < c.V.hx + 0.5 && Math.abs(l.z) < c.V.hz + 0.65 && Math.abs(l.y) < 1.6) this.squashCar(c);
+      }
+    }
+  }
+  squashCar(c, quiet = false) {
+    c.squash = 1;
+    const b = c.body;
+    while (b.shapes.length) b.removeShape(b.shapes[0]);
+    b.addShape(new CANNON.Box(new CANNON.Vec3(c.V.hx, 0.1, c.V.hz)));
+    b.updateMassProperties(); b.aabbNeedsUpdate = true;
+    // roues écrasées : toutes petites, la voiture roule au ras du sol
+    for (const w of c.veh.wheels) { w.radius = 0.12; w.travel = 0.07; w.mount.y = -0.02; w.inertia = 0.5 * 20 * 0.12 * 0.12; }
+    c.veh.k = (c.V.mass / 4) * 4 * 9.81 / 0.07; c.veh.c = 2 * 0.5 * Math.sqrt(c.veh.k * c.V.mass / 4);
+    if (c.dmg) c.dmg[4] = 1; // toit enfoncé (sans mettre la voiture en panne)
+    b.position.y = Math.min(b.position.y, 0.3); b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+    b.quaternion.setFromEuler(0, this.yawOf(b), 0);
+    if (quiet) return;
+    const ids = c.seats.filter(Boolean);
+    if (ids.length && !c.ejectReq) c.ejectReq = ids; // les mannequins sont éjectés (on ne reste pas dans une crêpe)
+    this.booms.push({ crush: 1, x: b.position.x, y: 0.3, z: b.position.z });
+    this.ev(300, 'APLATIE !', c);
+  }
   // essai à blanc : la voiture de cascade revient à son départ, comme neuve
   resetCar(c) {
     const b = c.body, sp = c.spec;
@@ -488,6 +532,7 @@ export class Physics {
       if (c.hook) { this.placeHook(c, h); this.craneCarry(c, h); }
     }
     this.carryProps(h);
+    this.rollerCrush();
     // poussées des mannequins : il faut être au moins deux pour vraiment pousser
     this.pushes = this.pushes.filter((p) => p.until > now);
     const byTarget = new Map();
@@ -954,7 +999,7 @@ export class Physics {
         r(this.forwardSpeed(c)), fl, r(c.input.th), c.pushers,
         r(c.lift), r(c.kind === 'grue' ? c.yawT : c.tilt), r(c.boomA), r(c.cable), (c.joint || c.craneProp) ? 1 : 0, c.mode,
         Math.round(c.veh.rpm), c.veh.gear, Math.round(Math.min(9.9, c.veh.skid()) * 10) / 10, r(c.veh.throttle), c.dmg ? c.dmg.map((d) => Math.round(d * 100) / 100) : 0,
-        c.stage || 0, c.ghost && c.ghost.some(Boolean) ? c.ghost : 0, c.flat || 0, c.tr ? c.tr.rocketOn : 0, c.tr ? Math.round(c.tr.fuel * 10) / 10 : 0];
+        c.stage || 0, c.ghost && c.ghost.some(Boolean) ? c.ghost : 0, c.flat || 0, c.tr ? c.tr.rocketOn : 0, c.tr ? Math.round(c.tr.fuel * 10) / 10 : 0, c.squash || 0];
     });
     const cones = this.cones.map(({ body: b }) => [r(b.position.x), r(b.position.y), r(b.position.z), r(b.quaternion.x), r(b.quaternion.y), r(b.quaternion.z), r(b.quaternion.w)]);
     const props = this.props.map((pr) => {
@@ -971,6 +1016,7 @@ export class Physics {
       const c = this.cars[i]; if (!c) return;
       c.body.position.set(s[0], s[1], s[2]); c.body.quaternion.set(s[3], s[4], s[5], s[6]); c.body.velocity.set(s[7], s[8], s[9]);
       c.lift = s[19] || 0;
+      if (s[35] && c.kind === 'car' && !c.squash) this.squashCar(c, true);
       if (c.dmg && Array.isArray(s[29])) { c.dmg = [...s[29]]; this.applyWear(c); }
       if (c.kind === 'grue') { c.yawT = s[20]; c.boomA = s[21]; c.cable = s[22]; c.mode = s[24]; } else c.tilt = s[20] || 0;
       if (c.fork) this.placeFork(c, 0, true);

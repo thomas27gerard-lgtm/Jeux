@@ -32,7 +32,7 @@ const INTERP = 0.085; // retard d'affichage chez les invités (s)
 // pas de chrono : la préparation dure jusqu'à « Action ! », la prise jusqu'à ce que tout s'arrête (ou « Coupez ! »)
 const RESULT_TIME = 11, TAKE_MIN = 5, CALM_TIME = 2.5, TAKE_MAX = 150;
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const ENGIN_NAME = { chariot: 'chariot élévateur', grue: 'grue', remorque: 'remorque' };
+const ENGIN_NAME = { chariot: 'chariot élévateur', grue: 'grue', remorque: 'remorque', rouleau: 'rouleau compresseur' };
 const esc = (t) => String(t).replace(/[<>&"]/g, '');
 
 export class Game {
@@ -696,7 +696,7 @@ export class Game {
       } else { P.events = []; this.autoShot = false; }
     } else this.modeTick(dt);
     // explosions et nitro : effets chez tout le monde
-    for (const b of P.booms) { this.net.broadcast('boom', b); if (!b.nitro && !(this.cool.boum > 0)) { this.cool.boum = 6; this.sayAll('boum'); } }
+    for (const b of P.booms) { this.net.broadcast('boom', b); if (b.crush) { if (!(this.cool.crush > 0)) { this.cool.crush = 6; this.sayAll('crush'); } } else if (!b.nitro && !(this.cool.boum > 0)) { this.cool.boum = 6; this.sayAll('boum'); } }
     P.booms = [];
     // éjections : les cascadeurs sortent de la voiture (ils s'envolent chez eux)
     for (const c of P.cars) {
@@ -861,6 +861,10 @@ export class Game {
 
   onBoom(m) {
     const p = new THREE.Vector3(m.x, m.y, m.z);
+    if (m.crush) { // rouleau compresseur : CRUNCH, tôle et poussière
+      A.crash(p, 30); A.thud(p); this.fx.sparks(p, 30); this.fx.dust(p, 14); this.hud.pop('APLATIE !', 0);
+      this.shake = Math.max(this.shake, Math.max(0, 0.8 - this.me.pos.distanceTo(p) / 30)); return;
+    }
     if (m.nitro) { A.whoosh?.(); for (let i = 0; i < 10; i++) this.fx.spawn(p, { color: 0x40b0ff, size: 0.8, grow: 1.5, life: 0.5, opacity: 0.8, additive: true, vel: new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3) }); return; }
     this.booms.push({ p, t: this.t });
     A.crash(p, 40); A.crash(p, 25);
@@ -949,7 +953,7 @@ export class Game {
       const D = COOP_LEVELS[st.lv || 0] || COOP_LEVELS[0];
       if (s === 'count') { hud.big(`Essai n°${(st.lv || 0) + 1} : ${D.name}`, '#ffc61a', 5.5, D.brief); A.alarm(); }
       if (s === 'reussi') { hud.big('ESSAI RÉUSSI !', '#7fd4ff', 4, (st.lv || 0) + 1 < COOP_LEVELS.length ? 'Essai suivant dans un instant…' : ''); A.success(); }
-      if (s === 'fin') { hud.big('LES 20 ESSAIS SONT RÉUSSIS !', '#7fd4ff', 12, 'É.V.A. est presque impressionnée. Entrée pour rejouer.'); A.success(); }
+      if (s === 'fin') { hud.big(`LES ${COOP_LEVELS.length} ESSAIS SONT RÉUSSIS !`, '#7fd4ff', 12, 'É.V.A. est presque impressionnée. Entrée pour rejouer.'); A.success(); }
       return;
     }
     if (s === 'manche') { hud.big(`${T[st.win].name} GAGNE LA MANCHE !`, T[st.win].css, 4, `Score : ${team(0)} ${st.pts[0]} - ${st.pts[1]} ${team(1)}`); A.success(); }
@@ -1894,6 +1898,7 @@ export class Game {
       let ctl;
       if (!drv) ctl = [['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'car') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Espace', 'brake', 'Frein à main'], ...(c.spec.rocket || c.spec.type === 'fusee' ? [['Maj', 'up', `Réacteur (${(c.raw?.[34] ?? 3).toFixed(1)} s)`]] : []), ...(c.spec.type === 'kangourou' ? [['Maj', 'jump', 'SAUT !']] : []), ['H', 'horn', 'Klaxon'], ...(st.s === 'take' && !this.camHolder() && !st.photo ? [['F', 'camera', 'PHOTO (appareil posé)']] : []), ['R', 'flip', 'Remettre sur roues'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
+      else if (c.kind === 'rouleau') ctl = [['ZQSD', 'wheel', 'Conduire (roule sur une voiture pour l\'aplatir)'], ['Espace', 'brake', 'Freiner'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.kind === 'chariot') ctl = [['ZQSD', 'wheel', 'Conduire'], ['Clic G', 'up', 'Monter les fourches (soulève un tremplin)'], ['Clic D', 'down', 'Descendre (le pose)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
       else if (c.mode) ctl = [['Q|D', 'rotate', 'Tourner la flèche'], ['Z|S', 'boom', 'Lever / baisser la flèche'], ['Clic G', 'up', 'Remonter le crochet'], ['Clic D', 'down', 'Descendre le crochet'], ['Espace', 'hook', c.attached ? 'Lâcher (se soude au sol)' : 'Accrocher'], ...(c.attached ? [['R', 'rotate', 'Tourner la charge']] : []), ['X', 'legs', 'Rentrer les pieds (rouler)'], ['E', 'door', 'Sortir']];
       else ctl = [['ZQSD', 'wheel', 'Conduire'], ['X', 'legs', 'Sortir les pieds (lever)'], ['C', 'camera', 'Caméra'], ['E', 'door', 'Sortir']];
