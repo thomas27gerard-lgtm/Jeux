@@ -138,7 +138,7 @@ export function charsGift(type, team) {
   return [{ type, x, z, yaw: 0 }];
 }
 
-// ---------- Crash-Trou coop : 20 essais de plus en plus durs, toutes les voitures du niveau dans le trou ----------
+// ---------- Crash-Trou coop : 21 essais de plus en plus durs, toutes les voitures du niveau dans le trou ----------
 // Labo d'É.V.A. : le trou est à gauche (x = -50), les voitures à droite, les joueurs arrivent tout à droite.
 const L = -Math.PI / 2; // regarde vers le trou
 const COOP_COLORS = [0xe2432f, 0xffc21a, 0x2d6cdf, 0xf2f2ee, 0x29b36b, 0x9a5cff, 0xff7ab8, 0x30d5c8];
@@ -170,6 +170,8 @@ export const COOP_LEVELS = [
     cars: [car(36, -6, ''), car(36, 6, 'kangourou')], zone: { x0: -38, x1: -8, z0: -36, z1: 36 } },
   { name: 'La mini-grue', brief: 'Cette voiture a perdu une roue. Elle ne roulera plus. La grue, au fond à droite.',
     cars: [car(20, 0, '', { dmg: [1, 1, 0.6, 0.5, 0] })], engins: true },
+  { name: 'Le rouleau compresseur', brief: 'Un passage de 50 centimètres devant le trou. Aucune voiture ne passe dessous. Sauf une voiture aplatie. Le rouleau est là.',
+    cars: [car(30, 0, '')], passe: -24, rouleau: true },
   { name: 'Patinoire', brief: 'Sol gelé. La Savonnette est dans son élément. Le Monster, moins.',
     cars: [car(34, -8, 'savonnette'), car(34, 8, 'monster')], ice: true, boxes: [bol(0, 0), bol(-20, -10), bol(-20, 10)] },
   { name: 'Saute, Kangourou', brief: 'Une barrière sans tremplin. Le Kangourou saute (Maj). La Limousine, elle, prend la grue.',
@@ -209,9 +211,13 @@ export function coopLevel(st) {
   const extra = [];
   if (D.tow != null) { const c = cars[D.tow]; extra.push({ kind: 'remorque', x: c.x + 4.6, z: c.z, yaw: L, tow: D.tow }); }
   if (D.engins) extra.push({ kind: 'chariot', x: 52, z: -30, yaw: L }, { kind: 'grue', x: 38, z: -30, yaw: L });
+  if (D.rouleau) extra.push({ kind: 'rouleau', x: 48, z: 0, yaw: L });
+  // passage bas : un mur en travers avec une fente de 50 cm au ras du sol (juste une porte étroite pour les mannequins sur les côtés)
+  const boxes = [...(D.boxes || [])];
+  if (D.passe != null) boxes.push({ kind: 'passe', x: D.passe, y: 0.5 + 1.75, z: 0, hx: 0.4, hy: 1.75, hz: 34.4 });
   return {
     name: `Essai n°${(st.lv || 0) + 1} : ${D.name}`, brief: D.brief, arena: 'lab', wear: true,
-    cars: [...cars, ...extra], boxes: D.boxes || [], cones: [], propList: (D.props || []).map((p) => ({ ...p })),
+    cars: [...cars, ...extra], boxes, cones: [], propList: (D.props || []).map((p) => ({ ...p })),
     ice: !!D.ice, dark: !!D.dark, lamps: D.lamps || [], zone: D.zone || null,
   };
 }

@@ -44,6 +44,17 @@ export const VEH = {
     motor: { torque: 560, power: 140, ratio: 26, maxRpm: 6000, inertia: 0.3, limit: 40 },
     boom: { pivot: [0, 1.64, -1.26], len: 9.8, a0: 0.05, a1: 1.15 }, // flèche : pivot, longueur, angle mini / maxi
   },
+  // rouleau compresseur : gros cylindre à l'avant (les roues avant), lent et très lourd ; il aplatit les voitures
+  rouleau: {
+    hx: 1.05, hy: 0.45, hz: 2.1, wheelR: 0.62, rest: 0.2, mass: 9000, spawnY: 1.25, drum: { z: 1.45, w: 2.2 },
+    rayMask: 8, // le cylindre roule sur le sol, il passe par-dessus la crêpe sans la catapulter (8 = décor fixe)
+    wheels: [[-0.75, -0.25, 1.45], [0.75, -0.25, 1.45], [-0.9, -0.25, -1.35], [0.9, -0.25, -1.35]],
+    seats: [[0, 0.75, -0.55]],
+    vmax: 4, top: 2.7, wheelMass: 200,
+    grip: 1.1, drive: [1, 1], brakeShare: [1, 1], brakeTorque: 40000, handbrake: 0, antiRoll: 150000, turningCircle: 11,
+    comHeight: 1.0, tireHeight: 0.62, dragArea: 3,
+    motor: { torque: 900, power: 120, ratio: 30, maxRpm: 5000, inertia: 0.3, limit: 16 },
+  },
   // remorque (tirée par une voiture, 4 petites roues au milieu)
   remorque: {
     hx: 0.85, hy: 0.3, hz: 1.35, wheelR: 0.32, rest: 0.25, mass: 350, spawnY: 0.7,
@@ -157,6 +168,9 @@ export class Physics {
       body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.12, 0));
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.8, 0.06, 0.8)), new CANNON.Vec3(0, 2.55, -0.3)); // toit de protection
       body.addShape(new CANNON.Box(new CANNON.Vec3(0.55, 1.4, 0.08)), new CANNON.Vec3(0, 1.0, V.hz + 0.02)); // mât
+    } else if (kind === 'rouleau') {
+      body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, 1.2)), new CANNON.Vec3(0, 0.15, -0.8)); // châssis (derrière le cylindre)
+      body.addShape(new CANNON.Box(new CANNON.Vec3(0.75, 0.6, 0.6)), new CANNON.Vec3(0, 1.1, -0.7)); // cabine
     } else if (kind === 'remorque') {
       body.addShape(new CANNON.Box(new CANNON.Vec3(V.hx, V.hy, V.hz)), new CANNON.Vec3(0, 0.1, 0));
     } else {
@@ -211,7 +225,8 @@ export class Physics {
     }
     if (e.body.type !== CANNON.Body.STATIC) { const oc = this.cars.find((c) => c.body === other); if (oc && oc.follow) { oc.follow = false; } }
     this.scoreCrash(car, other, Math.abs(ct.getImpactVelocityAlongNormal()), ct);
-    if (car.spec.tank) return; // le char est blindé : ses dégâts sont gérés par le mode Tank
+    if (car.spec.tank) return; // le char est blindé
+    if (this.rehearse && car.spec.stunt) return; // essai à blanc pendant la préparation : la voiture ne s'abîme pas : ses dégâts sont gérés par le mode Tank
     if (other.mass > 0 && other.mass < 60) return; // un cône ne cabosse pas une voiture
     const impact = Math.abs(ct.getImpactVelocityAlongNormal());
     if (impact < 3.5) return;
@@ -227,6 +242,46 @@ export class Physics {
 
   // un gros choc à l'avant fatigue le moteur. Mode Boucle : la voiture s'use par étapes
   //  1 = moteur HS (il faut la pousser à 2), 2 = roue arrachée (seule la grue peut la porter)
+  // rouleau compresseur : le cylindre avant qui touche une voiture l'aplatit (crêpe de 30 cm de haut)
+  rollerCrush() {
+    for (const r of this.cars) {
+      if (r.kind !== 'rouleau' || Math.abs(this.forwardSpeed(r)) < 0.3) continue;
+      const D = r.V.drum, drum = r.body.position.vadd(r.body.quaternion.vmult(new CANNON.Vec3(0, -0.2, D.z)));
+      for (const c of this.cars) {
+        if (c.kind !== 'car' || c.squash || c.done) continue;
+        const l = c.body.quaternion.inverse().vmult(drum.vsub(c.body.position));
+        if (Math.abs(l.x) < c.V.hx + 0.5 && Math.abs(l.z) < c.V.hz + 0.65 && Math.abs(l.y) < 1.6) this.squashCar(c);
+      }
+    }
+  }
+  squashCar(c, quiet = false) {
+    c.squash = 1;
+    const b = c.body;
+    while (b.shapes.length) b.removeShape(b.shapes[0]);
+    b.addShape(new CANNON.Box(new CANNON.Vec3(c.V.hx, 0.1, c.V.hz)));
+    b.updateMassProperties(); b.aabbNeedsUpdate = true;
+    // roues écrasées : toutes petites, la voiture roule au ras du sol
+    for (const w of c.veh.wheels) { w.radius = 0.12; w.travel = 0.07; w.mount.y = -0.02; w.inertia = 0.5 * 20 * 0.12 * 0.12; }
+    c.veh.k = (c.V.mass / 4) * 4 * 9.81 / 0.07; c.veh.c = 2 * 0.5 * Math.sqrt(c.veh.k * c.V.mass / 4);
+    if (c.dmg) c.dmg[4] = 1; // toit enfoncé (sans mettre la voiture en panne)
+    b.position.y = Math.min(b.position.y, 0.3); b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+    b.quaternion.setFromEuler(0, this.yawOf(b), 0);
+    if (quiet) return;
+    const ids = c.seats.filter(Boolean);
+    if (ids.length && !c.ejectReq) c.ejectReq = ids; // les mannequins sont éjectés (on ne reste pas dans une crêpe)
+    this.booms.push({ crush: 1, x: b.position.x, y: 0.3, z: b.position.z });
+    this.ev(300, 'APLATIE !', c);
+  }
+  // essai à blanc : la voiture de cascade revient à son départ, comme neuve
+  resetCar(c) {
+    const b = c.body, sp = c.spec;
+    b.position.set(sp.x, c.V.spawnY, sp.z); b.quaternion.setFromEuler(0, sp.yaw, 0);
+    b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
+    if (c.dmg) { c.dmg = sp.dmg ? [...sp.dmg] : [0, 0, 0, 0, 0]; c.flat = sp.flat || 0; c.stage = 0; this.applyWear(c); }
+    Object.assign(c.tr, { air: 0, roll: 0, pitch: 0, spin: 0, takeoff: null, crashT: 0, hit: new Set(), inHole: false, boostT: 0, bumped: false, v150: false, v200: false, slick: 0 });
+    if (c.tr.fuel != null && (sp.rocket || CAR_TYPES[sp.type]?.rocket)) c.tr.fuel = 3;
+    c.ejectReq = null; c.ejectSent = false; c.robot = false;
+  }
   applyWear(car) {
     const d = car.dmg;
     car.veh.power = (1 - 0.45 * d[0]) * this.mods.power * (car.flat ? 0.6 : 1);
@@ -266,7 +321,7 @@ export class Physics {
       const dir = b.position.vsub(c0); dir.y = Math.max(0, dir.y) + 1; dir.normalize();
       b.applyImpulse(dir.scale(b.mass * 14 * (1 - d / R)));
       b.angularVelocity.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
-      if (pr.type === 'carton' && !pr.hit) { pr.hit = true; this.stats.cartons++; this.ev(20, 'CARTON'); }
+      if (pr.type === 'carton' && !pr.hit) { pr.hit = true; this.stats.cartons++; this.ev(20, 'CARTON', null, pr.body.position); }
     }
     for (const c of this.cones) {
       const b = c.body, d = b.position.distanceTo(c0); if (d > R) continue;
@@ -334,8 +389,8 @@ export class Physics {
     const hp = this.hookPos(car);
     let best = null, bd = 2.4;
     for (const c of this.cars) {
-      if (c.kind !== 'car') continue;
-      const roof = c.body.position.vadd(c.body.quaternion.vmult(new CANNON.Vec3(0, 1.0, -0.2)));
+      if (c.kind !== 'car' && c.kind !== 'chariot') continue; // la grue soulève aussi le chariot élévateur (par son toit)
+      const roof = c.body.position.vadd(c.body.quaternion.vmult(new CANNON.Vec3(0, c.kind === 'chariot' ? 2.6 : 1.0, c.kind === 'chariot' ? -0.3 : -0.2)));
       const d = roof.distanceTo(hp);
       if (d < bd) { bd = d; best = c; }
     }
@@ -363,7 +418,8 @@ export class Physics {
     }
     if (!best) return 'miss';
     best.follow = false;
-    car.joint = new CANNON.PointToPointConstraint(car.hook, new CANNON.Vec3(0, 0, 0), best.body, new CANNON.Vec3(0, 1.0, -0.2), 2e5);
+    const ch = best.kind === 'chariot';
+    car.joint = new CANNON.PointToPointConstraint(car.hook, new CANNON.Vec3(0, 0, 0), best.body, new CANNON.Vec3(0, ch ? 2.6 : 1.0, ch ? -0.3 : -0.2), ch ? 4e5 : 2e5);
     this.world.addConstraint(car.joint);
     car.jointCar = best;
     return 'grab';
@@ -389,7 +445,7 @@ export class Physics {
     const T = car.tr;
     T.rocketOn = 0;
     const CT = CAR_TYPES[car.spec.type];
-    const live = this.take || ((car.spec.team != null || car.spec.coop) && !this.lockStunt);
+    const live = this.take || (this.rehearse && car.spec.stunt) || ((car.spec.team != null || car.spec.coop) && !this.lockStunt);
     // Fusée (type) : le réservoir se remplit doucement en dehors des prises
     if (CT?.rocket && !car.input.boost) T.fuel = Math.min(3, T.fuel + dt * 0.3);
     // Kangourou : Maj = saut (les ressorts se détendent), quand les roues touchent le sol
@@ -476,6 +532,7 @@ export class Physics {
       if (c.hook) { this.placeHook(c, h); this.craneCarry(c, h); }
     }
     this.carryProps(h);
+    this.rollerCrush();
     // poussées des mannequins : il faut être au moins deux pour vraiment pousser
     this.pushes = this.pushes.filter((p) => p.until > now);
     const byTarget = new Map();
@@ -597,11 +654,12 @@ export class Physics {
     this.score = 0;
   }
   // un exploit pendant la prise : des points et un petit texte à l'écran
-  ev(pts, txt, car = null) {
+  ev(pts, txt, car = null, pos = null) {
     if (!this.take) return;
     pts = Math.round(pts);
     this.score += pts;
-    this.events.push({ pts, txt, car: car ? car.id : -1 });
+    const q = pos || car?.body.position || { x: 0, y: -99, z: 0 }; // où ça s'est passé : la photo ne le compte que s'il est dans le cadre
+    this.events.push({ pts, txt, car: car ? car.id : -1, x: +q.x.toFixed(1), y: +q.y.toFixed(1), z: +q.z.toFixed(1) });
   }
 
   addProp(i, sp) {
@@ -632,11 +690,11 @@ export class Physics {
     return pr;
   }
   // soude une structure au sol : position sur la grille, angle par pas de 15°, masse infinie
-  anchorProp(pr, x, z, yaw) {
+  anchorProp(pr, x, z, yaw, y = pr.baseY) {
     const b = pr.body;
     pr.craned = null;
     b.type = CANNON.Body.STATIC; b.mass = 0; b.updateMassProperties();
-    b.position.set(Math.round(x / GRID) * GRID, pr.baseY, Math.round(z / GRID) * GRID);
+    b.position.set(Math.round(x / GRID) * GRID, y, Math.round(z / GRID) * GRID);
     b.quaternion.setFromEuler(0, Math.round(yaw / YAW_STEP) * YAW_STEP, 0);
     b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
     b.collisionFilterMask = G_CAR | G_ENGIN | G_CONE | G_PROP;
@@ -653,7 +711,15 @@ export class Physics {
     const pr = c.craneProp; if (!pr) return;
     c.craneProp = null;
     const p = pr.body.position;
-    this.anchorProp(pr, p.x, p.z, pr.hangYaw);
+    // posé sur un bloc de béton (ou une autre structure) : il s'empile dessus au lieu de retomber au sol
+    const gx = Math.round(p.x / GRID) * GRID, gz = Math.round(p.z / GRID) * GRID;
+    let sup = 0;
+    for (const o of this.props) {
+      if (o === pr || !o.P.big || !o.body || o.craned || o.dead) continue;
+      const ob = o.body.position, r = (q) => Math.min(q.hx, q.hz) * 0.9 + Math.max(q.hx, q.hz) * 0.1;
+      if (Math.abs(ob.x - gx) < r(o.P) + r(pr.P) - 0.2 && Math.abs(ob.z - gz) < r(o.P) + r(pr.P) - 0.2) sup = Math.max(sup, ob.y - o.baseY + o.P.top);
+    }
+    this.anchorProp(pr, p.x, p.z, pr.hangYaw, pr.baseY + sup);
   }
 
   armBarrel(pr, delay = 0.18) {
@@ -669,7 +735,7 @@ export class Physics {
       pr.body.position.set(p.x, -60, p.z);
       this.booms.push({ x: p.x, y: p.y, z: p.z });
       this.stats.booms++;
-      this.ev(350, 'BOUM !');
+      this.ev(350, 'BOUM !', null, p);
       this.explode(p.x, p.y, p.z, 8, 15000);
     }
   }
@@ -707,7 +773,7 @@ export class Physics {
   // accessoires posés au sol : huile, glace, nitro ; et le radar du dos d'âne
   flatEffects(h) {
     for (const c of this.cars) {
-      if (c.kind !== 'car') continue;
+      if (c.kind !== 'car' && c.kind !== 'chariot') continue; // le chariot élévateur glisse aussi sur l'huile et la glace
       const T = c.tr, b = c.body, x = b.position.x, z = b.position.z;
       T.slick = Math.max(0, (T.slick || 0) - h); T.boostT = Math.max(0, T.boostT - h);
       let surf = T.slick > 0 ? 0.25 : 1;
@@ -738,14 +804,14 @@ export class Physics {
         if (P.surface) surf = Math.min(surf, P.surface);
         if (pr.type === 'huile') {
           // tache d'huile : la voiture part en toupie (un grand coup de volant qu'on ne contrôle pas)
-          const v = Math.abs(this.forwardSpeed(c));
-          if (T.slick < 1.0 && v > 10) {
+          const v = Math.abs(this.forwardSpeed(c)), ch = c.kind === 'chariot';
+          if (T.slick < 1.0 && v > (ch ? 3 : 10)) {
             const dir = c.input.st ? Math.sign(c.input.st) : (Math.random() < 0.5 ? -1 : 1);
-            b.angularVelocity.y += dir * Math.min(7, 2.5 + v * 0.12);
+            b.angularVelocity.y += dir * Math.min(7, ch ? 2.5 + v * 0.35 : 2.5 + v * 0.12);
           }
           T.slick = 1.6;
         }
-        if (pr.type === 'nitro' && this.take && T.boostT <= 0) {
+        if (pr.type === 'nitro' && this.take && T.boostT <= 0 && c.kind === 'car') {
           T.boostT = 1.2;
           b.applyImpulse(b.quaternion.vmult(new CANNON.Vec3(0, 0, c.V.mass * P.boost)));
           this.booms.push({ nitro: 1, x, y: b.position.y, z });
@@ -762,7 +828,7 @@ export class Physics {
     if (!this.take) return;
     const st = this.stats, TWO = Math.PI * 2;
     // un carton qui vole (poussé par une voiture ou par un autre carton) compte
-    for (const pr of this.props) if (pr.type === 'carton' && !pr.hit && pr.body.velocity.lengthSquared() > 9) { pr.hit = true; st.cartons++; this.ev(20, 'CARTON'); }
+    for (const pr of this.props) if (pr.type === 'carton' && !pr.hit && pr.body.velocity.lengthSquared() > 9) { pr.hit = true; st.cartons++; this.ev(20, 'CARTON', null, pr.body.position); }
     // un baril secoué violemment (même par une roue qui roule dessus) explose
     for (const pr of this.props) if (pr.type === 'baril' && !pr.dead && !pr.armed && pr.body.type === CANNON.Body.DYNAMIC && pr.body.velocity.lengthSquared() > 16) this.armBarrel(pr, 0.05);
     for (const c of this.cars) {
@@ -772,7 +838,12 @@ export class Physics {
         p.set(Math.max(-ARENA.hx + 5, Math.min(ARENA.hx - 5, p.x)), 2, Math.max(-ARENA.hz + 5, Math.min(ARENA.hz - 5, p.z)));
         b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0);
       }
-      if (c.spec.stunt) st.kmh = Math.max(st.kmh, Math.abs(this.forwardSpeed(c)) * 3.6);
+      if (c.spec.stunt) {
+        const k = Math.abs(this.forwardSpeed(c)) * 3.6;
+        st.kmh = Math.max(st.kmh, k);
+        if (k > 150 && !T.v150) { T.v150 = true; this.ev(250, '150 km/h', c); }
+        if (k > 200 && !T.v200) { T.v200 = true; this.ev(450, '200 km/h', c); }
+      }
       if (!T.inHole && inHole(p.x, p.y, p.z)) {
         T.inHole = true;
         if (c.spec.stunt) { st.inhole++; this.ev(600, 'DANS LE TROU', c); } else this.ev(300, 'CIBLE DANS LE TROU', c);
@@ -880,7 +951,7 @@ export class Physics {
     for (const c of this.cars) if (c.craneProp) this.releaseCrane(c);
     for (const c of this.cars) if (c.joint && c.jointProp) { this.world.removeConstraint(c.joint); c.joint = null; c.jointProp = null; }
     for (const pr of this.props) {
-      if (pr.holder) this.dropProp(pr.holder);
+      if (pr.holder && pr.type !== 'trepied') this.dropProp(pr.holder); // le caméraman garde son appareil
       if (!pr.body || !pr.P.big) continue;
       const b = pr.body;
       b.type = CANNON.Body.STATIC; b.mass = 0; b.updateMassProperties();
@@ -928,7 +999,7 @@ export class Physics {
         r(this.forwardSpeed(c)), fl, r(c.input.th), c.pushers,
         r(c.lift), r(c.kind === 'grue' ? c.yawT : c.tilt), r(c.boomA), r(c.cable), (c.joint || c.craneProp) ? 1 : 0, c.mode,
         Math.round(c.veh.rpm), c.veh.gear, Math.round(Math.min(9.9, c.veh.skid()) * 10) / 10, r(c.veh.throttle), c.dmg ? c.dmg.map((d) => Math.round(d * 100) / 100) : 0,
-        c.stage || 0, c.ghost && c.ghost.some(Boolean) ? c.ghost : 0, c.flat || 0, c.tr ? c.tr.rocketOn : 0, c.tr ? Math.round(c.tr.fuel * 10) / 10 : 0];
+        c.stage || 0, c.ghost && c.ghost.some(Boolean) ? c.ghost : 0, c.flat || 0, c.tr ? c.tr.rocketOn : 0, c.tr ? Math.round(c.tr.fuel * 10) / 10 : 0, c.squash || 0];
     });
     const cones = this.cones.map(({ body: b }) => [r(b.position.x), r(b.position.y), r(b.position.z), r(b.quaternion.x), r(b.quaternion.y), r(b.quaternion.z), r(b.quaternion.w)]);
     const props = this.props.map((pr) => {
@@ -945,6 +1016,7 @@ export class Physics {
       const c = this.cars[i]; if (!c) return;
       c.body.position.set(s[0], s[1], s[2]); c.body.quaternion.set(s[3], s[4], s[5], s[6]); c.body.velocity.set(s[7], s[8], s[9]);
       c.lift = s[19] || 0;
+      if (s[35] && c.kind === 'car' && !c.squash) this.squashCar(c, true);
       if (c.dmg && Array.isArray(s[29])) { c.dmg = [...s[29]]; this.applyWear(c); }
       if (c.kind === 'grue') { c.yawT = s[20]; c.boomA = s[21]; c.cable = s[22]; c.mode = s[24]; } else c.tilt = s[20] || 0;
       if (c.fork) this.placeFork(c, 0, true);

@@ -20,6 +20,9 @@ export const PROPS = {
     name: 'Tremplin vrille', big: true, mass: 380, hx: 2.2, hz: 3.25, top: 2.4, min: 80,
     pts: [[-2.2, 0, -3.25], [2.2, 0, -3.25], [-2.2, 0, 3.25], [2.2, 0, 3.25], [2.2, 2.4, 3.25], [-2.2, 0.15, 3.25]],
   },
+  bloc: { name: 'Bloc de béton', big: true, mass: 900, W: 2.4, prof: [[-1.2, 0], [1.2, 0], [1.2, 1.2], [-1.2, 1.2]], hx: 1.2, hz: 1.2, top: 1.2 },
+  pyro: { name: 'Feu d\'artifice', mass: 6, box: [0.25, 0.35, 0.25], hx: 0.25, hz: 0.25, top: 0.7 },
+  clap: { name: 'Clap', mass: 2, box: [0.3, 0.05, 0.25], hx: 0.3, hz: 0.25, top: 0.1 },
   carton: { name: 'Carton', mass: 8, box: [0.4, 0.4, 0.4], hx: 0.4, hz: 0.4, top: 0.8 },
   baril: { name: 'Baril explosif', mass: 30, box: [0.3, 0.45, 0.3], hx: 0.3, hz: 0.3, top: 0.9 },
   trepied: { name: 'Caméra sur pied', mass: 15, box: [0.35, 0.85, 0.35], hx: 0.35, hz: 0.35, top: 1.7 },
@@ -84,7 +87,13 @@ function mats() {
 export function makePropMesh(type) {
   const P = PROPS[type], m = mats();
   const g = new THREE.Group();
-  if (P.prof) {
+  if (type === 'bloc') {
+    // bloc de béton à emboîter : cube gris avec des plots dessus (on empile les structures dessus avec la grue)
+    const conc = mat({ color: 0x9a9890, roughness: 0.95 });
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 2.4).translate(0, 0.6, 0), conc));
+    for (const x of [-0.6, 0.6]) for (const z of [-0.6, 0.6]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.1, 14), conc); st.position.set(x, 1.25, z); g.add(st); }
+    const band = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.18, 2.42), m.hazard); band.position.y = 0.12; g.add(band);
+  } else if (P.prof) {
     // tremplin : planches sur le dessus, bandes de danger sur les côtés
     const shape = new THREE.Shape(P.prof.map(([z, y]) => new THREE.Vector2(z, y)));
     const geo = new THREE.ExtrudeGeometry(shape, { depth: P.W, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(P.W / 2, 0, 0);
@@ -111,6 +120,17 @@ export function makePropMesh(type) {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 6.4), m.hazard); stripe.position.set(1.6, 0.95, 0); stripe.rotation.x = -0.3; g.add(stripe);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.55), new THREE.MeshBasicMaterial({ map: T.textTex([`MIN ${P.min}`, 'km/h'], { w: 256, h: 110, bg: '#fff', fg: '#c00', border: '#c00' }) }));
     sign.position.set(-2.22, 0.5, -1); sign.rotation.y = -Math.PI / 2; g.add(sign);
+  } else if (type === 'pyro') {
+    // batterie de feux d'artifice : un tube rouge à bandes, une mèche
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.7, 14), mat({ color: 0xc81e1e, roughness: 0.6 })); g.add(tube);
+    for (const y of [-0.2, 0.15]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.255, 0.07, 14), mat({ color: 0xffd21a })); r.position.y = y; g.add(r); }
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.25, 14), mat({ color: 0x2a5cff })); top.position.y = 0.47; g.add(top);
+  } else if (type === 'clap') {
+    // clap de cinéma : ardoise noire, barre rayée noir et blanc
+    const slate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, 0.45), mat({ color: 0x151515, roughness: 0.7 })); g.add(slate);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.1), mat({ map: T.hazardTex(6, 1), color: 0xffffff })); bar.position.set(0, 0.07, -0.2); bar.rotation.x = -0.35; g.add(bar);
+    const txt = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), new THREE.MeshBasicMaterial({ map: T.textTex(['SCÈNE 1', 'PRISE 1'], { w: 256, h: 150, bg: '#151515', fg: '#fff', border: '#fff' }) }));
+    txt.rotation.x = -Math.PI / 2; txt.position.set(0, 0.035, 0.04); g.add(txt);
   } else if (type === 'carton') {
     g.add(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), m.carton));
   } else if (type === 'baril') {

@@ -4,7 +4,7 @@ REM Met « Totally Accurate Stunt Simulator » en ligne sur https://chantier-for
 REM Contient aussi le mode « Gloire à Lindomitus » (Rocher à fossiles, la cathédrale) (lien direct : https://chantier-foret.fly.dev/?mode=fossile).
 REM Pour remettre Crash-Trou : double-clic sur crash\Mettre-en-ligne-crash.bat.
 set DOSSIER=C:\JEUX\Jeux-cascade
-set BRANCHE=claude/project-thread-3w5uk6
+set BRANCHE=claude/project-thread-wjw1pd
 if not exist "%DOSSIER%" git clone --branch %BRANCHE% https://github.com/thomas27gerard-lgtm/Jeux.git "%DOSSIER%"
 cd /d "%DOSSIER%"
 git fetch origin %BRANCHE%

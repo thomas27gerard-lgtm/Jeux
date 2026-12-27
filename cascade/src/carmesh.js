@@ -409,6 +409,8 @@ export class CarMesh {
       this.wheels[1].pivot.visible = stage < 2;
     }
     this.ghost = Array.isArray(s[31]) ? s[31] : null;
+    // aplatie par le rouleau compresseur : une crêpe de tôle
+    this.squash = s[35] || 0;
     const flat = s[32] || 0;
     if (flat !== (this.flat || 0)) {
       this.flat = flat;
@@ -490,6 +492,7 @@ export class CarMesh {
     const g = this.group;
     if (this.label) { this.drawLabel(); this.label.position.set(this.pos.x, this.pos.y + 2.1 + Math.sin(t * 2 + this.id) * 0.05, this.pos.z); }
     g.position.copy(this.pos); g.quaternion.copy(this.quat);
+    g.scale.set(this.squash ? 1.08 : 1, this.squash ? 0.25 : 1, this.squash ? 1.04 : 1);
     const key = this.dmg.map((d) => Math.round(d * 20)).join(',');
     if (key !== this.dmgKey) { this.dmgKey = key; this.deform(); }
     // les roues braquent comme à la main (vitesse limitée), la physique, elle, braque tout de suite

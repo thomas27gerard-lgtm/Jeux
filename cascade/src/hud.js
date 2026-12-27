@@ -86,36 +86,47 @@ export class Hud {
     setTimeout(() => e.remove(), 2600);
   }
   // la photo qui vient d'être prise, en petit (coin de l'écran)
-  polaroid(img, name) {
+  polaroid(img, name, tags = null) {
     const e = $('polaroid'); if (!e) return;
-    e.innerHTML = `<img src="${img}"><div>📸 ${String(name).replace(/[<>&]/g, '')}</div>`;
+    const list = tags ? `<ul class="ptags">${tags.map(([t, v]) => `<li>${t}${v ? ` <b>+${v}</b>` : ''}</li>`).join('')}</ul>` : '';
+    e.innerHTML = `<img src="${img}"><div>📸 ${String(name).replace(/[<>&]/g, '')}</div>${list}`;
     e.classList.remove('hidden', 'show'); void e.offsetWidth; e.classList.add('show');
-    clearTimeout(this.polT); this.polT = setTimeout(() => e.classList.add('hidden'), 4000);
+    clearTimeout(this.polT); this.polT = setTimeout(() => e.classList.add('hidden'), tags ? 6000 : 4000);
+  }
+  // le clip de la prise, qui tourne en boucle sur l'écran des points
+  replay(frames) {
+    this.repFrames = frames && frames.length ? frames : null;
+    clearInterval(this.repI);
+    if (!this.repFrames) return;
+    let k = 0;
+    this.repI = setInterval(() => { const im = document.querySelector('#result .replay img'); if (im && this.repFrames) { im.src = this.repFrames[k % this.repFrames.length]; k++; } }, 250);
   }
   // viseur du caméraman
-  viewfinder(on, zoom, done) {
+  viewfinder(on, zoom, done, practice = false) {
     this.toggle('viewfinder', on);
     if (!on) return;
     $('viewfinder').classList.toggle('zoom', !!zoom);
-    this.set('vf-info', done ? 'PHOTO PRISE ✔' : zoom ? 'ZOOM · <b>Clic gauche</b> = PHOTO' : '<b>Clic droit</b> zoom · <b>Clic gauche</b> PHOTO (une seule !)');
+    $('viewfinder').classList.toggle('practice', !!practice);
+    this.set('vf-info', done ? 'PHOTO PRISE ✔' : practice ? 'ENTRAÎNEMENT · <b>Clic gauche</b> photo d\'essai · <b>Clic droit</b> zoom · <b>F</b> poser l\'appareil' : zoom ? 'ZOOM · <b>Clic gauche</b> = PHOTO' : '<b>Clic droit</b> zoom · <b>Clic gauche</b> PHOTO (une seule !) · <b>F</b> poser');
   }
   // écran de fin de prise : la photo, ce qu'elle montre, les points, le verdict
   result(st, L, img, nLevels) {
     if (!st || !st.res) { this.toggle('result', false); return; }
-    const r = st.res, ph = st.photo || { mult: 1, tags: [] };
+    const r = st.res, ph = st.photo || { pts: 0, tags: [] };
     const fmtN = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-    const tags = (ph.tags || []).map(([t, v]) => `<li>${t}<span>${v >= 0 ? '+' : ''}${(+v).toFixed(2).replace(/\.?0+$/, '')}</span></li>`).join('');
+    const tags = (ph.tags || []).map(([t, v]) => `<li>${t}<span>${v ? '+' + fmtN(v) : ''}</span></li>`).join('');
     const unlock = r.unlock ? `<div class="unlock">🔓 Nouvel accessoire au hangar : <b>${({ rampe: 'Tremplin', huile: 'Tache d\'huile', glace: 'Plaque de glace', carton: 'Cartons', vrille: 'Tremplin vrille', baril: 'Baril explosif', nitro: 'Plaque nitro', grande: 'Méga-tremplin', trepied: 'Caméra sur pied' })[r.unlock] || r.unlock}</b></div>` : '';
     this.set('result', `<div class="box">
-      <div class="photo">${img ? `<img src="${img}">` : '<div class="noimg">Pas de photo</div>'}<div class="cap">${ph.name || ''}</div></div>
+      <div class="photo">${img ? `<img src="${img}">` : '<div class="noimg">Pas de photo</div>'}<div class="cap">${ph.name || ''}</div>
+        ${this.repFrames ? `<div class="replay"><img src="${this.repFrames[0]}"><span>▶ CLIP DE LA PRISE</span></div>` : ''}</div>
       <div class="side">
         <h2>${r.ok ? 'PRISE VALIDÉE !' : 'ON LA REFAIT'}</h2>
-        <div class="line">Points des crashs <b>${fmtN(r.pts)}</b></div>
+        <div class="line">Ce que montre la photo</div>
         <ul class="tags">${tags}</ul>
-        <div class="line">Photo <b>× ${(+r.mult).toFixed(2)}</b></div>
+        <div class="line">Photo <b>${fmtN(r.pts)}</b></div>
+        <div class="line ${r.goalOk ? 'ok' : ''}">${r.goalOk ? '✔' : '○'} Défi suggéré : ${L.goal.t} <b>${r.bonus ? '+' + fmtN(r.bonus) : ''}</b></div>
         <div class="total">${fmtN(r.total)} <small>pts</small></div>
         <div class="line ${r.total >= r.target ? 'ok' : 'ko'}">${r.total >= r.target ? '✔' : '✘'} Objectif : ${fmtN(r.target)} pts</div>
-        <div class="line ${r.goalOk ? 'ok' : 'ko'}">${r.goalOk ? '✔' : '✘'} Défi : ${L.goal.t}</div>
         ${unlock}
         <div class="next">${r.ok ? (st.lv + 1 < nLevels ? `Niveau suivant dans un instant…` : 'Dernier niveau réussi !') : 'On remet le décor et on recommence…'}</div>
       </div></div>`);

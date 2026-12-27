@@ -107,6 +107,14 @@ export function circuitBoxes() {
   // zigzags au nord : un muret part du bord extérieur, le suivant du bord intérieur, etc.
   const zz = [-92, -68, -44, -20, 20, 44, 68, 92];
   zz.forEach((x, i) => (i % 2 ? across(x, I.z1, I.z1 + 20) : across(x, A.hz - 20, A.hz)));
+  // zigzags aussi dans les deux virages longs (est et ouest) : on ne peut plus foncer tout droit partout
+  [-30, -6, 18, 42].forEach((z, i) => {
+    for (const sx of [-1, 1]) {
+      const inner = (i % 2 === 0) === (sx > 0);
+      const x0 = inner ? sx * I.x1 : sx * (A.hx - 17), x1 = inner ? sx * (I.x1 + 17) : sx * A.hx;
+      along(Math.min(x0, x1), Math.max(x0, x1), z);
+    }
+  });
   // pans coupés dans les quatre coins (les virages sont plus ronds)
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) o.push(barrier(sx * (A.hx - 8), sz * (A.hz - 8), 22, sx * sz > 0 ? Math.PI / 4 : -Math.PI / 4));
   // chicane sur la ligne droite, juste après le départ, et deux piles de pneus
@@ -131,6 +139,13 @@ const cible = (x, z, yaw = 0, color = 3) => ({ x, z, yaw, color, cible: true, ta
 export const ENGINS = [{ kind: 'chariot', x: -42, z: -44, yaw: Math.PI }, { kind: 'grue', x: -42, z: -30, yaw: Math.PI }];
 // accessoire : type, position (près de la zone de stockage par défaut), cap
 const p = (type, x, z, yaw = S) => ({ type, x, z, yaw });
+// placé tel quel (coordonnées du circuit, pas de l'ancienne piste) : pour les niveaux dans les zigzags du nord
+const N = (o) => ({ ...o, abs: true });
+const NORD = (color = 0, extra = {}) => N({ x: -124, z: 74, yaw: Math.PI / 2, color, stunt: true, ...extra }); // départ au nord-ouest, vers l'est
+// blocs de béton (toujours au dépôt) : on les empile avec la grue pour surélever les tremplins
+const BLOCS = [0, 1, 2, 3, 4, 5].map((i) => N({ type: 'bloc', x: 24 + (i % 3) * 3.5, z: -42 + Math.floor(i / 3) * 3.5, yaw: 0 }));
+// feux d'artifice (toujours au dépôt) : on les pose près de la cascade, l'artificier les allume (G) au moment de la photo
+const PYROS = [0, 1, 2, 3].map((i) => N({ type: 'pyro', x: 24 + i * 1.6, z: -31, yaw: 0 }));
 // rangée d'accessoires identiques dans la zone de stockage
 const row = (type, n, x0, z0, dx = 0, dz = 1.2, yaw = S) => Array.from({ length: n }, (_, i) => p(type, x0 + dx * i, z0 + dz * i, yaw));
 // tas de cartons (carré n x n, sur 2 étages)
@@ -149,8 +164,14 @@ export const LEVELS = [
   {
     name: 'Dos d\'âne à 130',
     brief: 'Posez le dos d\'âne sur la piste avec la grue (il se soude au sol), puis passez dessus à 130 km/h ou plus.',
-    goal: { k: 'bump', n: 130, t: 'Passer le dos d\'âne à 130 km/h' }, target: 300,
+    goal: { k: 'bump', n: 130, t: 'Passer le dos d\'âne à 130 km/h' }, target: 350,
     cars: [stunt(0, 0)], props: [p('dosdane', 96, 6, 0)], unlock: 'rampe',
+  },
+  {
+    name: 'Photo de groupe',
+    brief: 'Toutes les voitures de cascade doivent être ENSEMBLE sur la photo, lancées à fond. Roulez groupés vers le photographe !',
+    goal: { k: 'photo_all', n: 1, t: 'Toutes les voitures sur la même photo' }, target: 300,
+    cars: [stunt(0, 0)], props: [p('rampe', 96, 6)],
   },
   {
     name: 'Le grand saut',
@@ -160,79 +181,107 @@ export const LEVELS = [
   },
   {
     name: 'Toupie',
-    brief: 'Taches d\'huile et plaque de glace : faites tourner la voiture sur elle-même.',
-    goal: { k: 'spin', n: 1, t: 'Faire une toupie complète' }, target: 600,
-    cars: [stunt(0, 2)], props: [p('huile', 95, 5), p('huile', 95, 8), p('glace', 99, 7, 0)], unlock: 'glace',
+    brief: 'Dans les ZIGZAGS du nord : taches d\'huile et plaque de glace dans les virages. Faites tourner la voiture sur elle-même devant l\'objectif.',
+    goal: { k: 'spin', n: 1, t: 'Faire une toupie complète' }, target: 550,
+    cars: [NORD(2)], props: [N(p('huile', -56, 84)), N(p('huile', -32, 64)), N(p('glace', -6, 78, 0)), p('huile', 95, 5)], unlock: 'glace',
   },
   {
     name: 'Carambolage',
-    brief: 'Quatre voitures garées au bout de la piste. Placez les accessoires pour toutes les toucher.',
-    goal: { k: 'hits', n: 3, t: 'Percuter 3 voitures cibles' }, target: 1200,
-    cars: [stunt(0, 0), cible(-30, -4, 0.3), cible(-36, 3, -0.4, 4), cible(-44, -1, 1.2, 2), cible(-52, 4, 0.1, 5)],
+    brief: 'Quatre voitures garées au milieu des zigzags du nord. Passez le slalom et percutez-les toutes.',
+    goal: { k: 'hits', n: 3, t: 'Percuter 3 voitures cibles' }, target: 800,
+    cars: [NORD(0), N(cible(-6, 68, 0.3)), N(cible(0, 76, -0.4, 4)), N(cible(6, 82, 1.2, 2)), N(cible(12, 72, 0.1, 5))],
     props: [], unlock: 'carton',
+  },
+  {
+    name: 'Saut en formation',
+    brief: 'Deux tremplins côte à côte : toutes les voitures sautent EN MÊME TEMPS. La photo doit les montrer toutes en l\'air.',
+    goal: { k: 'photo_air', n: 1, t: 'Toutes les voitures en l\'air sur la photo' }, target: 700,
+    cars: [stunt(0, 4)], props: [p('rampe', 96, 6), p('rampe', 86, 9)],
   },
   {
     name: 'Le mur de cartons',
     brief: 'Construisez un mur avec les cartons (F pour les porter), puis foncez dedans.',
-    goal: { k: 'cartons', n: 12, t: 'Faire voler 12 cartons' }, target: 900,
+    goal: { k: 'cartons', n: 12, t: 'Faire voler 12 cartons' }, target: 450,
     cars: [stunt(0, 3)], props: [...pile(92, 4, 3, 2), ...pile(92, -7, 3, 1)], unlock: 'vrille',
+  },
+  {
+    name: 'Auto-tamponneuses',
+    brief: 'Dans les zigzags du nord : les voitures de cascade se rentrent dedans. Un choc entre deux voitures de cascade, devant l\'objectif !',
+    goal: { k: 'duo', n: 1, t: 'Choc entre 2 voitures de cascade' }, target: 600, minStunt: 2,
+    cars: [NORD(1), N({ x: 124, z: 74, yaw: -Math.PI / 2, color: 5, stunt: true })], props: [N(p('huile', 0, 74))],
   },
   {
     name: 'Le tonneau',
     brief: 'Le tremplin vrille fait tourner la voiture en l\'air. Au moins 80 km/h pour faire un tour complet.',
-    goal: { k: 'roll', n: 1, t: 'Faire un tonneau en l\'air' }, target: 1100,
+    goal: { k: 'roll', n: 1, t: 'Faire un tonneau en l\'air' }, target: 800,
     cars: [stunt(0, 4)], props: [p('vrille', 95, 6)], unlock: 'baril',
   },
   {
     name: 'Barils explosifs',
     brief: 'Six barils rouges. Ils explosent au moindre choc. Disposez-les bien, et restez loin.',
-    goal: { k: 'booms', n: 4, t: 'Faire exploser 4 barils' }, target: 1500,
+    goal: { k: 'booms', n: 4, t: 'Faire exploser 4 barils' }, target: 900,
     cars: [stunt(0, 1)], props: row('baril', 6, 92, 3, 0, 1.3), unlock: 'nitro',
   },
   {
     name: 'Fusée sur le toit',
     brief: 'Une fusée est fixée sur la voiture : Maj pour l\'allumer (3 secondes de carburant). Visez les 200 km/h : prenez de l\'élan avant de l\'allumer.',
-    goal: { k: 'kmh', n: 200, t: 'Atteindre 200 km/h' }, target: 1300,
+    goal: { k: 'kmh', n: 200, t: 'Atteindre 200 km/h' }, target: 650,
     cars: [stunt(0, 5, { rocket: true })], props: [p('nitro', 95, 6, 0)], unlock: 'grande',
   },
   {
     name: 'Saut de voitures',
     brief: 'Trois voitures garées en travers de la piste. Sautez par-dessus avec le méga-tremplin (110 km/h minimum).',
-    goal: { k: 'air', n: 30, t: 'Faire un saut de 30 m' }, target: 1800,
+    goal: { k: 'air', n: 30, t: 'Faire un saut de 30 m' }, target: 900,
     cars: [stunt(0, 2), cible(10, -2.4, 0, 3), cible(10, 2.4, 0, 4), cible(10, 7.2, 0, 1)],
-    props: [p('grande', 94, 6)], unlock: 'trepied',
+    props: [p('grande', 94, 6)],
   },
   {
     name: 'Face à face',
     brief: 'Deux voitures de cascade foncent l\'une vers l\'autre. Faites-les se percuter (sans conducteur, un robot cascadeur fonce tout droit). Un tremplin au milieu ?',
-    goal: { k: 'duo', n: 1, t: 'Choc entre les 2 voitures de cascade' }, target: 2200,
-    cars: [stunt(0, 0), { x: -55, z: 0, yaw: Math.PI / 2, color: 2, stunt: true }], props: [],
+    goal: { k: 'duo', n: 1, t: 'Choc entre les 2 voitures de cascade' }, target: 900,
+    cars: [stunt(0, 0), { x: -55, z: 0, yaw: Math.PI / 2, color: 2, stunt: true }], props: [], minStunt: 2,
   },
   {
     name: 'Cascade de nuit',
-    brief: 'Tournage de nuit : les lampes sont à porter (F). Le cascadeur doit être éjecté de sa voiture. Choc violent obligatoire.',
-    goal: { k: 'ejects', n: 1, t: 'Éjecter un cascadeur' }, target: 2000, dark: true,
-    lamps: [[95, -4], [95, 4], [60, 0], [20, -6], [-20, 6], [-60, 0]],
-    cars: [stunt(0, 3), cible(-40, 0, 1.57, 1)], props: [],
+    brief: 'Tournage de nuit dans les zigzags du nord. Un joueur monte à la RÉGIE (pupitre au pied de la tour) et pilote les projecteurs : ce qui n\'est pas éclairé ne compte pas sur la photo !',
+    goal: { k: 'ejects', n: 1, t: 'Éjecter un cascadeur' }, target: 900, dark: true,
+    lamps: [[95, -4], [95, 4], [60, 0]],
+    cars: [NORD(3), N(cible(0, 74, 1.57, 1))], props: [],
   },
   {
     name: 'Le grand final',
     brief: 'Trois voitures, quatre cibles, tout le hangar. Faites la vidéo la plus explosive de votre carrière.',
-    goal: { k: 'booms', n: 2, t: 'Faire exploser 2 barils' }, target: 5000,
+    goal: { k: 'booms', n: 2, t: 'Faire exploser 2 barils' }, target: 1500,
     cars: [stunt(-6, 0), stunt(0, 1), stunt(6, 2), cible(-30, -5, 0.4), cible(-34, 5, -0.3, 4), cible(-60, 0, 1.57, 5), cible(-66, 6, 0.8, 2)],
     props: [...row('baril', 4, 90, -6, 0, 1.3), p('rampe', 92, 9)],
   },
 ];
 
+// Voitures de cascade du niveau : autant que de joueurs moins le photographe (n = 1 à 3).
+// Il en manque : on en ajoute à côté de la première ; il y en a trop : on garde les premières.
+const COLORS = [0, 1, 2, 3, 4, 5];
+export function stuntCars(L, n) {
+  const st = L.cars.filter((c) => c.stunt), rest = L.cars.filter((c) => !c.stunt);
+  const want = Math.max(L.minStunt || 1, n);
+  const out = st.slice(0, want);
+  const off = [0, -5, 5];
+  for (let k = out.length; k < want; k++) {
+    const b = st[0], sx = Math.cos(b.yaw), sz = -Math.sin(b.yaw); // à côté, perpendiculaire au sens de départ
+    out.push({ ...b, x: b.x + sx * off[k], z: b.z + sz * off[k], color: COLORS[(b.color + k * 2) % COLORS.length] });
+  }
+  return [...out, ...rest];
+}
+
 // Les niveaux ont été écrits pour l'ancienne piste (axe x, z = 0, stockage vers x = 95) :
 // on les replace sur le circuit (la piste devient la ligne droite, le stockage va dans le dépôt).
 const inStore = (o) => o.x >= 66 && o.x < 111;
 function place(o) {
+  if (o.abs) return o;
   if (inStore(o)) return { ...o, x: o.x - 95, z: o.z - 36 };
   return { ...o, z: o.z + TZ };
 }
 for (const L of LEVELS) {
-  L.cars = L.cars.map((c) => ({ ...c, z: c.z + TZ }));
+  L.cars = L.cars.map((c) => (c.abs ? c : { ...c, z: c.z + TZ }));
   if (L.lamps) L.lamps = L.lamps.map(([x, z]) => { const q = place({ x, z }); return [q.x, q.z]; });
 }
 
@@ -240,15 +289,17 @@ for (const L of LEVELS) {
 const BIG = ['rampe', 'vrille', 'grande', 'dosdane'];
 export function levelProps(lv) {
   const L = LEVELS[lv];
-  const out = [...L.props];
+  const out = [...L.props, ...BLOCS, ...PYROS];
   const unlocked = LEVELS.slice(0, lv).map((l) => l.unlock).filter(Boolean);
   let bi = 0, si = 0;
   for (const t of unlocked) {
     if (BIG.includes(t)) { out.push(p(t, 86 - (bi >> 1) * 10, bi % 2 ? -9 : 9)); bi++; }
     else { out.push(p(t, 107 - (si % 4) * 2.4, -8 - Math.floor(si / 4) * 2.4, 0)); si++; }
   }
-  // la caméra sur pied (photo automatique) est toujours là
+  // L'APPAREIL PHOTO (le seul) : le caméraman le porte ; posé sur son pied, il photographie tout seul
   if (!out.some((o) => o.type === 'trepied')) out.push(p('trepied', 100, -4, Math.PI));
+  // le clap : on le ramasse (F) et on le fait claquer (clic) pour lancer la prise
+  out.push(p('clap', 102.5, -4, Math.PI));
   return out.map(place);
 }
 export function unlockedBefore(lv) { return LEVELS.slice(0, lv).map((l) => l.unlock).filter(Boolean); }

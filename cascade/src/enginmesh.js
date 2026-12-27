@@ -22,7 +22,7 @@ export class EnginMesh {
     this.lift = 0; this.tilt = 0; this.yawT = 0; this.boomA = 0.35; this.cable = 3; this.attached = 0; this.mode = 0;
     this.wheelRot = 0;
     const gltf = MODELS[this.kind];
-    if (this.kind === 'remorque') this.buildTrailer(); else if (gltf) this.buildModel(gltf); else if (this.kind === 'chariot') this.buildForklift(); else this.buildCrane();
+    if (this.kind === 'remorque') this.buildTrailer(); else if (this.kind === 'rouleau') this.buildRoller(); else if (gltf) this.buildModel(gltf); else if (this.kind === 'chariot') this.buildForklift(); else this.buildCrane();
     // câble et crochet de la grue (toujours dessinés par nous)
     if (this.kind === 'grue') {
       this.cableLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x111111 }));
@@ -39,7 +39,7 @@ export class EnginMesh {
     this.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     // panneau au-dessus de l'engin
     if (this.kind !== 'remorque') {
-    const label = this.kind === 'chariot' ? 'CHARIOT ÉLÉVATEUR' : 'MINI-GRUE';
+    const label = this.kind === 'chariot' ? 'CHARIOT ÉLÉVATEUR' : this.kind === 'rouleau' ? 'ROULEAU COMPRESSEUR' : 'MINI-GRUE';
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.textTex(label, { w: 512, h: 96, bg: '#1f4fc4', fg: '#fff', border: '#ffc61a' }) }));
     sp.scale.set(2.6, 0.5, 1); sp.position.y = this.V.top + 1.1; this.group.add(sp); this.sign = sp;
     }
@@ -85,6 +85,29 @@ export class EnginMesh {
     for (const x of [-0.35, 0.35]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, V.fork.d * 2), steel); t.position.set(x, 0, V.fork.d); car.add(t); }
     this.wheels = V.wheels.map(([x, y, z]) => {
       const w = new THREE.Mesh(new THREE.CylinderGeometry(V.wheelR, V.wheelR, 0.26, 16).rotateZ(Math.PI / 2), dark);
+      const pivot = new THREE.Group(); pivot.position.set(x, y - V.rest, z); pivot.add(w); g.add(pivot);
+      return { pivot, w };
+    });
+  }
+
+  // --- rouleau compresseur (jaune, gros cylindre d'acier à l'avant) ---
+  buildRoller() {
+    const g = this.group, V = this.V;
+    const yellow = mat({ color: 0xffb81a, roughness: 0.45 });
+    const dark = mat({ color: 0x1c1e22, roughness: 0.7 });
+    const steel = mat({ color: 0x9aa0a8, metalness: 0.8, roughness: 0.3 });
+    const glass = mat({ color: 0x223344, roughness: 0.1, metalness: 0.5 });
+    const body = new THREE.Mesh(new RoundedBoxGeometry(V.hx * 2, 0.9, 2.4, 2, 0.12), yellow); body.position.set(0, 0.15, -0.8); g.add(body);
+    const cab = new THREE.Mesh(new RoundedBoxGeometry(1.5, 1.2, 1.2, 2, 0.08), glass); cab.position.set(0, 1.15, -0.7); g.add(cab);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 1.6), yellow); roof.position.set(0, 1.8, -0.7); g.add(roof);
+    const yoke = new THREE.Mesh(new THREE.BoxGeometry(V.drum.w + 0.3, 0.25, 0.5), yellow); yoke.position.set(0, 0.55, V.drum.z - 0.1); g.add(yoke);
+    const yD = V.wheels[0][1] - V.rest;
+    const drum = (this.drum = new THREE.Group()); drum.position.set(0, yD, V.drum.z); g.add(drum);
+    drum.add(new THREE.Mesh(new THREE.CylinderGeometry(V.wheelR, V.wheelR, V.drum.w, 24).rotateZ(Math.PI / 2), steel));
+    for (const x of [-1, 1]) { const ring = new THREE.Mesh(new THREE.CylinderGeometry(V.wheelR * 0.5, V.wheelR * 0.5, 0.05, 16).rotateZ(Math.PI / 2), yellow); ring.position.x = x * (V.drum.w / 2 + 0.02); drum.add(ring); }
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(V.drum.w + 0.02, 0.08, 0.08), dark); stripe.position.y = V.wheelR; drum.add(stripe);
+    this.wheels = V.wheels.map(([x, y, z], i) => {
+      const w = i < 2 ? new THREE.Object3D() : new THREE.Mesh(new THREE.CylinderGeometry(V.wheelR * 0.85, V.wheelR * 0.85, 0.45, 18).rotateZ(Math.PI / 2), dark);
       const pivot = new THREE.Group(); pivot.position.set(x, y - V.rest, z); pivot.add(w); g.add(pivot);
       return { pivot, w };
     });
@@ -159,6 +182,7 @@ export class EnginMesh {
       w.pivot.rotation.y = steerable ? (V.rearSteer ? -this.steer : this.steer) : 0;
       w.w.rotation.x = this.wheelRot;
     });
+    if (this.drum) { this.drum.rotation.x = this.wheelRot; this.drum.rotation.y = this.steer * 0.6; }
     if (this.kind === 'chariot') {
       const F = V.fork, y = F.y0 + (F.y1 - F.y0) * this.lift;
       if (this.carriage) { this.carriage.position.set(0, y + 0.05, F.z); this.carriage.rotation.x = this.tilt; }
