@@ -3,7 +3,7 @@
 // conduit une voiture compte lui-même les flèches qu'elle reçoit : ce qu'il a esquivé chez lui est esquivé.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARCHERS, ARCHERS_MAX, BOIS, FORT, POSTE, rangDe, RONDE, type Trait, TRAITS } from './batiments.ts';
+import { ARCHERS, ARCHERS_MAX, BOIS, EMBUSCADE, FORT, POSTE, rangDe, RONDE, type Trait, TRAITS } from './batiments.ts';
 import { BANNIERE, LIMITE, PLAINE, REMISE } from './carte.ts';
 import { CHATEAU } from './jeu.ts';
 import type { Archers, Cavaliers } from './cavalier.ts';
@@ -26,7 +26,9 @@ const piliers = () => [...BOIS.map(({ x, y }) => [x, y, 9]), ...(CHATEAU ? [] : 
  * qu'elle blesse ; le temps de bander l'arc (s) : on voit la pointe s'allumer, on entend la corde, on peut esquiver. */
 /** Une mini-rampe détruite revient au camp après ce temps (s). */
 export const RETOUR = 20;
-export const TIR = { voiture: 105, rampe: 78, recharge: 3, vitesse: 62, blesse: 0.05, belier: 0.03, elan: 0.5 } as const;
+/** Au « Jeu du château », les archers visent aussi le bulldozer : aux voitures de les écarter. */
+const AVEC_BULL = [...CIBLES, BULL_I];
+export const TIR = { voiture: 105, rampe: 78, recharge: 3, vitesse: 62, blesse: 0.05, bull: 0.02, apied: 60, belier: 0.03, elan: 0.5 } as const;
 /** Ce que les flèches font à la voiture-bélier selon le nombre de joueurs : seul, on ne peut pas l'escorter. */
 const ESCORTE = [0.22, 0.22, 0.55, 0.8, 1, 1.1];
 /** Les vagues : la première (s), puis combien de temps après ; leur vitesse (m/s) ; au plus ; une sur `camp` vise la bannière. */
@@ -215,6 +217,7 @@ export class Siege {
   installer(actif: boolean): void {
     this.actif = this.object.visible = actif;
     this.vivants.fill(0).fill(actif ? 1 : 0, 0, ARCHERS.length);
+    POSTE.forEach((p, k) => p === EMBUSCADE && (this.vivants[k] = 0));
     PILIERS.splice(0, PILIERS.length, ...piliers());
     RANGS.splice(0, RANGS.length, ...POSTE.map(rangDe));
     this.lache.fill(-9);
@@ -327,13 +330,27 @@ export class Siege {
     ARCHERS.forEach(([x, y, z], k) => {
       if (!this.vivants[k]) return;
       const apied = POSTE[k] < 0;
-      if (apied && Math.hypot(parc.tous[BULL_I].position.x - x, parc.tous[BULL_I].position.y - y) < 5) return this.tuer(k, [parc.tous[BULL_I].velocity.x, parc.tous[BULL_I].velocity.y, 2], BULL_I);
       for (const [i, c] of parc.voitures.entries()) {
         if (parc.etats[i].garee > 1 || parc.etats[i].mort || Math.abs(c.position.z - z) > 2.6 || Math.hypot(c.position.x - x, c.position.y - y) > 2.7) continue;
         return this.tuer(k, [c.velocity.x, c.velocity.y, 2.5], i);
       }
       if (!apied && voxelAt(city, x, y, z - 0.12) < 0 && voxelAt(city, x, y, z - 0.37) < 0) this.tuer(k, [(x - FORT.x) * 0.08, (y - FORT.y) * 0.08, 2], -1);
     });
+  }
+  /** Ceux de l'embuscade surgissent (chez tous) : où ils sont. */
+  surgir(): [number, number][] {
+    const la: [number, number][] = [];
+    POSTE.forEach((p, k) => {
+      if (p !== EMBUSCADE || this.vivants[k]) return;
+      this.vivants[k] = 1;
+      this.recharges[k] = 1.5 + Math.random() * 2.5;
+      la.push([ARCHERS[k][0], ARCHERS[k][1]]);
+    });
+    return la;
+  }
+  /** Combien de l'embuscade sont encore debout. */
+  get embusques(): number {
+    return POSTE.reduce((n, p, k) => n + (p === EMBUSCADE ? this.vivants[k] : 0), 0);
   }
   private tuer(k: number, v: number[], i: number): void {
     this.monde.envoyer({ t: 'mort', q: 'a', k, v, i });
@@ -369,10 +386,11 @@ export class Siege {
         const petites = la.filter((i) => rampes[i] instanceof Remorque);
         l.push(...(petites.length ? petites : la).map((i) => 10 + i));
       }
-      if (!l.length) for (const i of CIBLES) {
+      // (Seule l'embuscade vise le bulldozer ; les archers à pied tirent moins loin que ceux des tours)
+      if (!l.length) for (const i of POSTE[k] === EMBUSCADE ? AVEC_BULL : CIBLES) {
         const c = parc.tous[i];
         // (La voiture-bélier fait envie : elle compte double)
-        if (!parc.etats[i].mort && this.monde.conduit(i) && Math.hypot(c.position.x - x, c.position.y - y) < TIR.voiture) l.push(...(i === BELIER_I ? [i, i] : [i]));
+        if (!parc.etats[i].mort && this.monde.conduit(i) && Math.hypot(c.position.x - x, c.position.y - y) < (POSTE[k] < 0 ? TIR.apied : TIR.voiture)) l.push(...(i === BELIER_I ? [i, i] : [i]));
       }
       if (!l.length) return void (this.recharges[k] = 0.3 + Math.random() * 0.4);
       this.recharges[k] = TIR.recharge * (0.75 + Math.random() * 0.5);
@@ -531,14 +549,14 @@ export class Siege {
         continue;
       }
       let touche = false;
-      for (const i of CIBLES) {
+      for (const i of PLAINE.plan ? AVEC_BULL : CIBLES) {
         const d = at.clone().sub(parc.tous[i].position);
         if (parc.etats[i].mort || Math.hypot(d.x, d.y) > (i === BELIER_I ? 3 : 1.9) || d.z < -0.8 || d.z > (i === BELIER_I ? 4 : 2.4)) continue;
         f.t0 = -99;
         touche = true;
-        this.monde.plante(i, trait);
+        if (i !== BULL_I) this.monde.plante(i, trait);
         this.monde.son.pique(this.oeil.distanceTo(at), true, trait);
-        if (this.monde.maitre(i)) this.monde.blesser(i, i === BELIER_I ? TIR.belier * ESCORTE[Math.min(5, this.monde.joueurs())] : TIR.blesse, trait);
+        if (this.monde.maitre(i)) this.monde.blesser(i, i === BELIER_I ? TIR.belier * ESCORTE[Math.min(5, this.monde.joueurs())] : i === BULL_I ? TIR.bull : TIR.blesse, trait);
         break;
       }
       if (touche) continue;

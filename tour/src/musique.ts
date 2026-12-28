@@ -46,12 +46,28 @@ export class Musique {
   couper(coupe: boolean): void {
     if (coupe === this.coupee) return;
     this.coupee = coupe;
+    if (coupe) this.air.pause();
     if (coupe) this.lecteur.pause();
     else this.lancer();
   }
+  private readonly air = new Audio('./sons/livraison.wav');
+  private airDit = 0;
+  /** Une livraison par avion : la musique se tait, un air à elle joue pendant `duree` secondes (0 : on l'arrête). */
+  scene(duree: number): void {
+    clearTimeout(this.airDit);
+    if (!duree) this.air.pause();
+    this.enScene = duree > 0;
+    if (!duree || this.coupee) return;
+    this.sortie.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
+    this.air.volume = Math.min(1, this.volume * 1.25);
+    this.air.currentTime = 0;
+    this.air.play().catch(() => {});
+    this.airDit = window.setTimeout(() => (this.enScene = false), duree * 1000);
+  }
+  private enScene = false;
   /** `veut` : l'énergie du moment, 0 à 1. */
   avancer(veut: number, dt: number): void {
     this.energie += (veut - this.energie) * Math.min(1, dt * (veut > this.energie ? 1.2 : 0.25));
-    this.sortie.gain.setTargetAtTime(this.volume * (0.72 + 0.28 * this.energie), this.ctx.currentTime, 0.2);
+    if (!this.enScene) this.sortie.gain.setTargetAtTime(this.volume * (0.72 + 0.28 * this.energie), this.ctx.currentTime, 0.2);
   }
 }

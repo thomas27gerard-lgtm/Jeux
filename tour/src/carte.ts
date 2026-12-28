@@ -1,9 +1,10 @@
 // Les chantiers : la grande tour aux arches et l'immeuble du coin (celui de la démo d'origine), le terrain
 // autour (le sol du labo, avec six pistes qui mènent à la tour), et où tout attend au début.
-import { COUP, decouper, eternel, peindreFaibles, peindreJaune } from './casse.ts';
-import { BOIS, faibleDe, modeleDe, rangDe, SOCLE, TOURS_PHASES, SOCLE_BOIS, tourEnBois, chateau, DONJON_I, jumelle, maison, manege, FORT, forteresse, petitChateau, PETIT, reglerPlan, RONDE, tourDeGuet } from './batiments.ts';
+import { decouper, eternel, peindreJaune } from './casse.ts';
+import { BOIS, tourDe, modeleDe, rangDe, SOCLE, TOURS_PHASES, SOCLE_BOIS, tourEnBois, chateau, DONJON_I, jumelle, maison, manege, FORT, forteresse, petitChateau, PETIT, reglerPlan, RONDE, tourDeGuet } from './batiments.ts';
 import { CHATEAU, type Plan, PLANS } from './jeu.ts';
 import { type Obstacle, PARCOURS } from './obstacles.ts';
+import { RAMPE } from './engins.ts';
 import { TROU } from './trou.ts';
 import type { Sorte } from './zone.ts';
 import { buildCity, type City, M, Mat, type WorldBuilder, worldBuilder } from './moteur/world.ts';
@@ -46,12 +47,13 @@ const chantier = (graine: number, batir: (w: WorldBuilder) => void, n = 1) => ()
   peindreJaune(city);
   return { city, tours: Array.from({ length: n }, (_, k) => k) };
 };
-/** Les tours en bois, découpées en blocs ; le point faible, là où le plan a mis du bois jaune. */
+/** La part du mur d'une rangée à percer, en plus du pilier du milieu, pour que plus rien ne porte la tour (casse.ts `sape`). */
+const TIENT = 0.22;
+/** Les tours en bois, découpées en blocs. (Le bois jaune du plan redevient du bois comme les autres : plus de point faible) */
 function boiser(city: City, graine: number, seuil: number): void {
   city.fragiles = new Map(BOIS.map(({ i }, k) => {
-    const mous = new Set(city.buildings[i].cells.filter((v) => v >= 0 && city.material[v] === Mat.Jaune));
-    for (const v of mous) city.material[v] = Mat.Wood;
-    return [i, decouper(city, i, { matiere: 'bois', rang: k + 1, coupe: SOCLE_BOIS, tour: { rayon: 11.5, seuil }, faible: (v) => mous.has(v), face: modeleDe(k, graine)[1] })];
+    for (const v of city.buildings[i].cells) if (v >= 0 && city.material[v] === Mat.Jaune) city.material[v] = Mat.Wood;
+    return [i, decouper(city, i, { matiere: 'bois', rang: k + 1, coupe: SOCLE_BOIS, tour: { rayon: 11.5, seuil }, face: modeleDe(k, graine)[1] })];
   }));
 }
 function chateauFort(graine = 0): Chantier {
@@ -64,7 +66,7 @@ function chateauFort(graine = 0): Chantier {
   const city = w.finish({ pitch: 46, street: 16, blocks: 0 });
   // Tout s'use bloc par bloc (casse.ts)
   city.base = city.color.slice();
-  boiser(city, graine, 0.45);
+  boiser(city, graine, TIENT);
   for (let i = 0; i < 24; i++) {
     if (i === 17 || i === 18) continue;
     const matiere = TOURS_PHASES[2].includes(i) ? 'metal' : 'pierre';
@@ -73,13 +75,9 @@ function chateauFort(graine = 0): Chantier {
       city.fragiles!.set(i, decouper(city, i, commun));
       continue;
     }
-    const p = faibleDe(i);
-    const ecart = (x: number, y: number) => Math.atan2(Math.sin(Math.atan2(y, x) - p.face), Math.cos(Math.atan2(y, x) - p.face)) * Math.hypot(x, y);
-    // (Une sur trois est déjà rouge : deux bons coups suffisent)
-    const deja = matiere === 'metal' ? COUP : i % 3 ? 2 * COUP : 4 * COUP + 1;
-    city.fragiles!.set(i, decouper(city, i, { ...commun, tour: { rayon: p.rayon, seuil: 0.45 }, face: p.face, deja, faible: (_, x, y, z) => Math.hypot(x, y) > p.rayon - 3.5 && Math.abs(ecart(x, y)) <= p.demi && Math.abs(z - p.z) <= p.demi }));
+    const p = tourDe(i);
+    city.fragiles!.set(i, decouper(city, i, { ...commun, tour: { rayon: p.rayon, seuil: matiere === 'metal' ? 0.2 : TIENT }, face: p.face }));
   }
-  peindreFaibles(city);
   return { city, tours: [DONJON_I] };
 }
 /** Un niveau du « Jeu du château » : les tours en bois, puis le petit château et ses murets. */
@@ -90,11 +88,11 @@ const petit = (plan: Plan) => (graine = 0): Chantier => {
   petitChateau(w, plan);
   const city = w.finish({ pitch: 46, street: 16, blocks: 0 });
   city.base = city.color.slice();
-  boiser(city, graine, 0.45);
+  boiser(city, graine, TIENT);
   // Les morceaux du château et les murets s'usent ; sa muraille, jamais : il faut sauter par-dessus
   for (let i = BOIS.length; i < city.buildings.length; i++) {
     const t = PETIT.find((p) => p.i === i);
-    city.fragiles!.set(i, t ? decouper(city, i, { matiere: 'muret', rang: rangDe(i), coupe: SOCLE_BOIS, tour: { rayon: t.r, seuil: 0.4 }, face: t.face }) : i === BOIS.length + PETIT.length ? eternel(city, i) : decouper(city, i, { matiere: 'muret', rang: 0, coupe: 0 }));
+    city.fragiles!.set(i, t ? decouper(city, i, { matiere: 'muret', rang: rangDe(i), coupe: SOCLE_BOIS, tour: { rayon: t.r, seuil: TIENT }, face: t.face }) : i === BOIS.length + PETIT.length ? eternel(city, i) : decouper(city, i, { matiere: 'muret', rang: 0, coupe: 0 }));
   }
   return { city, tours: [PETIT[PETIT.length - 1].i] };
 };
@@ -211,7 +209,11 @@ function terrainDe(p: Plan): Terrain {
     pied: [cx - 8, cy - 3],
     plaques: [],
     roquettes: [],
-    rampes: [...p.rampes, ...AILLEURS, ...AILLEURS].slice(0, 5),
+    // (Quatre sur le plan, la grande du magasin, puis celles qui sortent du fossé, posées sur la muraille)
+    rampes: [...[...p.rampes, ...AILLEURS, ...AILLEURS].slice(0, 5), ...p.sorties.map((d): [number, number, number] => {
+      const [a, r] = [(d * Math.PI) / 180, FORT.demi + 0.9 - RAMPE.long / 2];
+      return [FORT.x + Math.cos(a) * r, FORT.y + Math.sin(a) * r, a];
+    })],
     plan: p,
     camp: p.camp,
     tentes: [[17, 19], [20, 7], [21, -6], [16, -19]].map(([x, y]) => [cx + x, cy + y]),

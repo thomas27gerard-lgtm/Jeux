@@ -96,8 +96,22 @@ export abstract class Engin {
   }
 }
 
-/** Le bulldozer : son corps, et sa lame (m, dans son repère : milieu et taille de chaque boîte pour la physique). */
-export const BULL = {
+/** Une boîte d'un engin, dans son repère (m) : son milieu et sa taille. */
+interface BoiteBull {
+  au: readonly [number, number, number];
+  taille: readonly [number, number, number];
+}
+interface MesuresBull {
+  taille: readonly [number, number, number];
+  boites: readonly BoiteBull[];
+  leve: number;
+  devant: { au: number; long: number; large: number };
+  corps: readonly [number, number, number];
+  lame: readonly [number, number, number];
+  modele: [number, number, number];
+}
+/** Le grand, de « Démolition à 6 » : une lame rallongée, avec deux joues. */
+const GRAND_BULL: MesuresBull = {
   taille: [7.2, 9.3, 4.4],
   /** Les boîtes : le corps, la lame, ses deux joues (qui montent avec elle). */
   boites: [
@@ -109,7 +123,28 @@ export const BULL = {
   /** De combien la lame monte (m), et son milieu devant l'engin, longueur et largeur de ce qu'elle touche. */
   leve: 2.2,
   devant: { au: 4.3, long: 3.8, large: 10 },
-} as const;
+  /** Ce qui bute contre les murs [milieu devant l'engin, longueur, largeur] ; l'échelle du modèle. */
+  corps: [-0.4, 5.4, 5.2],
+  lame: [4.2, 2.8, 9.3],
+  modele: [2.45, 1.75, 1.75],
+};
+/** Celui du « Jeu du château » : petit comme le tout premier, sans les joues. (Les améliorations le feront grandir.) */
+const PETIT_BULL: MesuresBull = {
+  taille: [5.4, 4.6, 3.3],
+  boites: [
+    { au: [-0.3, 0, 1.3], taille: [4.2, 3.4, 2.3] },
+    { au: [2.35, 0, 0.85], taille: [0.4, 4.6, 1.7] },
+    { au: [2.75, 2.2, 0.75], taille: [0.8, 0.2, 1.5] },
+    { au: [2.75, -2.2, 0.75], taille: [0.8, 0.2, 1.5] },
+  ],
+  leve: 1.6,
+  devant: { au: 3.1, long: 2.8, large: 5.4 },
+  corps: [-0.3, 4.2, 3.4],
+  lame: [2.7, 1.2, 4.6],
+  modele: [1.6, 1.32, 1.35],
+};
+/** Le bulldozer : son corps, et sa lame. */
+export const BULL = CHATEAU ? PETIT_BULL : GRAND_BULL;
 
 /** L'angle des bras de la lame (rad), en bas et en haut. */
 const LAME = [0.08, 0.62];
@@ -125,9 +160,9 @@ export class Bulldozer extends Engin {
     super();
     if (MODELES.bulldozer) {
       // Élargi : il a la taille de l'ancien engin en cubes
-      const m = copie(MODELES.bulldozer, [2.45, 1.75, 1.75], teinte);
+      const m = copie(MODELES.bulldozer, BULL.modele, teinte);
       this.object.add(m, this.ailes);
-      this.rallonges(couleur);
+      if (!CHATEAU) this.rallonges(couleur);
       this.piston = new Piece(m, 'Piston');
       return;
     }
@@ -618,6 +653,8 @@ export class Remorque extends Rampe {
   par = -1;
   /** Détruite, elle revient au camp dans `retour` s ; -1 : elle est là. */
   retour = -1;
+  /** Livrée par avion : à combien de mètres du sol elle pend encore ; -1 : l'avion n'est pas là, on ne la voit pas. */
+  air = 0;
   /** Sa barre, ses roues, ses feux : cachés tant qu'elle n'est qu'un fantôme. */
   private readonly chassis = new THREE.Group();
   /** Son allure (m/s). */
@@ -681,7 +718,8 @@ export class Remorque extends Rampe {
     this.tremble = Math.max(0, this.tremble - 1 / 60);
     const loin = this.avant.distanceTo(this.position) > 6;
     this.object.position.lerpVectors(this.avant, this.position, loin ? 1 : alpha);
-    this.object.position.z += Math.sin(this.tremble * 70) * 0.1 * this.tremble;
+    this.object.position.z += Math.sin(this.tremble * 70) * 0.1 * this.tremble + Math.max(0, this.air);
+    this.object.visible = this.air >= 0;
     this.object.rotation.z = this.capAvant + angle(this.heading - this.capAvant) * (loin ? 1 : alpha);
     const v = (this.position.x - this.avant.x) * Math.cos(this.heading) + (this.position.y - this.avant.y) * Math.sin(this.heading);
     if (!loin) this.roule += v / 0.42;

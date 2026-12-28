@@ -26,6 +26,8 @@ export interface Plan {
   departs: [number, number][];
   /** Les rampes permanentes : rien ne les détruit. */
   rampes: Pose[];
+  /** Les rampes pour ressortir du fossé, entre le château et sa muraille : vers où (degrés, 0 vers le camp). */
+  sorties: number[];
   /** Les arbres un par un, et les bosquets. */
   arbres: [number, number][];
   forets: [number, number][];
@@ -35,6 +37,8 @@ export interface Plan {
   murs: [number, number][][];
   /** Des archers à pied, qui gardent le chemin du château : on leur roule dessus. */
   gardes: [number, number][];
+  /** Ceux qui surgissent sur le chemin du trou, quand il faut y pousser les débris. */
+  embuscade?: [number, number][];
   /** Où le trou s'ouvrira, où le bulldozer est livré, et d'où sortent les cavaliers. */
   trou?: [number, number];
   bulldozer?: [number, number];
@@ -54,11 +58,12 @@ export const PLANS: Plan[] = [
     limite: 160,
     chateau: { tours: [55, -55], echelle: 0.8 },
     tours: [[26, 14]],
-    archers: [[0, 'normal']],
+    archers: [[0, 'normal'], [1, 'normal'], [2, 'normal']],
     gardes: [],
     camp: [122, 14],
     departs: [[106, 5], [106, 23]],
     rampes: [[52, 14, PI], [-48, 41, PI + rad(30)], [-54, -5, PI - rad(25)], [-48, 14, PI]],
+    sorties: [125, -125],
     arbres: [[29, 1], [47, 28], [83, 3]],
     forets: [[10, -48], [-20, 78], [92, -42], [55, 66]],
     boue: [[4, 13]],
@@ -73,10 +78,12 @@ export const PLANS: Plan[] = [
     chateau: { tours: [60, 180, -60], echelle: 0.95 },
     tours: [[45, -37], [-10, 13]],
     archers: [],
-    gardes: [[-30, 4], [-33, 9], [-30, 14], [-34, 19], [-30, 24], [-37, 13]],
+    gardes: [[-30, 4], [-33, 9], [-30, 14], [-34, 19], [-30, 24], [-37, 13], [-38, 5], [-39, 22], [-42, 9], [-42, 17], [-34, -1], [-33, 30], [-44, 2], [-45, 25], [-40, -4], [-38, 31], [-46, 13], [-29, 34]],
+    embuscade: [[54, -13], [48, -11], [60, -12], [51, -6], [57, -5], [45, -4], [64, -5], [54, 0], [48, 1], [61, 1]],
     camp: [146, -36],
     departs: [[127, -46], [127, -28]],
     rampes: [[72, -37, PI]],
+    sorties: [120, -120],
     arbres: [],
     forets: [],
     boue: [],
@@ -85,7 +92,7 @@ export const PLANS: Plan[] = [
       ligne([[29, 69], [33, 62], [35, 53], [36, 46], [35, 39]]),
       ligne([[-111, 61], [-110, 50], [-111, 41], [-112, 30], [-113, 15], [-111, 3], [-109, -4], [-103, -11]]),
     ],
-    trou: [70, -72],
+    trou: [60, 17],
     bulldozer: [127, -3],
     etapes: ['tour', 'trou', 'magasin', 'colis', 'debris', 'tour', 'chateau'],
   },

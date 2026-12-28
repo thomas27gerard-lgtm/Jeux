@@ -10,7 +10,7 @@ import { BULL, Bulldozer, GRANDE, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe, Remo
 import { Equipement, LAME, LEURRE, PELLE } from './equipement.ts';
 import { CLEARANCE, sweep } from './moteur/car.ts';
 import { CHATEAU } from './jeu.ts';
-import { FORT } from './batiments.ts';
+import { DOME, dansLeDome } from './dome.ts';
 import { Flames } from './moteur/flames.ts';
 import type { CityPhysics } from './moteur/physics.ts';
 import { SkidMarks } from './moteur/skids.ts';
@@ -85,14 +85,16 @@ export interface Monde {
   lourd(i: number): void;
   /** L'engin bute contre le bouclier bleu. */
   bouclier(i: number, at: THREE.Vector3, vitesse: number): void;
+  /** Une voiture se cogne au dôme du château. */
+  dome(i: number, at: THREE.Vector3, vitesse: number): void;
   /** Une voiture est tombée dans la zone bleue : elle repart du départ. */
   renvoyer(i: number, at: THREE.Vector3): void;
   /** Une plaque de boost, une roquette ramassée. */
   elan(i: number, quoi: 'plaque' | 'roquette'): void;
   /** Impossible de la dégager : elle explose, et une neuve attend au départ. */
   exploser(i: number, at: THREE.Vector3): void;
-  /** Elle ressort toute seule de l'enceinte du petit château. */
-  sortir(i: number): void;
+  /** Coincée dans une tour, elle vient d'être reposée un peu en arrière. */
+  degagee(i: number): void;
   avale(i: number): void;
   /** Un engin d'un autre joueur est bousculé. */
   bousculer(i: number, dx: number, dy: number, vx: number, vy: number): void;
@@ -110,8 +112,6 @@ interface Etat {
   toit: number;
   /** Depuis quand (s) elle est coincée dans la tour, ou perchée sans bouger ; et le temps qui reste pour s'en dégager. */
   coince: number;
-  /** Depuis quand (s) elle est enfermée derrière la muraille du petit château. */
-  enclos: number;
   perche: number;
   /** En l'air pour la dernière fois ; son dernier choc contre un mur (s). */
   air: number;
@@ -149,14 +149,15 @@ const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** L'emprise au sol : arrière, avant, demi-largeur (m). */
-const BULL_RECT = [-3, 5.4, 4.5] as const;
+const BULL_RECT = CHATEAU ? ([-2.4, 3.2, 2.3] as const) : ([-3, 5.4, 4.5] as const);
 const GRUE_RECT = [-4.4, 4.4, 1.9] as const;
 const BELIER_RECT = [-3.4, 5.2, 1.6] as const;
 /** Ce qu'on laisse mordre sur le bouclier avant de cogner (m) : frôler ne gêne pas. */
 const FROLE = 0.25;
 
 export class Parc {
-  readonly rampes = RAMPES.map((_, k) => CHATEAU ? new Rampe(false, k === 4 ? GRANDE : undefined) : new Rampe(k === 2));
+  /** (Au « Jeu du château » : les quatre du plan, la grande du magasin, et les deux qui sortent du fossé.) */
+  readonly rampes = CHATEAU ? Array.from({ length: 7 }, (_, k) => new Rampe(false, k === 4 ? GRANDE : undefined)) : RAMPES.map((_, k) => new Rampe(k === 2));
   /** Les remorques mini-rampes, achetées au château ; à un bout du monde tant qu'elles ne le sont pas. */
   readonly remorques = REMISE.map(() => new Remorque());
   private slotsRemorques: number[] = [];
@@ -174,7 +175,7 @@ export class Parc {
   readonly belier = new VoitureBelier();
   readonly pietons = [0, 1, 2, 3, 4, 5].map((k) => new Pieton(k));
   readonly tous: Machine[] = [...this.voitures, this.grue, ...this.bulls, this.belier, ...this.pietons];
-  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, coince: 0, enclos: 0, perche: 0, air: -9, toc: -9, degage: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetQuand: 0, jetAu: null, jet: 0, garee: 0 }));
+  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, coince: 0, perche: 0, air: -9, toc: -9, degage: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetQuand: 0, jetAu: null, jet: 0, garee: 0 }));
   readonly flammes = this.voitures.map(() => new Flames(2));
   readonly feux = this.voitures.map(() => new Flames(1));
   readonly traces = this.voitures.map(() => new SkidMarks(2));
@@ -207,7 +208,7 @@ export class Parc {
       this.etats[i].cible = null;
     });
     this.rampes.forEach((r, k) => {
-      const [x, y, cap] = this.verrous.has(GRUE_I) ? [900, 800 + 20 * k, 0] : RAMPES[k];
+      const [x, y, cap] = this.verrous.has(GRUE_I) ? [900, 800 + 20 * k, 0] : (RAMPES[k] ?? [900, 800 + 20 * k, 0]);
       r.place(x, y, cap);
       r.object.position.copy(r.position);
       r.object.rotation.z = cap;
@@ -244,7 +245,26 @@ export class Parc {
     if (m instanceof Voiture || m instanceof VoitureBelier) m.gel = 0;
     if (m instanceof Bulldozer) m.leve = 0;
     if (m instanceof Grue) Object.assign(m, { fleche: 0.6, portee: 12, crochet: 9 });
-    Object.assign(e, { vz: 0, vol: false, toit: 0, coince: 0, enclos: 0, perche: 0, air: -9, toc: -9, degage: 0, mort: absent ? JAMAIS : 0, tombe: false, charge: 0, cible: null, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetAu: null, garee: 0 });
+    Object.assign(e, { vz: 0, vol: false, toit: 0, coince: 0, perche: 0, air: -9, toc: -9, degage: 0, mort: absent ? JAMAIS : 0, tombe: false, charge: 0, cible: null, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetAu: null, garee: 0 });
+  }
+  /** Reposée au sol, un peu en arrière de là où elle regarde, là où rien ne la touche ; au pire, au départ. */
+  private reculer(i: number, c: Voiture): void {
+    const { x, y } = c.position;
+    const cap = c.heading;
+    for (let d = 7; d < 24; d++)
+      for (const ecart of [0, 0.35, -0.35, 0.8, -0.8]) {
+        const [u, v] = [x - Math.cos(cap + ecart) * d, y - Math.sin(cap + ecart) * d];
+        if (Math.hypot(u, v) > LIMITE - 6 || this.gene(u, v, cap)) continue;
+        c.place(u, v, cap);
+        return;
+      }
+    this.auDepart(i);
+  }
+  /** Une voiture posée là toucherait un mur, une rampe ou un autre engin. */
+  private gene(x: number, y: number, cap: number): boolean {
+    return dansLeDome(x, y, 0, 3) > 0 || sweep(this.monde.city, x, y, cap, [TAILLE[0] + 1, TAILLE[1] + 1, TAILLE[2]], 0.05).length > 0
+      || [...this.rampes, ...this.remorques].some((r) => Math.hypot(r.position.x - x, r.position.y - y) < 8)
+      || this.tous.some((m, k) => k < ENGINS && m.object.visible && m.position.z < 2 && Math.hypot(m.position.x - x, m.position.y - y) > 0.5 && Math.hypot(m.position.x - x, m.position.y - y) < 4);
   }
   /** Cet engin fait partie du niveau. */
   existe(i: number): boolean {
@@ -441,6 +461,17 @@ export class Parc {
       this.circuits[i].world.step(h);
       c.apres(h);
       if (e.degage > 0) continue;
+      // Le dôme du château : on s'y cogne comme à un mur
+      if (dansLeDome(c.position.x, c.position.y, c.position.z, 1.8) > dansLeDome(avant.x, avant.y, avant.z, 1.8)) {
+        bute = true;
+        const v = Math.hypot(c.velocity.length(), c.vz);
+        if (v > 1.5 && this.temps - e.toc > 0.4) {
+          e.toc = this.temps;
+          this.monde.dome(i, c.position.clone().add(new THREE.Vector3(c.forward.x * 2, c.forward.y * 2, 0.7)), v);
+        }
+        c.rebondir(avant);
+        break;
+      }
       const touche = touches();
       if (touche.length > dedans && !this.percuter(i, c, touche)) {
         bute = true;
@@ -462,28 +493,34 @@ export class Parc {
     if (c.cogne > 2.5) this.monde.bouclier(i, new THREE.Vector3(c.position.x + Math.cos(c.heading) * 2, c.position.y + Math.sin(c.heading) * 2, c.position.z + 0.7), c.cogne);
     c.cogne = 0;
     const { x, y, z } = c.position;
-    // Coincée dans la tour : elle recule toute seule et retombe. Perchée pour de bon : elle explose
     const lente = Math.hypot(c.velocity.length(), c.vz) < 1.8;
-    const retenue = (bute || dedans > 0) && lente && e.degage <= 0 && (z > 0.8 || k.gaz !== 0);
-    e.coince = retenue ? e.coince + dt : Math.max(0, e.coince - dt * 2);
-    if (e.coince > (z > 0.8 && !c.auSol ? 0.45 : 1.5)) {
-      e.coince = 0;
-      e.degage = 1.6;
-    }
-    e.perche = z > 1.2 && lente && !c.surRampe ? e.perche + dt : Math.max(0, e.perche - dt * 0.7);
-    if (e.perche > 4.5) {
-      this.monde.exploser(i, new THREE.Vector3(x, y, z + 0.7));
-      this.hors(i, 1.6);
-      e.perche = 0;
-      return;
-    }
-    // Enfermée derrière la muraille du petit château, qui n'a pas de porte : elle repart toute seule du départ
-    const dedansMur = CHATEAU && z < 1.2 && c.auSol && Math.hypot(x - FORT.x, y - FORT.y) < FORT.demi - 0.5;
-    e.enclos = dedansMur ? e.enclos + dt : 0;
-    if (e.enclos > 3) {
-      this.monde.sortir(i);
-      this.auDepart(i);
-      return;
+    const { fragiles } = this.monde.city;
+    if (fragiles) {
+      // Dans une tour du château, perchée dessus ou accrochée à son mur : elle est reposée un peu en arrière
+      const dedansTour = [...fragiles.values()].some((f) => f.tour && Math.hypot(x - f.x, y - f.y) < 0.75 * f.rayon);
+      const prise = lente && !c.surRampe && (dedansTour || z > 1.2 || (z > 0.6 && (bute || dedans > 0)) || (dedans > 0 && k.gaz !== 0));
+      e.coince = prise ? e.coince + dt : Math.max(0, e.coince - dt * 2);
+      if (e.coince > 1.1) {
+        e.coince = 0;
+        this.reculer(i, c);
+        this.monde.degagee(i);
+        return;
+      }
+    } else {
+      // Coincée dans la tour : elle recule toute seule et retombe. Perchée pour de bon : elle explose
+      const retenue = (bute || dedans > 0) && lente && e.degage <= 0 && (z > 0.8 || k.gaz !== 0);
+      e.coince = retenue ? e.coince + dt : Math.max(0, e.coince - dt * 2);
+      if (e.coince > (z > 0.8 && !c.auSol ? 0.45 : 1.5)) {
+        e.coince = 0;
+        e.degage = 1.6;
+      }
+      e.perche = z > 1.2 && lente && !c.surRampe ? e.perche + dt : Math.max(0, e.perche - dt * 0.7);
+      if (e.perche > 4.5) {
+        this.monde.exploser(i, new THREE.Vector3(x, y, z + 0.7));
+        this.hors(i, 1.6);
+        e.perche = 0;
+        return;
+      }
     }
     // Le dessus du bouclier ne porte pas : elle passe au travers et repart aussitôt du départ. (La cage monte jusqu'en
     // haut et on y entre par ses trous : là, c'est en touchant le bas)
@@ -584,9 +621,11 @@ export class Parc {
       if (s === undefined) obsidienne++;
       else compte.set(s, (compte.get(s) ?? 0) + 1);
     }
-    const [s0, n0] = [...compte].reduce((m, x) => (x[1] > m[1] ? x : m), [-1, 0]);
+    const [s0] = [...compte].reduce((m, x) => (x[1] > m[1] ? x : m), [-1, 0]);
+    const n0 = [...compte.values()].reduce((n, x) => n + x, 0);
     const fort = v > TROP_LENT;
-    if (this.temps - e.toc < (fort ? 0.35 : 0.7)) return true;
+    // (Une seule brèche par saut : prise dans la tour, elle rebondit sans tout casser)
+    if (this.temps - e.toc < (fort ? 1.3 : 0.7)) return true;
     if (v > 2) e.toc = this.temps;
     const cogner = (quoi: Matiere) => {
       if (v > 2) this.monde.heurt(i, nez, v, false, quoi);
@@ -608,8 +647,7 @@ export class Parc {
       this.monde.gardee(i);
       return true;
     }
-    const double = c.allumee || this.temps - e.plaque < 2 || this.temps - e.air < 0.5;
-    const { nets, voisins } = front(f, compte, nez.toArray(), [dx, dy], double ? 4 : 2);
+    const { nets, voisins } = front(f, compte, nez.toArray(), [dx, dy], c.allumee ? 4 : 2);
     this.monde.frapper([...nets.map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.map((s): Coup => [t, s, 0, COUP + AMELIORATIONS.chocs, 0, 0, 6])], i);
     this.monde.heurt(i, nez, v, false, 'gris');
     return true;
@@ -687,9 +725,9 @@ export class Parc {
     b.leve = borne(b.leve + k.b * dt * 0.9, 0, 1);
     const boite = (de: number, long: number, large: number, haut = 0) => {
       const f = b.forward;
-      return sweep(city, b.position.x + f.x * de, b.position.y + f.y * de, b.heading, [long, large, 2.3], b.position.z + haut);
+      return sweep(city, b.position.x + f.x * de, b.position.y + f.y * de, b.heading, [long, large, CHATEAU ? 1.7 : 2.3], b.position.z + haut);
     };
-    const debout = () => [...boite(-0.4, 5.4, 5.2), ...boite(4.2, 2.8, 9.3, b.leve * BULL.leve)];
+    const debout = () => [...boite(...BULL.corps), ...boite(...BULL.lame, b.leve * BULL.leve)];
     const dedans = debout().length;
     b.avancer(dt, k.gaz, k.tourne, ((k.boost ? 10 : 8) + (DEHORS ? 4 : 0) + 3 * AMELIORATIONS.bull) * force, 1.05);
     this.buter(i, b, BULL_RECT);
@@ -701,7 +739,7 @@ export class Parc {
       if (b.position.z < FOND) return this.perdre(i, e);
     } else {
       e.vz = 0;
-      if (chute - b.position.z > 0.4 || this.surRampe(b.position, b.heading, 6, 5)) return b.undo();
+      if (chute - b.position.z > 0.4 || this.surRampe(b.position, b.heading, CHATEAU ? 4.6 : 6, CHATEAU ? 3.4 : 5)) return b.undo();
       b.position.z = Math.max(0, chute);
     }
     const touche = debout();
@@ -861,11 +899,12 @@ export class Parc {
   livrer(n: number): void {
     this.rampes[3 + n]?.place(...LIVRAISON[n]);
   }
-  livrerRemorque(n: number): void {
+  livrerRemorque(n: number, parAvion = false): void {
     const r = this.remorques[n];
     if (!r) return;
     r.blocs = 0xffffffff;
     r.retour = -1;
+    r.air = parAvion ? -1 : 0;
     r.place(...REMISE[n]);
   }
   private lacher(): void {
@@ -944,6 +983,11 @@ export class Parc {
   }
   private limites(m: Machine, dt: number): void {
     const { x, y } = m.position;
+    if (!(m instanceof Voiture) && dansLeDome(x, y, 0, m instanceof Pieton ? 0.4 : 3)) {
+      const [d, R] = [Math.hypot(x - DOME.x, y - DOME.y) || 1, DOME.r + (m instanceof Pieton ? 0.4 : 3)];
+      m.position.x = DOME.x + ((x - DOME.x) * R) / d;
+      m.position.y = DOME.y + ((y - DOME.y) * R) / d;
+    }
     const r = Math.hypot(x, y);
     if (r > LIMITE) {
       m.position.x *= LIMITE / r;
@@ -1120,7 +1164,7 @@ export class Parc {
         if (lame) return { m, bull, u0: -2.4, u1: PELLE.au + PELLE.aile + Math.min(3.5, m.velocity.length() * 0.12), v: lame, z: 1.6 };
         const v = voiture ? Math.min(3.5, m.velocity.length() * 0.12) : 0.4;
         if (m instanceof Pieton) return { m, bull, u0: -0.4, u1: 2.1, v: 1.5, z: 1.6 };
-        return bull ? { m, bull, u0: -3.3, u1: BULL.devant.au + BULL.devant.long / 2, v: BULL.devant.large / 2, z: BULL.taille[2] } : { m, bull, u0: voiture ? -2.4 : -5, u1: (voiture ? 2.4 : 5.4) + v, v: voiture ? 1.4 : 2.5, z: 1.6 };
+        return bull ? { m, bull, u0: CHATEAU ? -2.5 : -3.3, u1: BULL.devant.au + BULL.devant.long / 2, v: BULL.devant.large / 2, z: BULL.taille[2] } : { m, bull, u0: voiture ? -2.4 : -5, u1: (voiture ? 2.4 : 5.4) + v, v: voiture ? 1.4 : 2.5, z: 1.6 };
       });
     const out: number[] = [];
     if (!zones.length) return out;

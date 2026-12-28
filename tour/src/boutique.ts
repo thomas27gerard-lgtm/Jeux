@@ -18,6 +18,8 @@ export interface Article {
   /** Une petite scène en boucle (public/apercus/<film>.webm), montrée quand la souris passe dessus. */
   apercu?: { film: string; dit: string };
 }
+/** Combien de débris (cubes) dans le trou paient la petite rampe mobile, qui ouvre la suite. */
+export const DEBRIS = 2000;
 export const ARTICLES: Article[] = [
   { nom: 'Booster', signe: '🚀', dit: 'Maj : une fusée au dos de toutes les voitures', prix: [250], cle: 'booster', palier: 2 },
   { nom: 'Propulseurs d’air', signe: '💨', dit: 'En plein saut, les flèches poussent', prix: [350], cle: 'air', palier: 2, apres: 0 },
@@ -27,7 +29,7 @@ export const ARTICLES: Article[] = [
   { nom: 'Pare-chocs lourds', signe: '💥', dit: 'Chaque choc abîme un tiers de plus', prix: [500, 900, 1400], cle: 'chocs', palier: 2 },
   { nom: 'Moteur de bulldozer', signe: '🚜', dit: 'Les bulldozers vont plus vite', prix: [300, 600], cle: 'bull', palier: 1, apres: 9 },
   { nom: 'Bélier renforcé', signe: '🪵', dit: 'Il résiste mieux et frappe plus fort', prix: [500, 1000], cle: 'belier', palier: 4 },
-  { nom: CHATEAU ? 'Petite rampe mobile' : 'Remorque-rampe', signe: '🛞', dit: CHATEAU ? 'F : l’accrocher à ta voiture ou la lâcher là où il faut sauter' : 'F : l’accrocher ; un ami saute dessus', prix: CHATEAU ? [400, 500] : [150, 500], palier: 1, apercu: { film: 'rampe', dit: 'Elle se joue à deux : une voiture tire la rampe vers la cible, une autre arrive derrière à fond, monte dessus et saute. Seul, lâche-la (F) à quatre voitures du mur, recule, et fonce.' } },
+  { nom: CHATEAU ? 'Petite rampe mobile' : 'Remorque-rampe', signe: '🛞', dit: CHATEAU ? 'F : l’accrocher à ta voiture ou la lâcher là où il faut sauter' : 'F : l’accrocher ; un ami saute dessus', prix: CHATEAU ? [DEBRIS, 500] : [150, 500], palier: 1, apercu: { film: 'rampe', dit: 'Elle se joue à deux : une voiture tire la rampe vers la cible, une autre arrive derrière à fond, monte dessus et saute. Seul, lâche-la (F) à quatre voitures du mur, recule, et fonce.' } },
   { nom: 'Chasse-neige', signe: '🧹', dit: 'X : une lame devant ta voiture', prix: [150, 450, 900], cle: 'lame', palier: 1 },
   { nom: 'Voiture piégée', signe: '🧨', dit: 'X : l’un fonce, son passager fait tout sauter', prix: [200], cle: 'bombe', palier: 3 },
   { nom: 'Grosse charge', signe: '☢️', dit: 'La voiture piégée explose plus loin', prix: [500, 1000], cle: 'charge', palier: 3, apres: 10 },
@@ -54,7 +56,7 @@ export const prix = (k: number): number | null => ARTICLES[k].prix[ARTICLES[k].s
 /** Ce qui empêche de l'acheter : sa phase, la case d'avant, ou il est au maximum. */
 export function bloque(k: number): 'phase' | 'avant' | 'plein' | null {
   const { palier, apres } = ARTICLES[k];
-  return !vendu(k) || !ARBRE.magasin || palier > ARBRE.phase ? 'phase' : CHATEAU && k !== BULLDOZER && !achats[BULLDOZER] ? 'avant' : apres !== undefined && !achats[apres] ? 'avant' : prix(k) === null ? 'plein' : null;
+  return !vendu(k) || !ARBRE.magasin || palier > ARBRE.phase ? 'phase' : CHATEAU && k !== BULLDOZER && !achats[BULLDOZER] ? 'avant' : CHATEAU && k === GRANDE_RAMPE && !achats[REMORQUES] ? 'avant' : apres !== undefined && !achats[apres] ? 'avant' : prix(k) === null ? 'plein' : null;
 }
 /** Les cases qu'on peut viser, dans l'ordre des touches 1 à 9. */
 export const ouvertes = (): number[] => rangees().flat().filter((k) => !bloque(k)).slice(0, 9);
@@ -77,7 +79,7 @@ export function acheter(k: number, parc: Parc, neuf = true): void {
   const n = achats[k]++;
   const { cle } = ARTICLES[k];
   if (cle) AMELIORATIONS[cle] = achats[k];
-  if (k === REMORQUES) parc.livrerRemorque(n);
+  if (k === REMORQUES) parc.livrerRemorque(n, CHATEAU && neuf && !n);
   if (k === GRANDE_RAMPE) parc.grandir();
   if (!neuf) return;
   if (k === 0) for (const c of parc.voitures) c.roquette = 3;

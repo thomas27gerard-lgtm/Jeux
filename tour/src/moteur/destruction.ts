@@ -34,6 +34,8 @@ export interface Hit {
   wear?: [number, number, number];
   /** (Démolition à 6) Brings the wooden tower `fell` (an object) down: it breaks above its stone foot and tips over. */
   fell?: number;
+  /** (Démolition à 6) Everything still standing of this building breaks loose. */
+  raze?: number;
 }
 
 /** How fast a cut piece starts to tip (rad/s). */
@@ -85,7 +87,7 @@ export function within(city: City, at: ArrayLike<number>, reach: number, ram = f
 }
 
 /** What `hit` breaks: a castle building is only broken by whole sections (`wear`), or all of it at once (`fell`). */
-function struck(city: City, { at, radius, ram, wear, fell }: Hit): number[] {
+function struck(city: City, { at, radius, ram, wear, fell, raze }: Hit): number[] {
   const fixed = (l: ArrayLike<number>) => Array.from(l).filter((v) => v >= 0 && city.state[v] === State.Fixed);
   if (fell !== undefined) {
     const b = city.buildings[fell];
@@ -93,6 +95,7 @@ function struck(city: City, { at, radius, ram, wear, fell }: Hit): number[] {
     const cut = city.fragiles!.get(fell)!.coupe * layer;
     return fixed(b.cells.subarray(cut, cut + 3 * layer));
   }
+  if (raze !== undefined) return fixed(city.buildings[raze].cells);
   if (wear) {
     const [i, s, level] = wear;
     const l = fixed(city.fragiles?.get(i)?.sections[s] ?? []);

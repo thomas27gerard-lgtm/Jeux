@@ -52,8 +52,6 @@ export interface Fragile {
   matieres: Solide[];
   /** A tower: it falls once it is dug out enough (casse.ts `sape`). */
   tour: boolean;
-  /** Its weak blocks, already damaged (yellow or red) from the start. */
-  faibles: number[];
   /** Each block's row, and how many voxels each row had. */
   rangees: Uint8Array;
   pleines: number[];
@@ -63,6 +61,8 @@ export interface Fragile {
   seuil: number;
   /** How far it reaches from its middle (m). */
   rayon: number;
+  /** Jusqu'où va le vide au milieu (m) : là, il n'y a que le pilier et les planchers. */
+  creux: number;
   /** How worn each is, in points: 0 whole, 255 broken. */
   niveaux: Uint8Array;
   x: number;

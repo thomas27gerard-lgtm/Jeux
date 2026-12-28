@@ -34,3 +34,5 @@ Le siège du château (Freesound, tous CC0), recoupés :
 
 Les pneus qui glissent (Freesound, CC0), découpés en boucles et adoucis :
 - glisse1 à glisse3 : craigsmith, « S36-15 Car skids; dirt », https://freesound.org/s/675282/
+
+« livraison.wav » (la livraison par avion) : extrait de « Determined Pursuit (epic orchestra loop) », de Emma_MA, CC0, https://opengameart.org/content/determined-pursuit-epic-orchestra-loop

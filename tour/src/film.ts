@@ -10,20 +10,24 @@ export interface MondeFilm {
   ouvrir(): void;
   /** Le bulldozer est là. */
   livrer(): void;
+  /** La petite rampe pend à cette hauteur (m) sous son parachute ; 0 : posée. */
+  porter(haut: number): void;
+  /** L'air des livraisons, pour tant de secondes ; 0 : on l'arrête. */
+  musique(duree: number): void;
   secouer(force: number): void;
   poussiere(at: number[], force: number): void;
   etincelles(at: number[], n: number, vite: number): void;
   dire(gros: string, texte: string): void;
   confettis(): void;
-  son(quoi: 'gronde' | 'ouvre' | 'avion' | 'lache' | 'voile' | 'pose' | 'clac' | 'deplie' | 'corne', at: THREE.Vector3): void;
-  finie(): void;
+  son(quoi: 'gronde' | 'ouvre' | 'avion' | 'lache' | 'voile' | 'pose' | 'clac' | 'deplie' | 'corne' | 'ici', at: THREE.Vector3): void;
+  finie(quoi: 'trou' | 'colis' | 'rampe'): void;
 }
 /** Combien de temps (s) dure chaque scène. */
-export const DUREE = { trou: 6.4, colis: 13 } as const;
+export const DUREE = { trou: 6.4, colis: 15.5, rampe: 13.5 } as const;
 /** La caisse (m) : demi-longueur, demi-largeur, hauteur ; d'où l'avion la lâche. */
 const [LONG, LARGE, HAUT, CIEL] = [5.4, 5.2, 5.8, 44];
 /** Quand (s) : lâchée, posée, dépliée ; puis ses planches s'enfoncent. */
-const [LACHE, POSE, DEPLIE, RANGE] = [3, 8, 9.5, 17];
+const [LACHE, POSE, DEPLIE, RANGE] = [4.4, 9.8, 11.4, 20];
 const lisse = (t: number) => t * t * (3 - 2 * t);
 const borne = (t: number) => Math.max(0, Math.min(1, t));
 /** Tombe et rebondit deux fois. */
@@ -32,7 +36,7 @@ const rebond = (t: number) => (t < 0.6 ? (t / 0.6) ** 2 : t < 0.84 ? 1 - 0.11 * 
 export class Film {
   readonly object = new THREE.Group();
   /** La scène en cours. */
-  quoi: 'trou' | 'colis' | null = null;
+  quoi: 'trou' | 'colis' | 'rampe' | null = null;
   private t = 0;
   private readonly la = new THREE.Vector3();
   private readonly monde: MondeFilm;
@@ -54,13 +58,18 @@ export class Film {
     this.vider();
   }
   vider(): void {
+    if (this.quoi) this.monde.musique(0);
+    if (this.quoi === 'rampe') this.monde.porter(0);
     this.quoi = null;
     this.restes = false;
     this.avion.visible = this.caisse.visible = false;
     this.faits.clear();
   }
-  jouer(quoi: 'trou' | 'colis', x: number, y: number): void {
+  jouer(quoi: 'trou' | 'colis' | 'rampe', x: number, y: number): void {
     this.vider();
+    if (quoi !== 'trou') this.monde.musique(DUREE[quoi]);
+    // (La rampe pend telle quelle sous le parachute : pas de caisse)
+    for (const p of this.pans) p.parent!.visible = quoi !== 'rampe';
     this.quoi = quoi;
     this.t = 0;
     this.la.set(x, y, 0);
@@ -182,7 +191,7 @@ export class Film {
       regard.set(la.x, la.y, 1 - 2.5 * u);
       return true;
     }
-    if (this.quoi !== 'colis') return false;
+    if (this.quoi !== 'colis' && this.quoi !== 'rampe') return false;
     if (t < POSE + 0.5) {
       // D'en bas : l'avion passe, la caisse descend
       const z = this.caisse.visible ? this.caisse.position.z : CIEL;
@@ -193,7 +202,7 @@ export class Film {
     }
     const u = lisse(borne((t - POSE - 0.5) / 3.8));
     const a = 2.57 + 1.15 * u;
-    const r = 31.1 - 9.5 * u;
+    const r = (this.quoi === 'rampe' ? 0.72 : 1) * (31.1 - 9.5 * u);
     oeil.set(la.x + Math.cos(a) * r, la.y + Math.sin(a) * r, 5 + 5 * u);
     regard.set(la.x, la.y, 5 - 2.4 * u);
     return true;
@@ -204,10 +213,12 @@ export class Film {
     if (this.quoi === 'trou') this.trou();
     else this.colis(dt);
     if (this.quoi && this.t > DUREE[this.quoi]) {
-      this.restes = this.quoi === 'colis';
+      const quoi = this.quoi;
+      this.restes = quoi === 'colis';
       this.quoi = null;
       this.avion.visible = false;
-      this.monde.finie();
+      if (quoi === 'rampe') this.caisse.visible = false;
+      this.monde.finie(quoi);
     }
   }
   private trou(): void {
@@ -233,7 +244,11 @@ export class Film {
   }
   private colis(dt: number): void {
     const { t, la, monde, avion, caisse, voile } = this;
-    this.une('avion', 0, () => (monde.son('avion', la), monde.dire('LIVRAISON SPÉCIALE', 'Un avion arrive avec un gros colis…')));
+    const rampe = this.quoi === 'rampe';
+    // (Le parachute, plus petit pour la rampe ; et à quelle hauteur de la charge il s'attache)
+    const [e, attache] = rampe ? [0.6, 1.5] : [1, HAUT];
+    this.une('avion', 0, () => (monde.son('avion', la), rampe ? monde.dire('LA RAMPE ARRIVE', 'L’avion revient avec ta petite rampe mobile…') : monde.dire('LIVRAISON SPÉCIALE', 'Un avion arrive avec un gros colis…')));
+    if (rampe && t < LACHE) monde.porter(-1);
     avion.visible = !!this.quoi && t < DUREE.colis;
     const y = la.y + 42 * (t - LACHE - 0.15);
     avion.position.set(la.x, y, CIEL + 5 + 0.25 * Math.max(0, t - LACHE) ** 2);
@@ -242,7 +257,9 @@ export class Film {
     if (t < LACHE) return;
     this.une('lache', LACHE, () => {
       monde.son('lache', la);
-      caisse.visible = voile.visible = this.couvercle.visible = true;
+      caisse.visible = voile.visible = true;
+      this.couvercle.visible = !rampe;
+      voile.position.set(0, 0, attache);
       caisse.scale.setScalar(1);
       this.pans.forEach((p) => (p.rotation.x = 0));
     });
@@ -256,7 +273,8 @@ export class Film {
     const balance = vol * 0.13 * Math.sin(d * 2.1) * Math.min(1, z / 8);
     caisse.position.set(la.x + 6 * balance, la.y - 7 * Math.exp(-2.4 * d) * vol, z);
     caisse.rotation.set(0, balance, 0);
-    voile.scale.set(0.12 + 0.88 * ouvert, 0.12 + 0.88 * ouvert, 0.4 + 0.6 * ouvert);
+    voile.scale.set(0.12 + 0.88 * ouvert, 0.12 + 0.88 * ouvert, 0.4 + 0.6 * ouvert).multiplyScalar(e);
+    if (rampe) monde.porter(z);
     this.une('pose', POSE, () => {
       monde.son('pose', la);
       monde.secouer(1.4);
@@ -267,9 +285,20 @@ export class Film {
     const p = t - POSE;
     caisse.scale.z = this.faits.has('deplie') ? 1 : 1 - 0.14 * Math.exp(-p * 7) * Math.cos(p * 22);
     const affale = lisse(borne(p / 1.1));
-    voile.position.set(-11 * affale, 5 * affale, HAUT * (1 - affale) + 0.1);
-    voile.scale.set(1 + 0.15 * affale, 1 + 0.15 * affale, Math.max(0.02, 1 - affale));
+    voile.position.set((rampe ? 8 : -11) * affale, (rampe ? -7 : 5) * affale, attache * (1 - affale) + 0.1);
+    voile.scale.set(1 + 0.15 * affale, 1 + 0.15 * affale, Math.max(0.02, 1 - affale)).multiplyScalar(e);
     if (t > POSE + 2.6) voile.visible = false;
+    if (rampe) {
+      // Elle rebondit une fois sur ses roues, et la voilà
+      monde.porter(p < 0.55 ? 2.6 * p * (0.55 - p) * 4 : 0);
+      this.une('rebond', POSE + 0.55, () => (monde.son('clac', la), monde.secouer(0.6), monde.poussiere([la.x, la.y, 0.3], 24)));
+      this.une('rampe', POSE + 0.9, () => {
+        monde.son('ici', la);
+        monde.confettis();
+        monde.dire('LA RAMPE MOBILE !', 'Accroche-la à une voiture et emmène-la où tu veux');
+      });
+      return;
+    }
     // Clac, clac, clac : les verrous sautent, la caisse tressaute
     for (let k = 0; k < 3; k++) this.une(`c${k}`, POSE + 0.75 + k * 0.24, () => {
       monde.son('clac', la);

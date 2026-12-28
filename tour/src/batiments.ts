@@ -1,6 +1,5 @@
 // Les autres bâtiments à démolir : la maison de briques, le château de glace, les tours jumelles. En cubes de 25 cm ;
 // Mat.Rouge : le métal, très solide ; Mat.Jaune : le point faible (casse.ts le peint déjà abîmé).
-import type { Faible } from './casse.ts';
 import { CHATEAU, type Plan, PLANS } from './jeu.ts';
 import { Mat, type WorldBuilder } from './moteur/world.ts';
 
@@ -250,11 +249,11 @@ export const PORTE_I = 7;
 export const DONJON_I = 16;
 /** Ce qui penche avant de tomber, dans l'ordre de penche.ts (0 : rien) : les tours en bois, en pierre, du château, puis le donjon. */
 export const rangDe = (i: number): number => [...TOURS_PHASES.flat(), DONJON_I].indexOf(i) + 1;
-/** Le point faible de chaque tour en pierre : il regarde vers dehors, au-dessus de l'obsidienne ; celui du donjon, vers la porte, au ras du sol. */
-export function faibleDe(i: number): Faible {
-  if (i === DONJON_I) return { face: 0.25, z: 12, demi: 10, rayon: DONJON[0][2] };
+/** Le tour d'une tour en pierre : de quel côté elle regarde (rad), et son rayon (cubes). */
+export function tourDe(i: number): { face: number; rayon: number } {
+  if (i === DONJON_I) return { face: 0.25, rayon: DONJON[0][2] };
   const [x, y] = i < 7 ? [TOURS[i].x, TOURS[i].y] : [RONDE[i - 19][0] - FORT.x, RONDE[i - 19][1] - FORT.y];
-  return { face: Math.atan2(y, x), z: SOCLE + 9, demi: 8, rayon: i < 7 ? TOURS[i].r : 9 };
+  return { face: Math.atan2(y, x), rayon: i < 7 ? TOURS[i].r : 9 };
 }
 /** Le milieu de la porte (m). */
 export const LA_PORTE = [29, 14] as const;
@@ -265,7 +264,8 @@ export const TOURS_PHASES: number[][] = [];
 export const PETIT: { i: number; x: number; y: number; r: number; h: number; face: number }[] = [];
 /** Les archers : [x, y, hauteur du sol où ils se tiennent] (m) ; et de quel bâtiment (city.buildings) chacun dépend. */
 export const ARCHERS: [number, number, number][] = [];
-/** (-1 : à pied, par terre.) */
+/** (-1 : à pied, par terre ; EMBUSCADE : pareil, mais il ne surgit que plus tard.) */
+export const EMBUSCADE = -2;
 export const POSTE: number[] = [];
 /** Le genre de flèches de chaque archer. */
 export const TRAITS: Trait[] = [];
@@ -296,6 +296,11 @@ export function reglerPlan(plan?: Plan): void {
       POSTE.push(-1);
       TRAITS.push('normal');
     }
+    for (const [x, y] of plan.embuscade ?? []) {
+      ARCHERS.push([x, y, 0]);
+      POSTE.push(EMBUSCADE);
+      TRAITS.push('normal');
+    }
     return;
   }
   FORT.demi = 26;
@@ -316,7 +321,7 @@ export function reglerPlan(plan?: Plan): void {
 }
 reglerPlan(CHATEAU ? PLANS[0] : undefined);
 /** Combien d'archers au plus dans ce jeu. */
-export const ARCHERS_MAX = Math.max(8, ARCHERS.length);
+export const ARCHERS_MAX = CHATEAU ? 48 : ARCHERS.length;
 
 const [CLAIRE, GRISE, SOMBRE, DRAP, DORE] = [0xc9ccd0, 0xb3b7bd, 0x989da5, 0xa8231c, 0xd9a92e];
 /** Le toit d'une tour dit de loin quels archers la gardent : orange, le feu ; bleu glacier, le gel ; ardoise, les autres. */
@@ -605,8 +610,10 @@ export function petitChateau(w: WorldBuilder, plan: Plan): void {
     chaque(loin + 4, loin + 4, (x, y) => {
       const r = Math.abs(Math.hypot(x, y) - loin);
       if (r > 2.4) return;
-      const cran = Math.floor((Math.atan2(y, x) * loin) / 4 + 400) % 2;
-      for (let z = 0; z < MURAILLE; z++) if (r < (z < 4 ? 2.4 : 1.7)) put(x, y, z, Mat.Plaster, pierre(x, y, z));
+      // (Basse au bout des rampes qui en sortent ; du dehors, une voiture n'y passe toujours pas)
+      const bas = plan.sorties.some((d) => Math.abs(Math.sin(Math.atan2(y, x) - (d * Math.PI) / 180)) * loin < 13 && Math.cos(Math.atan2(y, x) - (d * Math.PI) / 180) > 0);
+      const cran = !bas && Math.floor((Math.atan2(y, x) * loin) / 4 + 400) % 2;
+      for (let z = 0; z < (bas ? 7 : MURAILLE); z++) if (r < (z < 4 ? 2.4 : 1.7)) put(x, y, z, Mat.Plaster, pierre(x, y, z));
       if (r < 1.7 && cran) for (let z = MURAILLE; z < MURAILLE + 2; z++) put(x, y, z, Mat.Plaster, pierre(x, y, z));
     }),
   );

@@ -175,3 +175,89 @@ window.etape = async (p) => {
   return jeu.ARBRE.phase;
 };
 window.cr = () => [...jeu.city.fragiles].filter(([, f]) => f.tour).map(([i]) => Math.round(100 * jeu.creuse(i))).join('/');
+/** Ce qui est cassé sur la tour `t` : blocs, cubes, blocs abîmés ; et la suite des sauts sur la rampe `k`, notée dans J. */
+window.bris = (t) => { const f = jeu.city.fragiles.get(t); let b = 0, c = 0, u = 0; f.niveaux.forEach((n, s) => { if (n === 255) { b++; c += f.sections[s].length; } else if (n) u++; }); return `${b}b ${c}c ${u}u`; };
+window.suite = async (t, k, n, ecart = 0) => { window.J = []; for (let a = 0; a < n && !jeu.abattues().includes(t); a++) { const r = jeu.parc.rampes[k]; const y = r.position.y; const s = await saut(k, 50, 5); J.push(`${Math.round(100 * jeu.creuse(t))}% ${bris(t)} @${s.slice(1, 3)}`); if (jeu.creuse(t) >= 1) await va(6); } J.push('fin ' + jeu.abattues().join()); };
+window.attends = async () => { for (let k = 0; k < 190 && !J.some((x) => String(x).startsWith('fin')); k++) await new Promise((r) => setTimeout(r, 200)); return JSON.stringify(J); };
+/** Joue le niveau 2 jusqu'à la scène demandée : la première tour tombe, le trou s'ouvre, le bulldozer est acheté. */
+window.voirTour = async (t, k) => { jeu.crediter(0); await suite(t, k, 20); };
+/** Attend (en temps de jeu) qu'une étape arrive, 40 s au plus par appel. */
+window.jusque = async (p, sec = 40) => { for (let a = 0; a < sec && jeu.ARBRE.phase < p; a++) await va(1); return [jeu.ARBRE.phase, jeu.film.quoi]; };
+/** Pousse les débris au bulldozer, passe après passe, de derrière la tour (tx, ty) jusqu'au trou (hx, hy) : points gagnés et durée (s de jeu) de chaque passe, retour compris. */
+window.pousse = async (tx, ty, hx, hy, passes = 6, i = 7) => {
+  const c = Math.atan2(hy - ty, hx - tx), [u, v] = [Math.cos(c), Math.sin(c)];
+  jeu.place(i);
+  let t = jeu.parc.temps;
+  for (let n = 0; n < passes; n++) {
+    const e = [0, 3.5, -3.5, 6.5, -6.5, 9, -9, 1.7, -1.7, 5, -5, 11, -11][n % 13];
+    const avant = jeu.mesures().avales ?? jeu.points?.();
+    const b = jeu.parc.tous[i];
+    // Il revient tout seul derrière le tas, à sa vitesse (on compte le trajet)
+    const de = [tx - u * 17 - v * e, ty - v * 17 + u * e];
+    const retour = n ? Math.hypot(b.position.x - de[0], b.position.y - de[1]) / 12 : 0;
+    jeu.placer(i, de[0], de[1], c, 0);
+    let fini = false;
+    for (let a = 0; a < 40 && !fini; a++) await va(0.5, () => {
+      const m = jeu.parc.tous[i];
+      const loin = Math.hypot(hx - m.position.x, hy - m.position.y);
+      const w = Math.atan2(hy - m.position.y, hx - m.position.x);
+      const d = Math.atan2(Math.sin(w - m.heading), Math.cos(w - m.heading));
+      fini ||= loin < 10.5;
+      jeu.force.set(i, { gaz: fini ? 0 : 1, tourne: Math.max(-1, Math.min(1, d * 2)), frein: false, boost: false, a: 0, b: 0, cap: 0 });
+    });
+    await va(1.5);
+    J.push(`${jeu.mesures().avales - avant} pts en ${Math.round(jeu.parc.temps - t + retour)} s`);
+    t = jeu.parc.temps;
+  }
+  jeu.force.delete(i);
+  J.push('fin ' + jeu.mesures().avales);
+};
+/** Où sont les débris : le meilleur couloir de 4,6 m vers le trou (hx, hy), sans passer sur le socle de la tour (tx, ty). */
+window.couloir = (tx, ty, hx, hy) => {
+  const l = [...jeu.physics.rubble].map((u) => [jeu.physics.rest[7 * u], jeu.physics.rest[7 * u + 1]]).filter(([x, y]) => Math.hypot(x - tx, y - ty) < 24);
+  let mieux = [0, 0, 0];
+  for (let a = 0; a < 360; a += 3) {
+    const c = (a * Math.PI) / 180, [u, v] = [Math.cos(c), Math.sin(c)];
+    let [n, loin] = [0, 0];
+    for (const [x, y] of l) if (Math.abs((x - hx) * v - (y - hy) * u) < 2.2 && (x - hx) * u + (y - hy) * v > 0) n++, (loin = Math.max(loin, (x - hx) * u + (y - hy) * v));
+    if (n > mieux[0]) mieux = [n, c, loin];
+  }
+  return [l.length, ...mieux];
+};
+window.pousse2 = async (tx, ty, hx, hy, passes = 6, i = 7) => {
+  jeu.place(i);
+  let t = jeu.parc.temps;
+  for (let n = 0; n < passes; n++) {
+    if (jeu.mesures().avales >= 2000) break;
+    const [total, prevu, c, loin] = couloir(tx, ty, hx, hy);
+    const avant = jeu.mesures().avales, b = jeu.parc.tous[i];
+    const de = [hx + Math.cos(c) * (loin + 5), hy + Math.sin(c) * (loin + 5)];
+    const retour = n ? Math.hypot(b.position.x - de[0], b.position.y - de[1]) / 12 + 2 : 0;
+    jeu.placer(i, de[0], de[1], c + Math.PI, 0);
+    let fini = false;
+    for (let a = 0; a < 40 && !fini; a++) await va(0.5, () => {
+      const m = jeu.parc.tous[i];
+      const d = Math.atan2(Math.sin(c + Math.PI - m.heading), Math.cos(c + Math.PI - m.heading));
+      fini ||= Math.hypot(hx - m.position.x, hy - m.position.y) < 16;
+      jeu.force.set(i, { gaz: fini ? 0 : 1, tourne: Math.max(-1, Math.min(1, d * 2)), frein: false, boost: false, a: 0, b: 0, cap: 0 });
+    });
+    await va(1.5);
+    J.push(`${jeu.mesures().avales - avant} pts (${prevu} devant, ${total} en tout) en ${Math.round(jeu.parc.temps - t + retour)} s`);
+    t = jeu.parc.temps;
+  }
+  jeu.force.delete(i);
+  J.push('fin ' + jeu.mesures().avales);
+};
+/** Le niveau 2 jusqu'aux débris : la tour tombe en douze sauts, le trou, le magasin, l'avion. Tout est noté dans J ; finit par « prêt ». */
+window.niveau2 = async () => {
+  await pret(); jeu.aller(1); await new Promise((r) => setTimeout(r, 4000)); jeu.place(0); jeu.siege.recharges.fill(1e9);
+  await suite(0, 0, 24); J.pop();
+  await jusque(3); jeu.acheter(15); await jusque(5); jeu.siege.recharges.fill(1e9); await va(1);
+  J.push('prêt : ' + jeu.mesures().gravats + ' débris');
+};
+/** Des sauts sur la petite rampe mobile jusqu'à ce que la tour `t` tombe. */
+window.suiteMini = async (t, x, y, d, cap, n = 20) => { window.J = []; for (let a = 0; a < n && !jeu.abattues().includes(t); a++) { const l = await mini(x, y, d, cap, 45, 6); J.push(`${Math.round(100 * jeu.creuse(t))}% ${bris(t)} @${l.slice(1, 4)}`); if (jeu.creuse(t) >= 1) await va(6); } J.push('fin ' + jeu.abattues().join() + ' phase ' + jeu.ARBRE.phase); };
+/** Dans le fossé du château, tout droit vers chaque rampe de sortie (angles en degrés) : distance au milieu et hauteur en chemin. */
+window.sortir = async (angles) => { const R = []; for (const d of angles) { const a = (d * Math.PI) / 180, p = []; jeu.placer(0, -80 + Math.cos(a) * 9, 14 + Math.sin(a) * 9, a, 0); for (let k = 0; k < 6; k++) { await va(0.7, () => jeu.force.set(0, { gaz: 1, tourne: 0, frein: false, boost: false, a: 0, b: 0, cap: 0 })); const m = jeu.parc.tous[0].position; p.push(`${Math.round(Math.hypot(m.x + 80, m.y - 14))}/${m.z.toFixed(1)}`); } jeu.force.delete(0); R.push(p.join(' ')); } return R; };
+/** Au niveau 1, le château seul : des sauts sur les rampes 1, 2 et 3 jusqu'à la fin. */
+window.chateau1 = async () => { window.J = []; jeu.passerPhase(2, true); for (const k of [1, 2, 3]) for (let a = 0; a < 16 && !jeu.abattues().includes(k); a++) { const s = await saut(k, 45, 5); J.push(`${k}: ${[1, 2, 3].map((q) => Math.round(100 * jeu.creuse(q))).join('/')} @${s.slice(1, 3)}`); if ([1, 2, 3].some((q) => jeu.creuse(q) >= 1)) await va(6); } J.push('fin ' + jeu.abattues() + ' ' + jeu.mesures().fini); };
