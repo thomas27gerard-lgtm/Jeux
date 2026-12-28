@@ -39,9 +39,9 @@
 .ac-carte:hover::after, .ac-carte:focus-visible::after { border-color: #ffc61a; }
 /* Le niveau spécial : un cadre d'or où passe un reflet */
 .ac-or { box-shadow: 0 0 26px rgba(255, 190, 40, .38) !important; }
-.ac-or::after, .ac-or:hover::after, .ac-or:focus-visible::after { border: 5px solid transparent; background: linear-gradient(115deg, #a86f0c, #ffd75e 22%, #fff6cf 32%, #e0a01c 45%, #a86f0c 60%, #ffd75e 80%, #a86f0c) border-box 0 0 / 220% 100%; -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0); animation: ac-or 7s linear infinite; }
+.ac-or::after, .ac-or:hover::after, .ac-or:focus-visible::after { border: 5px solid transparent; background: linear-gradient(90deg, #a86f0c, #ffd75e 22%, #fff6cf 32%, #e0a01c 45%, #a86f0c 60%, #ffd75e 80%, #a86f0c) border-box 0 0 / 220% 100%; -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0); animation: ac-or 7s linear infinite; }
 .ac-or .ac-txt i { background: linear-gradient(100deg, #ffd75e, #fff0b8 45%, #e0a01c); }
-@keyframes ac-or { to { background-position: -220% 0; } }
+@keyframes ac-or { to { background-position: -183.333% 0; } }
 .ac-txt { position: absolute; left: 0; right: 0; bottom: 0; padding: 56px 16px 14px; background: linear-gradient(transparent, #0c0f14 52%); display: flex; flex-direction: column; gap: 4px; }
 .ac-txt b { font-size: 30px; }
 .ac-carte:first-child .ac-txt b, .ac-or .ac-txt b { font-size: 40px; }
