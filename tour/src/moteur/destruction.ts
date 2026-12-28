@@ -28,6 +28,8 @@ export interface Hit {
    * rather than dropping, turning about what's left uncut toward the side that was cut.
    */
   topple?: number[];
+  /** (Démolition à 6) The battering ram: it alone breaks the castle's doors. */
+  ram?: boolean;
 }
 
 /** How fast a cut piece starts to tip (rad/s). */
@@ -50,10 +52,10 @@ export interface BlastResult {
 const PRESSURE = 3;
 
 /** (Démolition à 6) How far into a blast (a share of its radius) a voxel of each material breaks: 1 unless given. The red columns only at its heart, the yellow blocks well past it. */
-const TOUGH: Partial<Record<number, number>> = { [Mat.Rouge]: 0.42, [Mat.Jaune]: 1.5 };
+const TOUGH: Partial<Record<number, number>> = { [Mat.Rouge]: 0.42, [Mat.Jaune]: 1.5, [Mat.Obsidienne]: 0, [Mat.Porte]: 0 };
 
 /** Fixed voxels within `radius` of `at`. */
-function within(city: City, at: ArrayLike<number>, reach: number): number[] {
+function within(city: City, at: ArrayLike<number>, reach: number, ram = false): number[] {
   const radius = reach * 1.5;
   const out: number[] = [];
   const lo = [at[0] - radius, at[1] - radius, at[2] - radius];
@@ -70,7 +72,7 @@ function within(city: City, at: ArrayLike<number>, reach: number): number[] {
           const v = b.cells[x + b.w * (y + b.d * z)];
           if (v < 0 || city.state[v] !== State.Fixed) continue;
           const p = city.position.subarray(3 * v, 3 * v + 3);
-          if ((p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2 + (p[2] - at[2]) ** 2 <= (reach * (TOUGH[city.material[v]] ?? 1)) ** 2) out.push(v);
+          if ((p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2 + (p[2] - at[2]) ** 2 <= (reach * (ram && city.material[v] === Mat.Porte ? 1 : (TOUGH[city.material[v]] ?? 1))) ** 2) out.push(v);
         }
       }
     }
@@ -220,10 +222,10 @@ export function blasts(city: City, structure: Structure, physics: CityPhysics, h
     physics.loosen(voxels, bond);
   };
   const clumped = (of: Map<number, number>, strength: number) => (v: number, u: number) => (of.get(v) === of.get(u) ? strength : 0);
-  for (const [k, { at, radius, core = 0.5 }] of hits.entries()) {
+  for (const [k, { at, radius, core = 0.5, ram }] of hits.entries()) {
     const gone: number[] = [];
     const loose: number[] = [];
-    for (const v of unglazed(within(city, at, radius), k)) {
+    for (const v of unglazed(within(city, at, radius, ram), k)) {
       touched.add(city.building[v]);
       const p = city.position.subarray(3 * v, 3 * v + 3);
       const d = Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]);

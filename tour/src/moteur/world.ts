@@ -19,7 +19,7 @@ export const VOXEL = 0.25;
 export const FLOORS = { ground: 18, storey: 12 } as const;
 
 /** What a voxel is made of: its look (render.ts) and the dust it throws (particles). */
-export const Mat = { Concrete: 0, Glass: 1, Brick: 2, Steel: 3, Roof: 4, LitGlass: 5, Plaster: 6, Trim: 7, Leaf: 8, Neon: 9, Wood: 10, Rouge: 11, Jaune: 12 } as const;
+export const Mat = { Concrete: 0, Glass: 1, Brick: 2, Steel: 3, Roof: 4, LitGlass: 5, Plaster: 6, Trim: 7, Leaf: 8, Neon: 9, Wood: 10, Rouge: 11, Jaune: 12, Obsidienne: 13, Porte: 14 } as const;
 export type Mat = (typeof Mat)[keyof typeof Mat];
 
 /**
@@ -117,6 +117,9 @@ export const BASE: Record<Mat, number> = {
   // (Démolition à 6: the tower's strong columns, and its weak points)
   [Mat.Rouge]: 0xd01812,
   [Mat.Jaune]: 0xffc400,
+  // (The castle: the foot of its walls, which nothing breaks, and the doors only the ram breaks)
+  [Mat.Obsidienne]: 0x0d0a14,
+  [Mat.Porte]: 0x4a2f1a,
   [Mat.Wood]: 0x6b4a30,
 };
 

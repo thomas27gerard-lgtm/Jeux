@@ -26,8 +26,8 @@ export function empreinte(city: City): number {
   return h >>> 0;
 }
 
-/** Des gravats posés : numéro, position (à 5 mm près), rotation. */
-const PAS = 0.005;
+/** Des gravats posés : numéro, position (à 1 cm près, jusqu'à 327 m : les tours du campement sont loin), rotation. */
+const PAS = 0.01;
 const TAILLE = 14;
 export function coderPoses(cubes: ArrayLike<number>, poses: ArrayLike<number>): string {
   const o = new DataView(new ArrayBuffer(cubes.length * TAILLE));

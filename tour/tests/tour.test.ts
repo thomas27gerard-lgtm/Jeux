@@ -11,7 +11,7 @@ for (const n of NIVEAUX)
     const s = new Structure(city);
     s.margin = n.marge;
     console.log(n.nom, city.count, 'cubes, dont la tour', tours.map((t) => s.standing(t)), 'hauteur', city.buildings[tours[0]].h / 4);
-    assert.ok(city.count < 150000);
+    assert.ok(city.count < 260000);
     for (const t of tours) {
       assert.equal(s.unsupported(t).length, 0);
       assert.equal(s.overloaded(t).length, 0);

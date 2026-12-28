@@ -41,6 +41,8 @@ const CELL: Record<Mat, number> = {
   [Mat.Wood]: 6,
   [Mat.Rouge]: 6,
   [Mat.Jaune]: 5,
+  [Mat.Obsidienne]: 10,
+  [Mat.Porte]: 6,
 };
 
 /**
@@ -352,9 +354,15 @@ export class Structure {
     const layer = b.w * b.d;
     for (let c = worst * layer; c < (worst + 1) * layer; c++) {
       const v = b.cells[c];
-      if (v >= 0 && this.city.state[v] === State.Fixed) out.push(v);
+      if (v >= 0 && this.city.state[v] === State.Fixed && this.city.material[v] !== Mat.Obsidienne) out.push(v);
     }
     return out;
+  }
+
+  /** (Démolition à 6) How many of object `i`'s voxels nothing can break. */
+  eternal(i: number): number {
+    const { city } = this;
+    return city.buildings[i].cells.reduce((n, v) => n + (v >= 0 && city.material[v] === Mat.Obsidienne ? 1 : 0), 0);
   }
 
   /** (Démolition à 6) How many voxels of object `i` still stand. */

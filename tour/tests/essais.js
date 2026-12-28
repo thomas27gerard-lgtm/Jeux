@@ -65,3 +65,20 @@ window.calme = () => { jeu.siege.prochaine = 1e9; jeu.siege.recharges.fill(1e9);
 window.cav = (x, y, cap = 0, n = 1) => { for (let k = 0; k < n; k++) jeu.siege.cavaliers.push({ id: 9000 + Math.random() * 1e5 | 0, x: x - 7 * k, y: y + (k % 2 ? 0.8 : -0.6), cap, vx: 0, vy: 0, pas: k, frappe: 0, vit: 0, sens: 1, gout: 2 }); };
 window.scene = async (v, n, t, dedans) => { const j = jeu; j.siege.cavaliers.length = 0; j.parc.auDepart(0); j.placer(0, 185, -30, Math.PI, v); cav(160, -30, 0, n); j.force.set(0, { ...vide, gaz: 1, frein: false }); if (dedans) { j.camera.fixe = false; j.camera.vue = 'dedans'; } const ms = []; for (let k = 0; k < t * 60; k++) { if (!dedans) { const p = j.parc.voitures[0].position; voir(p.x + 1, p.y - 8.5, 2.6, p.x - 2, p.y, 1); } ms.push(+(await va(1 / 60)).split('/')[0]); } return ms.sort((a, b) => b - a).slice(0, 5); };
 window.niveau = async (n) => { await new Promise((r) => setTimeout(r, 300)); await jeu.jouer('solo', 'T'); jeu.place(0); await va(0.5); if (n) jeu.aller(n); await new Promise((r) => setTimeout(r, 6000)); await va(1.5); };
+// Le château : un cap depuis (x0, y0), avec une rampe à `d` mètres devant la cible (x, y) ; rend la vie, les flèches, la tour.
+window.vise = async (t, x, y, d = 34, elan = 95, cap = Math.PI, r = 0, v0 = 0, boost = false) => {
+  const j = window.jeu, c = j.parc.voitures[0], e = j.parc.etats[0], f = [Math.cos(cap), Math.sin(cap)];
+  j.parc.rampes.forEach((_, k) => j.siege.reparer(k, 32)); if (d) j.parc.rampes[r].place(x - f[0] * d, y - f[1] * d, cap);
+  j.parc.auDepart(0); j.placer(0, x - f[0] * (d + elan), y - f[1] * (d + elan), cap, v0);
+  const q = { ...vide, gaz: 1, frein: false, boost }, n0 = j.debut(t), a0 = j.siege.archers; j.force.set(0, q);
+  let haut = 0, vie = 1, imp = null, vite = 0, mort = false;
+  for (let s = 0; s < 10; s += 0.05) {
+    await va(0.05); const loin = (x - c.position.x) * f[0] + (y - c.position.y) * f[1], v = c.velocity.length();
+    if (loin < d) vite = Math.max(vite, v); haut = Math.max(haut, c.position.z); vie = Math.min(vie, e.vie);
+    if (loin < 6 && !imp) imp = [+c.position.z.toFixed(1), +v.toFixed(1)];
+    if (e.mort > 0) { mort = true; break; } if (loin < 14 && v < 1.5) break;
+  }
+  j.force.set(0, vide); const p = await va(4);
+  return JSON.stringify({ vite: +vite.toFixed(0), haut: +haut.toFixed(1), imp, vie: +vie.toFixed(2), mort, vitre: e.vitre, tour: [n0, j.debut(t)], archers: [a0, j.siege.archers], abattues: j.abattues(), p });
+};
+window.charger = async (n = 9) => { await niveau(n); return jeu.city.buildings.map((b, i) => [i, (b.x0 + b.w / 2) / 4, (b.y0 + b.d / 2) / 4]); };

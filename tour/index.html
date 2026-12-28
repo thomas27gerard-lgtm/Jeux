@@ -169,12 +169,33 @@
       #engins div.moi { background: rgba(255,179,71,.3); }
       #engins kbd, #aide kbd, #partie kbd { font: inherit; font-weight: 700; background: rgba(255,255,255,.17); border-radius: 5px; padding: 1px 7px; }
       #engins small { opacity: .75; }
-      #aide { bottom: 12px; left: 50%; transform: translateX(-50%); font-size: 12.5px; line-height: 1.7; width: max-content; max-width: calc(100vw - 48px); text-align: center; }
+      #aide { bottom: 12px; left: 262px; right: 186px; margin: 0 auto; font-size: 12.5px; line-height: 1.7; width: fit-content; text-align: center; }
       #compteur { bottom: 16px; right: 16px; text-align: right; min-width: 130px; }
       #compteur b { font-size: 38px; font-variant-numeric: tabular-nums; line-height: 1; }
       #compteur .barre { height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); margin-top: 7px; overflow: hidden; }
       #compteur .barre div { height: 100%; background: #5ac8fa; }
+      #compteur .barre.air div { background: #dfefff; }
       #compteur .barre.sante div { background: #7ddc6a; }
+      #givre, #braise { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4; pointer-events: none; opacity: 0; }
+      #braise { background: radial-gradient(ellipse at 50% 45%, transparent 38%, rgba(255,110,20,.32) 75%, rgba(255,70,0,.6)); }
+      #mission { font-size: 15px; font-weight: 700; text-align: center; color: #ffd48a; margin-bottom: 5px; }
+      .touche { animation: touche .38s; }
+      @keyframes touche { 0%, 100% { transform: none; filter: none; } 15% { transform: translateX(-9px) scale(1.04); filter: brightness(2.4); } 40% { transform: translateX(8px); } 65% { transform: translateX(-5px); } 85% { transform: translateX(3px); } }
+      #or { top: 62px; right: 16px; display: flex; gap: 8px; align-items: baseline; color: #ffd45a; }
+      #or b { font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }
+      #or small { color: #f3efe6; opacity: .8; margin-left: 6px; }
+      #or kbd, #boutique kbd { font: inherit; font-weight: 700; background: rgba(255,255,255,.17); border-radius: 5px; padding: 1px 7px; }
+      .piece { position: fixed; top: 0; left: 0; z-index: 6; width: 16px; height: 16px; border-radius: 50%; pointer-events: none; background: radial-gradient(circle at 35% 30%, #fff3b0, #ffc72e 45%, #a86a08); box-shadow: 0 0 8px rgba(255,200,60,.8); }
+      .confetti { position: fixed; top: 0; left: 0; z-index: 7; width: 11px; height: 17px; pointer-events: none; }
+      #boutique { position: fixed; z-index: 7; right: 16px; top: 122px; width: min(400px, 92vw); background: rgba(16,17,22,.93); border-radius: 14px; padding: 16px; max-height: calc(100vh - 270px); overflow-y: auto; }
+      #boutique h2 { margin: 0; font-size: 22px; }
+      #boutique p { margin: 4px 0 10px; font-size: 13.5px; opacity: .8; }
+      #boutique button { display: grid; grid-template-columns: 22px 30px 1fr auto; gap: 8px; align-items: center; width: 100%; text-align: left; padding: 8px 10px; margin-bottom: 5px; background: rgba(255,255,255,.09); color: inherit; font-weight: 400; }
+      #boutique button.peut { background: rgba(255,199,60,.22); }
+      #boutique button b { display: block; font-size: 14.5px; }
+      #boutique button small { opacity: .75; font-size: 12px; }
+      #boutique button i { font-style: normal; font-size: 21px; }
+      #boutique button span:last-child { font-weight: 800; color: #ffd45a; font-variant-numeric: tabular-nums; }
       #sang { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
       #sang canvas { position: absolute; }
       #annonce { position: absolute; top: 21%; width: 100%; box-sizing: border-box; padding: 0 12vw; text-wrap: balance; text-align: center; font-size: clamp(20px, 2.4vw, 36px); font-weight: 800; opacity: 0; transition: opacity .25s; }
@@ -184,7 +205,7 @@
       #fin h2 { font-size: 54px; margin: 0 0 10px; }
       #fin p { font-size: 18px; line-height: 1.6; margin: 0 0 22px; }
       @media (min-width: 2000px) { #hud .bloc, #images { zoom: 1.3; } }
-      @media (max-width: 1100px) { #aide { bottom: 200px; } }
+      @media (max-width: 1100px) { #aide { font-size: 11px; } }
     </style>
   </head>
   <body>
@@ -200,12 +221,16 @@
     </div>
     <canvas id="view"></canvas>
     <div id="sang"></div>
+    <canvas id="givre" width="1024" height="576"></canvas>
+    <div id="braise"></div>
     <div id="hud" class="cache">
       <div id="but" class="bloc">
-        <div class="jauge cache" id="jsiege"><span>Archers</span><i><b id="jarchers" style="background:#e2574c"></b></i><span id="tarchers"></span></div>
-        <div class="jauge"><span>Tour debout</span><i><b id="jtour"></b></i><span id="ttour"></span></div>
-        <div class="jauge trou"><span>Dans le trou</span><i><b id="jtrou"></b></i><span id="ttrou"></span></div>
+        <div id="mission" class="cache"></div>
+        <div class="jauge" id="ltour"><span id="ntour">Tour debout</span><i><b id="jtour"></b></i><span id="ttour"></span></div>
+        <div class="jauge cache" id="lcamp"><span>Bannière</span><i><b id="jcamp" style="background:#e8453a"></b></i><span id="tcamp"></span></div>
+        <div class="jauge trou" id="ltrou"><span>Dans le trou</span><i><b id="jtrou"></b></i><span id="ttrou"></span></div>
       </div>
+      <div id="or" class="bloc cache"><b id="tor">0</b><span>or</span><small><kbd>B</kbd> boutique</small></div>
       <div id="partie" class="bloc"></div>
       <div id="engins" class="bloc"></div>
       <div id="aide" class="bloc"></div>
@@ -228,7 +253,8 @@
       </div>
     </div>
     <div id="choix" class="cache"><div><h2>Changer de niveau</h2><div id="niveaux2"></div><button id="fermer" class="doux">Continuer celui-ci</button></div></div>
-    <div id="fin" class="cache"><h2>Niveau réussi !</h2><p id="bilan"></p><button id="suivant">Niveau suivant</button></div>
+    <div id="boutique" class="cache"><h2>Boutique du camp</h2><p>Pousse les cubes dans le trou : un cube, une pièce d’or.</p><div id="articles"></div><small><kbd>1</kbd> à <kbd>8</kbd> acheter &nbsp;<kbd>B</kbd> fermer</small></div>
+    <div id="fin" class="cache"><h2 id="titrefin">Niveau réussi !</h2><p id="bilan"></p><button id="suivant">Niveau suivant</button></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

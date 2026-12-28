@@ -71,6 +71,10 @@ export class Fosse {
     }
     this.object.add(tube, noir, bord, entonnoir, sol, lueur, this.etincelles);
   }
+  /** Le trou a changé de place. */
+  placer(): void {
+    this.object.position.set(TROU.x, TROU.y, 0);
+  }
   /** `n` cubes viennent d'y entrer. */
   avaler(n: number): void {
     this.force.value = Math.min(1.5, this.force.value + 0.1 * Math.sqrt(n));

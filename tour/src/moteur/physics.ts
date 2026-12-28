@@ -268,7 +268,7 @@ export class CityPhysics {
     const half = PANS.demi;
     const [hx0, hx1, hy0, hy1] = [TROU.x - half, TROU.x + half, TROU.y - half, TROU.y + half];
     for (const [x0, y0, x1, y1] of PANS.dalles(2000)) slab(x0, y0, x1, y1, 20);
-    for (const { x, y, cap, long, large } of PANS.coins) new Rigid(ref, [long, large, 20], 0, 0.8, [x, y, -10]).positionAng.set([0, 0, Math.sin(cap / 2), Math.cos(cap / 2)]);
+    for (const { x, y, cap, long, large } of PANS.coins()) new Rigid(ref, [long, large, 20], 0, 0.8, [x, y, -10]).positionAng.set([0, 0, Math.sin(cap / 2), Math.cos(cap / 2)]);
     slab(hx0, hy0, hx1, hy1, 1);
     for (let v = 0; v < city.count; v++) new Rigid(ref, CUBE, 0, 0.7, city.position.subarray(3 * v, 3 * v + 3));
     // Spares wait parked, fixed

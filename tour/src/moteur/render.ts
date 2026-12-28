@@ -728,9 +728,11 @@ export class CityRenderer {
     const wood = rgb.mul(grain.mul(0.35).add(0.78)).mul(select(top, float(1.05), float(1)));
     let procedural = concrete as unknown as Vec3;
     procedural = select(is(Mat.Leaf), leaf, procedural) as unknown as Vec3;
-    procedural = select(is(Mat.Wood), wood, procedural) as unknown as Vec3;
+    const boise = is(Mat.Wood).or(is(Mat.Porte));
+    procedural = select(boise, wood, procedural) as unknown as Vec3;
     // (Démolition à 6: the red columns and the yellow blocks, painted plain)
-    const peint = is(Mat.Rouge).or(is(Mat.Jaune));
+    const obsidienne = is(Mat.Obsidienne);
+    const peint = is(Mat.Rouge).or(is(Mat.Jaune)).or(obsidienne);
     procedural = select(peint, rgb, procedural) as unknown as Vec3;
     procedural = select(is(Mat.Brick), brick, procedural) as unknown as Vec3;
     procedural = select(is(Mat.Roof), gravel, procedural) as unknown as Vec3;
@@ -772,7 +774,7 @@ export class CityRenderer {
       for (const m of [Mat.Brick, Mat.Plaster, Mat.Trim, Mat.Roof, Mat.Steel] as Mat[]) base = select(is(m), baseColour(m), base) as unknown as Vec3;
       const tint = rgb.div(base.max(0.05));
       const shade = arm.r.mul(0.5).add(0.5).mul(select(finished, float(1), float(0.8))).mul(select(is(Mat.Roof), float(0.5), float(1)));
-      const textured = glassy.or(is(Mat.Steel)).or(is(Mat.Leaf)).or(is(Mat.Wood)).or(peint).not();
+      const textured = glassy.or(is(Mat.Steel)).or(is(Mat.Leaf)).or(boise).or(peint).not();
       albedo = select(textured, diffuse.rgb.mul(tint).mul(shade), procedural) as unknown as Vec3;
       const n = bump.rgb.mul(2).sub(1);
       const bumped = normalize(tangent.mul(n.x).add(bitangent.mul(n.y)).add(ln.mul(n.z)));
@@ -780,10 +782,10 @@ export class CityRenderer {
       roughness = select(textured, clamp(arm.g, 0.4, 1), roughness) as unknown as Float;
     }
     // Edges darkened a touch (as on the demo's blocks), less on glass
-    material.colorNode = albedo.mul(mix(edgeShade(lp, size, 0.05), float(1), select(glassy, float(0.7), float(0.35)))) as unknown as THREE.Node<'color'>;
+    material.colorNode = albedo.mul(mix(edgeShade(lp, size, 0.05), float(1), select(obsidienne, float(1), select(glassy, float(0.7), float(0.35))))) as unknown as THREE.Node<'color'>;
     material.normalNode = transformNormalToView(rotate(rot, normal)) as unknown as THREE.Node<'vec3'>;
     material.metalnessNode = select(glassy, float(0.9), select(is(Mat.Steel), float(0.8), float(0)));
-    material.roughnessNode = select(glassy, float(0.06), select(is(Mat.Steel), float(0.38), roughness));
+    material.roughnessNode = select(glassy, float(0.06), select(is(Mat.Steel), float(0.38), select(obsidienne, float(0.13), roughness)));
     // Lit windows: warm light from inside, some rooms brighter than others, blinds drawn in some
     const room = hash(seed.add(3)).mul(0.8).add(0.4);
     const blind = step(float(0.35), fract(up.add(0.5).mul(1).add(hash(seed.add(5))))).mul(0.5).add(0.5);

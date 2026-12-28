@@ -9,8 +9,8 @@ const ECLAIRAGES = [
   { nom: 'Plein éclairage', soleil: 2.6, couleur: new THREE.Color(1, 0.98, 0.94), ambiance: 0.95, brume: new THREE.Color(0.4, 0.43, 0.48), expo: 1 },
   { nom: 'Projecteurs seuls', soleil: 1.9, couleur: new THREE.Color(1, 0.86, 0.66), ambiance: 0.2, brume: new THREE.Color(0.05, 0.06, 0.09), expo: 1.05 },
   { nom: 'Panne de courant', soleil: 0.03, couleur: new THREE.Color(0.55, 0.7, 1), ambiance: 0.022, brume: new THREE.Color(0.004, 0.005, 0.009), expo: 1.1 },
+  { nom: 'Soleil rasant', soleil: 4.2, couleur: new THREE.Color(1, 0.7, 0.4), ambiance: 0.5, brume: new THREE.Color(0.92, 0.66, 0.46), expo: 0.94 },
   { nom: 'Plein soleil', soleil: 3.1, couleur: new THREE.Color(1, 0.95, 0.84), ambiance: 0.55, brume: new THREE.Color(0.62, 0.74, 0.88), expo: 0.88 },
-  { nom: 'Soleil couchant', soleil: 2.7, couleur: new THREE.Color(1, 0.62, 0.34), ambiance: 0.5, brume: new THREE.Color(0.85, 0.55, 0.42), expo: 0.9 },
 ];
 const PANNE = 2;
 /** Dehors : le premier de ses deux éclairages. */
@@ -68,10 +68,12 @@ export class Ambiance {
     this.eclairage = n;
     const e = ECLAIRAGES[n];
     const { view } = this;
-    if (n >= DEHORS) view.sunDirection.set(0.62, -0.5, n === DEHORS ? 0.62 : 0.2).normalize();
+    // (Rasant : bas au-dessus des collines, sur le côté quand on roule vers le château : chaque tour a un flanc doré et une longue ombre)
+    if (n === DEHORS) view.sunDirection.set(0.55, 0.8, 0.26).normalize();
+    else if (n > DEHORS) view.sunDirection.set(0.62, -0.5, 0.62).normalize();
     else view.sunDirection.set(0.52, -0.3, 0.8).normalize();
     view.renderer.toneMappingExposure = e.expo;
-    view.hemi.intensity = [0.35, 0.05, 0.006, 0.45, 0.35][n];
+    view.hemi.intensity = [0.35, 0.05, 0.006, 0.6, 0.45][n];
     if (n >= DEHORS) view.setEnvironment(e.brume, e.couleur, e.soleil);
     else view.setHall(e.ambiance, e.couleur);
     (view.scene.fog as THREE.FogExp2).density = n >= DEHORS ? 0.0011 : 0.0005;

@@ -1,13 +1,16 @@
 // Ce qui s'affiche par-dessus le jeu : menu, objectifs, engins, aide, annonces.
+import { achats, ARTICLES, prix } from './boutique.ts';
 import { eclaboussure } from './carnage.ts';
 import { NIVEAUX } from './carte.ts';
-import { GENRES, NOMS } from './parc.ts';
+import { dessinerGivre } from './effets.ts';
+import { AMELIORATIONS, ENGINS, GENRES, NOMS, VOITURES } from './parc.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const AIDES = {
   voiture: '<kbd>ZQSD</kbd> conduire &nbsp;<kbd>Espace</kbd> frein à main &nbsp;<kbd>Maj</kbd> roquette &nbsp;<kbd>R</kbd> retour au départ',
   grue: '<kbd>ZQSD</kbd> rouler &nbsp;<kbd>←→</kbd> tourner la flèche &nbsp;<kbd>↑↓</kbd> allonger &nbsp;<kbd>Espace</kbd> prendre ou poser une rampe &nbsp;<kbd>A</kbd><kbd>R</kbd> tourner la rampe',
   bull: '<kbd>ZQSD</kbd> pousser les blocs dans le trou &nbsp;<kbd>↑↓</kbd> lame &nbsp;<kbd>Maj</kbd> plus vite &nbsp;<kbd>R</kbd> retour au départ',
+  belier: '<kbd>ZQSD</kbd> avancer (très lentement) &nbsp; fonce dans la porte : le tronc l’enfonce &nbsp;<kbd>R</kbd> retour au camp',
   pied: '<kbd>ZQSD</kbd> marcher et pousser &nbsp;<kbd>Clic</kbd> ou <kbd>F</kbd> coup de pelle (répare aussi une rampe cassée) &nbsp;<kbd>Maj</kbd> courir &nbsp;<kbd>Espace</kbd> sauter',
 };
 const texte = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -29,6 +32,7 @@ export class Interface {
     this.niveau = Math.min(NIVEAUX.length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
     this.liste('niveaux', this.niveau, (n) => (this.niveau = n));
     $('fermer').onclick = () => $('choix').classList.add('cache');
+    dessinerGivre($<HTMLCanvasElement>('givre').getContext('2d')!, 1024, 576, 1000);
     $('autres').onclick = () => (location.href = '../');
   }
   /** Le menu : `jouer` rend une promesse, son échec s'affiche. */
@@ -119,24 +123,90 @@ export class Interface {
     $('jtrou').style.width = `${Math.min(100, (100 * avales) / objectif)}%`;
     this.mettre('ttrou', `${avales.toLocaleString('fr')} / ${objectif.toLocaleString('fr')}`);
   }
-  /** Le siège : combien d'archers restent (null : pas de siège). */
-  siege(archers: number | null, total: number): void {
-    $('jsiege').classList.toggle('cache', archers === null);
-    if (archers === null) return;
-    $('jarchers').style.width = `${(100 * archers) / total}%`;
-    this.mettre('tarchers', archers ? `${archers} / ${total}` : 'tous tombés !');
+  /** Au château : ce qu'il faut faire maintenant, la jauge qui va avec, la bannière et l'or (null : un autre niveau). */
+  siege(q: { mission: string; nom: string; part: number; dit: string; camp: number; or: number } | null): void {
+    for (const id of ['mission', 'lcamp', 'or']) $(id).classList.toggle('cache', !q);
+    $('ltrou').classList.toggle('cache', !!q);
+    if (!q) return this.mettre('ntour', 'Tour debout');
+    this.mettre('mission', q.mission);
+    this.mettre('ntour', q.nom);
+    $('jtour').style.width = `${q.part * 100}%`;
+    this.mettre('ttour', q.dit);
+    $('jcamp').style.width = `${q.camp * 100}%`;
+    this.mettre('tcamp', `${Math.ceil(q.camp * 100)} %`);
+    this.mettre('tor', q.or.toLocaleString('fr'));
+    if (!$('boutique').classList.contains('cache')) this.etal(q.or);
+  }
+  /** Une jauge prend un coup : elle saute et flashe. */
+  touche(id: 'ltour' | 'lcamp' | 'or' | 'compteur'): void {
+    const e = $(id);
+    if (e.getAnimations().some((a) => (a.currentTime as number) < 200)) return;
+    e.classList.remove('touche');
+    void e.offsetWidth;
+    e.classList.add('touche');
+  }
+  acheter: (k: number) => void = () => {};
+  get boutique(): boolean {
+    return !$('boutique').classList.contains('cache');
+  }
+  ouvrirBoutique(or: number, ouvre = !this.boutique): void {
+    $('boutique').classList.toggle('cache', !ouvre);
+    if (ouvre) document.exitPointerLock?.(), this.etal(or);
+  }
+  private etal(or: number): void {
+    const cle = `${achats}|${ARTICLES.map((_, k) => (prix(k) ?? 1e9) <= or)}`;
+    if (this.dernier.get('etal') === cle) return;
+    this.dernier.set('etal', cle);
+    $('articles').innerHTML = ARTICLES.map((a, k) => {
+      const p = prix(k);
+      const niveaux = a.prix.length > 1 ? ` ${achats[k]}/${a.prix.length}` : '';
+      return `<button type="button" class="${p !== null && p <= or ? 'peut' : ''}" ${p === null ? 'disabled' : ''}><kbd>${k + 1}</kbd><i>${a.signe}</i><span><b>${a.nom}${niveaux}</b><small>${a.dit}</small></span><span>${p === null ? '✓' : p}</span></button>`;
+    }).join('');
+    [...$('articles').querySelectorAll<HTMLElement>('button')].forEach((b, k) => (b.onclick = () => (b.blur(), this.acheter(k))));
+  }
+  /** Des pièces volent jusqu'au compteur, depuis (x, y) de l'écran (0 à 1). */
+  pieces(n: number, x: number, y: number): void {
+    const la = $('or').getBoundingClientRect();
+    for (let k = 0; k < Math.min(9, n); k++) {
+      if (document.querySelectorAll('.piece').length > 40) return;
+      const p = document.createElement('div');
+      p.className = 'piece';
+      document.body.append(p);
+      const [a, b] = [x * innerWidth + (Math.random() - 0.5) * 90, y * innerHeight + (Math.random() - 0.5) * 60];
+      const [c, d] = [la.left + 14, la.top + 14];
+      p.animate([{ transform: `translate(${a}px,${b}px) scale(.3)` }, { transform: `translate(${a + (c - a) * 0.25}px,${b - 110 - Math.random() * 90}px) scale(1.2)`, offset: 0.35 }, { transform: `translate(${c}px,${d}px) scale(.7)` }], { duration: 650 + Math.random() * 300, delay: k * 45, easing: 'ease-in', fill: 'both' }).onfinish = () => {
+        p.remove();
+        this.touche('or');
+      };
+    }
+  }
+  confettis(): void {
+    for (let k = 0; k < 150; k++) {
+      const p = document.createElement('div');
+      p.className = 'confetti';
+      p.style.background = ['#ffcf3a', '#e8453a', '#4da3ff', '#5fdc7a', '#ff8ae2', '#fff'][k % 6];
+      document.body.append(p);
+      const [x, d] = [Math.random() * innerWidth, (Math.random() - 0.5) * 320];
+      p.animate([{ transform: `translate(${x}px,-30px) rotate(0)` }, { transform: `translate(${x + d}px,${innerHeight + 40}px) rotate3d(1,.4,.7,${900 + Math.random() * 1400}deg)` }], { duration: 2600 + Math.random() * 2800, delay: Math.random() * 1500, fill: 'both' }).onfinish = () => p.remove();
+    }
+  }
+  /** Ce que je sens dans ma voiture : le givre gagne l'écran par les bords, le feu l'éclaire en orange. */
+  sens(gel: number, feu: number, t: number): void {
+    $('givre').style.opacity = gel > 0.02 ? String(Math.min(0.85, gel)) : '0';
+    $('givre').style.transform = `scale(${1.45 - 0.45 * Math.min(1, gel * 1.3)})`;
+    $('braise').style.opacity = feu > 0 ? String(Math.min(1, feu) * (0.62 + 0.2 * Math.sin(t * 17) + 0.18 * Math.sin(t * 41))) : '0';
   }
   partie(code: string, joueurs: { name: string; online: boolean }[], niveau: number, hote: boolean): void {
     const n = `<br><small>Niveau ${niveau + 1} : ${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>`;
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
     this.mettre('partie', (code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo') + n);
   }
-  engins(moi: number, qui: string[][]): void {
-    this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => `<div class="${i === Math.min(moi, 5) ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < 5 ? 'libre' : '')}</small></div>`).join(''));
+  engins(moi: number, qui: string[][], la: (i: number) => boolean): void {
+    this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => (la(i) ? `<div class="${i === Math.min(moi, ENGINS) ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < ENGINS ? 'libre' : '')}</small></div>` : '')).join(''));
   }
   aide(i: number, conduit: boolean): void {
-    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < 5 ? 'descendre' : 'monter') + (i < 2 ? '' : ' &nbsp;<kbd>V</kbd> changer de vue') + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
-    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>6</kbd>' : (conduit ? AIDES[GENRES[i]] : 'Tu es passager. <kbd>1</kbd> à <kbd>6</kbd> pour changer d’engin') + commun);
+    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < ENGINS ? 'descendre' : 'monter') + (i < VOITURES ? '' : ' &nbsp;<kbd>V</kbd> changer de vue') + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
+    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace('roquette', AMELIORATIONS.booster ? 'roquette' : 'roquette (à acheter)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {
     this.mettre('compteur', html);
@@ -187,10 +257,12 @@ export class Interface {
     g.getAnimations().forEach((a) => a.cancel());
     g.animate([{ opacity: 1, transform: 'scale(1.4)' }, { opacity: 1, transform: 'scale(1)', offset: 0.3 }, { opacity: 0, transform: 'scale(.9)' }], { duration: 950 });
   }
-  fin(bilan: string | null, hote: boolean, suivant?: () => void): void {
+  fin(bilan: string | null, hote: boolean, suivant?: () => void, perdu = false): void {
     $('fin').classList.toggle('cache', bilan === null);
     if (bilan === null) return;
-    $('bilan').innerHTML = bilan + (hote ? '' : '<br>L’hôte lance le niveau suivant.');
+    $('bilan').innerHTML = bilan + (hote ? '' : `<br>L’hôte ${perdu ? 'relance la partie' : 'lance le niveau suivant'}.`);
+    $('titrefin').textContent = perdu ? 'Le camp est tombé !' : 'Niveau réussi !';
+    $('suivant').textContent = perdu ? 'Recommencer' : 'Niveau suivant';
     $('suivant').classList.toggle('cache', !hote);
     $('suivant').onclick = () => suivant?.();
   }

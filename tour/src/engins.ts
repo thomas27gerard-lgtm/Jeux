@@ -3,7 +3,7 @@
 // sont les modèles 3D des autres jeux (modeles.ts) ; sans eux, ceux en cubes prennent leur place.
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
-import { hazardTex } from './textures.ts';
+import { hazardTex, textTex } from './textures.ts';
 import { Dummy } from './mannequin.ts';
 import { copie, MODELES, Piece, X, Y } from './modeles.ts';
 import { type Cells, type Finish, type Look, pack, voxelMesh } from './moteur/car.ts';
@@ -18,6 +18,7 @@ const PHARE = fini(0xfff1cf, 0.3, 0, 1);
 const ROUGE = fini(0xd0281c, 0.45, 0.1);
 const BLANC = fini(0xf3efe4, 0.5, 0.1);
 const ORANGE = fini(0xff7a1a, 0.45, 0.1);
+const VIOLET = fini(0x8a3ff0, 0.45, 0.1);
 
 /** Taille d'un cube des engins (m) : le double de celui des voitures. */
 const C = 0.125;
@@ -395,39 +396,105 @@ export class Pieton extends Engin {
 /** Une rampe (m) : longueur, largeur, hauteur du bout. */
 export const RAMPE = { long: 11, large: 5, haut: 4.2 } as const;
 export const PENTE = RAMPE.haut / RAMPE.long;
+const ENTIERE = 0xffffffff;
+/** La rampe vrillée se tord : de combien (rad) elle penche à `s` (0 à 1) de sa longueur ; un quart de tour au bout. */
+export const torsion = (s: number) => {
+  const t = Math.max(0, Math.min(1, (s - 0.2) / 0.8));
+  return (Math.PI / 2) * t * t * (3 - 2 * t);
+};
+const texteFantome = (l: string[]) => textTex(l, { w: 768, h: 192, bg: 'rgba(8,20,34,0.82)', fg: '#8fe0ff', border: '#4fc3ff' as never });
 
 export class Rampe {
   readonly object = new THREE.Group();
   readonly position = new THREE.Vector3();
   heading = 0;
+  /** Elle se tord et couche la voiture sur le flanc. */
+  readonly vrille: boolean;
   /** Ses 32 blocs (8 le long, 4 en travers) : un bit à 1, il est là. Les archers du château les cassent. */
-  blocs = 0xffffffff;
-  private vus = 0xffffffff;
+  blocs = ENTIERE;
+  private vus = ENTIERE;
   private readonly entiere: THREE.Mesh;
   private morceaux: THREE.Mesh[] | null = null;
   private readonly cells: Cells;
-  constructor() {
+  /** Le bloc de chaque petit cube. */
+  private readonly bloc = new Map<number, number>();
+  /** Détruite : sa silhouette bleue, et ce qu'il faut faire, en toutes lettres. */
+  private readonly fantome = new THREE.Group();
+  private readonly voile: THREE.MeshBasicMaterial;
+  private readonly aretes: THREE.LineBasicMaterial;
+  private readonly carte: THREE.Sprite;
+  private ecrit = -1;
+  /** Un coup vient de la toucher : elle tremble (s). */
+  tremble = 0;
+  constructor(vrille = false) {
+    this.vrille = vrille;
     const cells: Cells = (this.cells = new Map());
     const [L, W] = [RAMPE.long / C, RAMPE.large / C];
+    const poser = (x: number, y: number, z: number, f: Finish, b: number) => {
+      if (z < 0) return;
+      cells.set(pack(x, y, z), f);
+      this.bloc.set(pack(x, y, z), b);
+    };
+    const quel = (x: number, y: number) => Math.min(7, Math.floor((x * 8) / L)) * 4 + Math.max(0, Math.min(3, Math.floor((y * 4) / W)));
+    // Le dessus : des flèches vers le haut entre deux bandes
+    const peinture = (x: number, y: number) => (y < 2 || y >= W - 2 ? (Math.floor(x / 6) % 2 ? NOIR : JAUNE) : (((x + Math.abs(y - W / 2 + 0.5)) % 22) + 22) % 22 < 6 ? BLANC : vrille ? VIOLET : ORANGE);
     for (let x = 0; x < L; x++) {
+      if (vrille) {
+        const s = (x + 0.5) / L;
+        const [h, a] = [s * RAMPE.haut, torsion(s)];
+        const [c, n] = [Math.cos(a), Math.sin(a)];
+        for (let k = 0; k < 3 * W; k++) {
+          const v = (k / (3 * W) - 0.5) * RAMPE.large;
+          const y = Math.min(W - 1, Math.floor(k / 3));
+          for (const e of [0.06, 0.18, 0.3]) poser(x, Math.floor((v * c + e * n) / C + W / 2), Math.floor((h + v * n - e * c) / C), e < 0.1 ? peinture(x, y) : ACIER, quel(x, y));
+        }
+        // Des poteaux sous l'arête du milieu, un socle qui s'écarte
+        if (x % 14 < 2 || x >= L - 2) for (let z = 0; z < h / C - 3; z++) for (const y of [W / 2 - 1, W / 2]) poser(x, y, z, z % 8 < 4 ? JAUNE : NOIR, quel(x, y));
+        for (const y of [W / 2 - 9, W / 2 + 8]) poser(x, y, 0, ACIER, quel(x, y));
+        if (x % 14 < 2) for (let y = W / 2 - 9; y < W / 2 + 9; y++) poser(x, y, 0, ACIER, quel(x, y));
+        continue;
+      }
       const h = Math.max(1, Math.round(((x + 1) / L) * (RAMPE.haut / C)));
       for (let y = 0; y < W; y++) {
         const bord = y < 2 || y >= W - 2;
-        // Le dessus : des flèches vers le haut entre deux bandes
-        const fleche = (((x + Math.abs(y - W / 2 + 0.5)) % 22) + 22) % 22 < 6;
-        const dessus = bord ? (Math.floor(x / 6) % 2 ? NOIR : JAUNE) : fleche ? BLANC : ORANGE;
-        for (let k = Math.max(0, h - 2); k < h; k++) cells.set(pack(x, y, k), dessus);
+        for (let k = Math.max(0, h - 2); k < h; k++) poser(x, y, k, peinture(x, y), quel(x, y));
         // Dessous, une charpente : des montants sur les côtés et au bout
-        if (bord && (x % 14 < 2 || x >= L - 3)) for (let k = 0; k < h - 2; k++) cells.set(pack(x, y, k), ACIER);
-        if (x >= L - 2 && (y % 10 < 2 || h < 4)) for (let k = 0; k < h - 2; k++) cells.set(pack(x, y, k), ACIER);
-        if (bord) cells.set(pack(x, y, 0), ACIER);
+        if (bord && (x % 14 < 2 || x >= L - 3)) for (let k = 0; k < h - 2; k++) poser(x, y, k, ACIER, quel(x, y));
+        if (x >= L - 2 && (y % 10 < 2 || h < 4)) for (let k = 0; k < h - 2; k++) poser(x, y, k, ACIER, quel(x, y));
+        if (bord) poser(x, y, 0, ACIER, quel(x, y));
       }
     }
     this.object.add((this.entiere = maille(cells, [L / 2, W / 2, 0], neutre())));
+    // Le fantôme
+    const [N, K] = [22, 4];
+    const g = new THREE.PlaneGeometry(1, 1, N, K);
+    const p = g.attributes.position;
+    for (let k = 0; k < p.count; k++) p.setXYZ(k, ...this.surface(p.getX(k) * RAMPE.long, p.getY(k) * RAMPE.large));
+    this.voile = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.9, 1.9), transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, fog: false });
+    this.aretes = new THREE.LineBasicMaterial({ color: new THREE.Color(0.7, 1.8, 3), transparent: true, opacity: 0.9, depthWrite: false, fog: false });
+    const traits: THREE.Vector3[] = [];
+    const ligne = (a: number[], b: number[]) => void traits.push(new THREE.Vector3(...a), new THREE.Vector3(...b));
+    for (let k = 0; k < N; k++) for (const v of [-0.5, 0, 0.5]) ligne(this.surface((k / N - 0.5) * RAMPE.long, v * RAMPE.large), this.surface(((k + 1) / N - 0.5) * RAMPE.long, v * RAMPE.large));
+    for (let k = 0; k <= 8; k++) ligne(this.surface((k / 8 - 0.5) * RAMPE.long, -RAMPE.large / 2), this.surface((k / 8 - 0.5) * RAMPE.long, RAMPE.large / 2));
+    for (const v of [-0.5, 0.5]) if (!vrille) ligne(this.surface(RAMPE.long / 2, v * RAMPE.large), [RAMPE.long / 2, v * RAMPE.large, 0]);
+    this.carte = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false }));
+    this.carte.scale.set(0.3, 0.075, 1);
+    this.carte.position.z = 7.4;
+    this.carte.renderOrder = 19;
+    this.fantome.add(new THREE.Mesh(g, this.voile), new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(traits), this.aretes), this.carte);
+    this.fantome.visible = false;
+    this.object.add(this.fantome);
+  }
+  /** Un point du dessus, à (u, v) m de son milieu, dans son repère. */
+  surface(u: number, v: number): [number, number, number] {
+    const s = Math.max(0, u / RAMPE.long + 0.5);
+    if (!this.vrille) return [u, v, s * RAMPE.haut];
+    const a = torsion(s);
+    return [u, v * Math.cos(a), s * RAMPE.haut + v * Math.sin(a)];
   }
   /** Le bloc à (u, v) m de son milieu est encore là. */
-  private la(u: number, v: number): boolean {
-    if (this.blocs === 0xffffffff) return true;
+  la(u: number, v: number): boolean {
+    if (this.blocs === ENTIERE) return true;
     const i = Math.max(0, Math.min(7, Math.floor((u / RAMPE.long + 0.5) * 8)));
     const j = Math.max(0, Math.min(3, Math.floor((v / RAMPE.large + 0.5) * 4)));
     return ((this.blocs >>> (i * 4 + j)) & 1) === 1;
@@ -436,42 +503,74 @@ export class Rampe {
   porte(u: number, v: number, a: number): boolean {
     return [a, -a].reduce((n, x) => n + (this.la(u + x, v - 0.8) ? 1 : 0) + (this.la(u + x, v + 0.8) ? 1 : 0), 0) >= 2;
   }
+  /** Ce qu'il en reste, de 0 à 1. */
+  get vie(): number {
+    let n = 0;
+    for (let b = this.blocs; b; b = (b & (b - 1)) >>> 0) n++;
+    return n / 32;
+  }
   /** Le dessus d'un bloc, dans le monde (m). */
   ouBloc(b: number): [number, number, number] {
-    const [u, v] = [((b >> 2) + 0.5 - 4) * (RAMPE.long / 8), ((b & 3) + 0.5 - 2) * (RAMPE.large / 4)];
+    const [u, v, z] = this.surface(((b >> 2) + 0.5 - 4) * (RAMPE.long / 8), ((b & 3) + 0.5 - 2) * (RAMPE.large / 4));
     const [c, s] = [Math.cos(this.heading), Math.sin(this.heading)];
-    return [this.position.x + u * c - v * s, this.position.y + u * s + v * c, this.position.z + (u + RAMPE.long / 2) * PENTE];
+    return [this.position.x + u * c - v * s, this.position.y + u * s + v * c, this.position.z + z];
   }
   /** Abîmée, elle se dessine bloc par bloc. */
   private montrer(): void {
     if (this.vus === this.blocs) return;
     this.vus = this.blocs;
-    const tout = this.blocs === 0xffffffff;
+    const tout = this.blocs === ENTIERE;
     this.entiere.visible = tout;
     if (!this.morceaux && !tout) {
       const [L, W] = [RAMPE.long / C, RAMPE.large / C];
       const lots: Cells[] = Array.from({ length: 32 }, () => new Map());
-      for (let x = 0; x < L; x++) for (let y = 0; y < W; y++) for (let z = 0; z < RAMPE.haut / C + 1; z++) {
-        const f = this.cells.get(pack(x, y, z));
-        if (f) lots[Math.floor((x * 8) / L) * 4 + Math.floor((y * 4) / W)].set(pack(x, y, z), f);
-      }
-      this.morceaux = lots.map((l) => maille(l, [L / 2, W / 2, 0], neutre()));
+      for (const [k, f] of this.cells) lots[this.bloc.get(k)!].set(k, f);
+      this.morceaux = lots.map((l) => maille(l.size ? l : new Map([[pack(0, 0, 0), ACIER]]), [L / 2, W / 2, 0], neutre()));
       this.object.add(...this.morceaux);
     }
     this.morceaux?.forEach((m, b) => (m.visible = !tout && ((this.blocs >>> b) & 1) === 1));
+  }
+  /** La silhouette : tant qu'elle est détruite, ou qu'on la répare à la grue. */
+  montrerFantome(t: number, tenue: boolean): void {
+    const vie = this.vie;
+    const la = Math.abs(this.position.x) < 600 && (vie === 0 || (tenue && vie < 1));
+    this.fantome.visible = la;
+    if (!la) return;
+    const bat = 0.5 + 0.5 * Math.sin(t * 4);
+    this.voile.opacity = tenue ? 0.22 : 0.18 + 0.24 * bat;
+    this.aretes.opacity = 0.45 + 0.55 * bat;
+    this.carte.scale.set(0.3, 0.075, 1).multiplyScalar(1 + 0.05 * bat);
+    const dit = tenue ? Math.floor(vie * 10) : 100;
+    if (dit === this.ecrit) return;
+    this.ecrit = dit;
+    this.carte.material.map?.dispose();
+    this.carte.material.map = texteFantome(tenue ? [`RÉPARATION ${dit * 10} %`, 'Garde-la au crochet'] : ['RAMPE DÉTRUITE', 'Soulève-la avec la grue pour la réparer']) as unknown as THREE.Texture;
+    this.carte.material.needsUpdate = true;
   }
   place(x: number, y: number, cap: number, z = 0): void {
     this.position.set(x, y, z);
     this.heading = cap;
   }
+  /** (x, y) du monde dans son repère. */
+  local(x: number, y: number): [number, number] {
+    const [c, s] = [Math.cos(this.heading), Math.sin(this.heading)];
+    const [dx, dy] = [x - this.position.x, y - this.position.y];
+    return [dx * c + dy * s, -dx * s + dy * c];
+  }
   /** La hauteur de la rampe posée sous (x, y), ou 0 à côté. */
   hauteur(x: number, y: number): number {
     if (this.position.z > 0.3) return 0;
-    const [c, s] = [Math.cos(this.heading), Math.sin(this.heading)];
-    const [dx, dy] = [x - this.position.x, y - this.position.y];
-    const [u, v] = [dx * c + dy * s, -dx * s + dy * c];
+    const [u, v] = this.local(x, y);
     if (Math.abs(u) > RAMPE.long / 2 || Math.abs(v) > RAMPE.large / 2 + 0.4 || !this.la(u, v)) return 0;
-    return (u + RAMPE.long / 2) * PENTE;
+    if (!this.vrille) return (u + RAMPE.long / 2) * PENTE;
+    // (Trop penchée au-delà du milieu : on n'y marche plus)
+    return u < 0 ? this.surface(u, v)[2] : 0;
+  }
+  /** Un engin de chantier ne la traverse pas. */
+  occupe(x: number, y: number): boolean {
+    if (this.position.z > 0.3 || !this.blocs) return false;
+    const [u, v] = this.local(x, y);
+    return u > -RAMPE.long / 2 + 1.3 && u < RAMPE.long / 2 && Math.abs(v) < RAMPE.large / 2 + 0.4 && this.la(u, v);
   }
   /** Son plan incliné, comme une boîte pour la physique : milieu, quaternion (xyzw), taille. */
   boite(): { au: number[]; q: number[]; taille: number[] } {
@@ -480,11 +579,14 @@ export class Rampe {
     const bas = this.blocs ? 0 : -60;
     const h = this.heading / 2;
     const [cy, sy, cz, sz] = [Math.cos(t / 2), Math.sin(t / 2), Math.cos(h), Math.sin(h)];
-    return { au: [this.position.x, this.position.y, this.position.z + RAMPE.haut / 2 - 0.15 + bas], q: [-sz * sy, cz * sy, sz * cy, cz * cy], taille: [Math.hypot(RAMPE.long, RAMPE.haut), RAMPE.large, 0.25] };
+    return { au: [this.position.x, this.position.y, this.position.z + RAMPE.haut / 2 - 0.15 + bas], q: [-sz * sy, cz * sy, sz * cy, cz * cy], taille: [Math.hypot(RAMPE.long, RAMPE.haut), this.vrille ? 3 : RAMPE.large, 0.25] };
   }
   draw(): void {
     this.montrer();
+    this.tremble = Math.max(0, this.tremble - 1 / 60);
+    if (this.object.position.distanceTo(this.position) > 30) this.object.position.copy(this.position);
     this.object.position.lerp(this.position, 0.35);
+    this.object.position.z += Math.sin(this.tremble * 70) * 0.12 * this.tremble;
     this.object.rotation.z += angle(this.heading - this.object.rotation.z) * 0.35;
   }
 }

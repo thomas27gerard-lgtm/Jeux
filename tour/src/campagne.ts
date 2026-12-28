@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { abs, float, fwidth, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize, positionLocal, positionWorld, smoothstep, time, uniform, vec3 } from 'three/tsl';
 import { FORT } from './batiments.ts';
 import { PLAINE } from './carte.ts';
+import { TROU } from './trou.ts';
 
 type N = ReturnType<typeof float>;
 /** L'herbe, six chemins vers le château, un grand rond de terre autour. */
@@ -27,8 +28,11 @@ export function solDePlaine(): unknown {
     const v = abs(q.y.mul(Math.cos(a)).sub(q.x.mul(Math.sin(a)))).add(flou);
     chemin = max(chemin, smoothstep(float(8.6), float(7), v).mul(smoothstep(float(315), float(300), r))) as unknown as N;
   }
+  // Et autour du trou, et sous le camp
+  const [tx, ty] = PLAINE.trou;
+  chemin = max(chemin, smoothstep(float(TROU.demi + 13), float(TROU.demi + 8), length(p.sub(vec3(tx, ty, 0).xy)).add(flou))) as unknown as N;
+  chemin = max(chemin, smoothstep(float(27), float(20), length(p.sub(vec3(304, FORT.y - 2, 0).xy)).add(flou))) as unknown as N;
   c = mix(c, terre, chemin);
-  // Deux ornières sur chaque chemin
   return c;
 }
 
@@ -119,8 +123,8 @@ export class Campagne {
       parent.add(o);
       return o;
     };
-    const [dx] = PLAINE.departs[0];
-    [[6, 24], [14, 36], [2, 47], [6, -24], [14, -36], [2, -47]].forEach(([x, y], k) => {
+    const dx = 0;
+    [[326, 22], [322, 35], [312, 48], [325, -22], [320, -44], [308, -58]].forEach(([x, y], k) => {
       const t = new THREE.Group();
       t.position.set(dx + x, FORT.y + y, 0);
       met(new THREE.CylinderGeometry(4, 4.3, 3, 16, 1, true).rotateX(Math.PI / 2), k % 2 ? creme : rouge, 0, 0, 1.5, t);

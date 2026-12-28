@@ -1,5 +1,5 @@
-// Le trou où finissent les gravats : un rond de rayon `demi` m autour de (x, y).
-export const TROU = { x: 0, y: -36, demi: 8, fond: 9 } as const;
+// Le trou où finissent les gravats : un rond de rayon `demi` m autour de (x, y). Il change de place d'un terrain à l'autre.
+export const TROU = { x: 0, y: -36, demi: 8, fond: 9 };
 /** Jusqu'où (m, du milieu) il aspire les cubes : le bulldozer s'arrête bien avant le bord. */
 export const ASPIRE = 14.5;
 
@@ -20,7 +20,8 @@ export const PANS = {
       [-loin, -loin, x0, y1],
     ];
   },
-  coins: [1, 3, 5, 7].map((k) => {
+  /** Et quatre coins. */
+  coins: () => [1, 3, 5, 7].map((k) => {
     const cap = (k * Math.PI) / 4;
     const [long, large] = [4, 8];
     return { x: TROU.x + Math.cos(cap) * (demi + long / 2), y: TROU.y + Math.sin(cap) * (demi + long / 2), cap, long, large };

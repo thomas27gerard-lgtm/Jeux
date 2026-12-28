@@ -132,7 +132,7 @@ export class Sounds {
   /** (Démolition à 6) The castle: an arrow loosed, one striking (metal or wood), the war horn, hooves, someone sent flying. */
   fleche(distance: number): void {
     const near = 1 / (1 + distance / 35);
-    this.tone(0.1 * near, 210, 90, 0.09, 'triangle');
+    this.tone(0.1 * near, 180 + Math.random() * 70, 90, 0.07 + Math.random() * 0.05, 'triangle');
     this.hiss(0.12 * near, 3200, 0.22, 0.02);
   }
   pique(distance: number, metal: boolean): void {
@@ -141,8 +141,160 @@ export class Sounds {
     this.rumble(0.35 * near, 2600, 300, 0.09);
     this.tone(0.2 * near, 240, 110, 0.07, 'triangle');
   }
-  corne(): void {
-    for (const [f, d, quand] of [[146.8, 0.7, 0], [220, 1.5, 0.6]]) for (const [k, g] of [[1, 0.1], [2, 0.05], [3, 0.03]]) this.tone(g, f * k, f * k * 0.995, d, 'sawtooth', quand);
+  /** The foghorn before each wave: the bigger the wave, the longer and deeper. */
+  corne(n: number): void {
+    const fort = Math.min(1, n / 24);
+    const long = 1.6 + 2.6 * fort;
+    const d = this.jouerUn('cor', 0.8 + 0.4 * fort, 1 - 0.15 * fort);
+    for (const [f, g] of [[58, 0.3], [87, 0.16], [116.5, 0.1], [174, 0.05]]) this.souffle(f * (1 - 0.1 * fort), g * (d ? 0.45 : 1), long);
+  }
+  /** A held brass note: it swells, holds, and sags at the end. */
+  private souffle(f: number, gain: number, long: number): void {
+    const { ctx } = this;
+    if (!ctx || !this.master) return;
+    const t = ctx.currentTime;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(180, t);
+    lp.frequency.linearRampToValueAtTime(900, t + 0.5);
+    lp.frequency.linearRampToValueAtTime(260, t + long);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.35);
+    g.gain.setValueAtTime(gain, t + long * 0.75);
+    g.gain.linearRampToValueAtTime(0.0001, t + long);
+    for (const k of [0.997, 1.004]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f * k * 0.94, t);
+      o.frequency.linearRampToValueAtTime(f * k, t + 0.3);
+      o.frequency.setValueAtTime(f * k, t + long * 0.8);
+      o.frequency.linearRampToValueAtTime(f * k * 0.93, t + long);
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + long + 0.1);
+    }
+    lp.connect(g).connect(this.master);
+  }
+  private dernierSon = new Map<string, number>();
+  /** Not the same sound more than once every `s` seconds: forty archers, not forty copies. */
+  private libre(nom: string, s: number): boolean {
+    const t = this.ctx?.currentTime ?? 0;
+    if (t - (this.dernierSon.get(nom) ?? -9) < s) return false;
+    this.dernierSon.set(nom, t);
+    return true;
+  }
+  corde(distance: number, trait: string): void {
+    const near = 1 / (1 + distance / 30);
+    if (near < 0.2 || !this.libre('corde', 0.07)) return;
+    if (!this.jouerUn('corde', 0.75 * near)) this.tone(0.05 * near, 120, 260, 0.4, 'triangle');
+    if (trait === 'feu') this.rumble(0.16 * near, 500, 1800, 0.45);
+    if (trait === 'glace') this.cloche(2093 + Math.random() * 500, 0.05 * near, (this.ctx?.currentTime ?? 0) + 0.1, 0.4);
+  }
+  trait(distance: number, trait: string): void {
+    const near = 1 / (1 + distance / 35);
+    if (!this.libre('trait', 0.035)) return;
+    this.tone(0.1 * near, 180 + Math.random() * 70, 90, 0.07 + Math.random() * 0.05, 'triangle');
+    if (!this.jouerUn('siffle', 0.6 * near)) this.hiss(0.12 * near, 3200, 0.22, 0.02);
+    if (trait === 'feu') this.rumble(0.3 * near, 1600, 200, 0.5);
+  }
+  /** An arrow strikes: a dry knock and cracking glass, a burst of flame, or a chime and frost creaking. */
+  impact(distance: number, metal: boolean, trait: string): void {
+    const near = 1 / (1 + distance / 18);
+    if (near < 0.12) return;
+    this.pique(distance, metal);
+    this.jouerUn('toc', 0.9 * near);
+    if (metal) this.jouerUn('verre', 0.8 * near, 1.05, 0.02) || this.hiss(0.2 * near, 5200, 0.14, 0.02);
+    if (trait === 'feu') {
+      this.rumble(0.55 * near, 2600, 140, 0.6);
+      if (metal) this.jouerUn('embrase', 0.7 * near);
+    }
+    if (trait === 'glace') {
+      if (metal) this.jouerUn('glace', 0.9 * near);
+      for (let k = 0; k < 4; k++) this.cloche(1760 * (1 + Math.random() * 1.6), 0.05 * near, (this.ctx?.currentTime ?? 0) + k * 0.045, 0.5);
+    }
+  }
+  /** While my car burns or freezes: the fire crackles, the frost creaks louder and louder. */
+  braises(feu: number, gel: number): void {
+    if (feu > 0 && Math.random() < 0.35) this.hiss(0.05 + Math.random() * 0.13, 1800 + Math.random() * 2500, 0.03);
+    if (feu > 0 && this.libre('braise', 0.5)) this.rumble(0.12, 420, 260, 0.8);
+    if (gel > 0.1 && Math.random() < 0.05 + 0.22 * gel) {
+      this.hiss(0.05 + 0.16 * gel, 3000 + Math.random() * 3500, 0.05 + Math.random() * 0.06);
+      this.tone(0.05 * gel, 900 + Math.random() * 900, 300, 0.05, 'triangle');
+    }
+  }
+  degel(distance: number): void {
+    const near = 1 / (1 + distance / 20);
+    this.jouerUn('degel', 1 * near) || this.hiss(0.4 * near, 2600, 0.3);
+    for (let k = 0; k < 8; k++) this.cloche(1500 + Math.random() * 2600, 0.05 * near, (this.ctx?.currentTime ?? 0) + Math.random() * 0.35, 0.35);
+  }
+  /** A cold-gas thruster: pshit. */
+  pshit(distance: number): void {
+    const near = 1 / (1 + distance / 25);
+    this.hiss(0.5 * near, 1500, 0.2);
+    this.hiss(0.3 * near, 4200, 0.3, 0.02);
+    this.rumble(0.25 * near, 900, 260, 0.14);
+  }
+  toux(distance: number): void {
+    const near = 1 / (1 + distance / 20);
+    for (const d of [0, 0.09, 0.22]) this.rumble(0.5 * near, 700, 90, 0.07, d);
+  }
+  /** Black glassy stone that nothing breaks: a clang and a ring. */
+  obsidienne(distance: number, v: number): void {
+    const near = (1 / (1 + distance / 30)) * Math.min(1, 0.4 + v / 30);
+    for (const [f, g, d] of [[212, 0.4, 0.9], [563, 0.25, 0.7], [1187, 0.16, 0.5], [2310, 0.08, 0.3]]) this.tone(g * near, f, f * 0.985, d, 'triangle');
+    this.tone(0.6 * near, 90, 40, 0.2);
+    this.hiss(0.3 * near, 4000, 0.12);
+  }
+  /** The great door: a boom, and wood splitting. */
+  porte(distance: number): void {
+    const near = 1 / (1 + distance / 60);
+    this.tone(1 * near, 74, 27, 0.9);
+    this.rumble(0.9 * near, 1500, 60, 0.5);
+    this.jouerUn('bois', 1.1 * near, 0.75, 0.02);
+    for (const d of [0.05, 0.12, 0.2]) this.rumble(0.35 * near, 3800, 600, 0.05, d);
+  }
+  /** The camp's alarm bell. */
+  alarme(coups = 5): void {
+    if (!this.libre('alarme', 2.5)) return;
+    const t = this.ctx?.currentTime ?? 0;
+    for (let k = 0; k < coups; k++) {
+      this.jouerUn('cloche', 0.8, 1, k * 0.55);
+      this.cloche(523, 0.3, t + k * 0.55, 1.7);
+      this.cloche(622, 0.12, t + k * 0.55, 1.4);
+    }
+  }
+  /** A blow on the banner. */
+  dechire(distance: number): void {
+    const near = 1 / (1 + distance / 90);
+    if (!this.libre('dechire', 0.12)) return;
+    this.jouerUn('toc', 0.7 * near, 0.7);
+    this.hiss(0.22 * near, 1400, 0.16);
+  }
+  fanfare(grande = false): void {
+    const t = [[0, 392], [0.14, 392], [0.28, 392], [0.42, 523.3], [0.7, 659.3], ...(grande ? [[0.98, 784], [1.26, 659.3], [1.4, 784], [1.54, 1046.5]] : [])];
+    for (const [d, f] of t) for (const [k, g] of [[1, 0.11], [2, 0.05], [0.5, 0.06]]) this.tone(g, f * k, f * k, d === t[t.length - 1][0] ? 1.4 : 0.22, 'sawtooth', d);
+  }
+  defaite(): void {
+    for (const [d, f] of [[0, 293.7], [0.45, 277.2], [0.9, 261.6], [1.35, 196]]) for (const [k, g] of [[1, 0.13], [0.5, 0.1]]) this.tone(g, f * k, f * k * 0.97, d > 1 ? 2 : 0.5, 'sawtooth', d);
+  }
+  /** The till, when something is bought. */
+  caisse(): void {
+    this.jouerUn('piece', 0.9);
+    const t = this.ctx?.currentTime ?? 0;
+    for (const [k, f] of [1318.5, 1760, 2637].entries()) this.cloche(f, 0.16, t + 0.05 + k * 0.08, 0.9);
+    this.rumble(0.3, 1800, 300, 0.1);
+  }
+  non(): void {
+    this.tone(0.14, 220, 200, 0.12, 'square');
+    this.tone(0.14, 165, 150, 0.2, 'square', 0.13);
+  }
+  /** The king: high little yelps. */
+  panique(distance: number): void {
+    const near = 1 / (1 + distance / 45);
+    if (!this.libre('roi', 0.55)) return;
+    this.jouerUn('cri', 0.6 * near, 1.55 + Math.random() * 0.3);
+    if (Math.random() < 0.5) this.tone(0.1 * near, 700 + Math.random() * 300, 1300, 0.12, 'triangle', 0.15);
   }
   sabots(distance: number, n: number): void {
     const near = 1 / (1 + distance / 22);
@@ -162,23 +314,35 @@ export class Sounds {
   private charger(): void {
     const { ctx } = this;
     if (!ctx) return;
-    for (const [nom, n] of [['choc', 2], ['os', 2], ['chair', 4], ['cri', 7], ['cheval', 4]] as const) {
+    for (const [nom, n] of [['choc', 2], ['os', 2], ['chair', 4], ['cri', 7], ['cheval', 4], ['corde', 3], ['siffle', 5], ['toc', 4], ['verre', 3], ['embrase', 3], ['glace', 4], ['degel', 2], ['cor', 3], ['cloche', 1], ['piece', 3], ['bois', 3]] as const) {
       const l: AudioBuffer[] = [];
       this.banque.set(nom, l);
       for (let k = 1; k <= n; k++) fetch(`./sons/${nom}${k}.wav`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((b) => l.push(b)).catch(() => {});
     }
   }
   /** One of a family, at random, its pitch a little off each time. */
+  private readonly dernierTirage = new Map<string, { k: number; h: number }>();
   private jouerUn(nom: string, gain: number, pitch = 1, delay = 0): number {
     const { ctx } = this;
     const l = this.banque.get(nom);
     if (!ctx || !this.master || !l?.length || gain < 0.004) return 0;
     const src = ctx.createBufferSource();
-    src.buffer = l[Math.floor(Math.random() * l.length)];
-    src.playbackRate.value = pitch * (0.9 + Math.random() * 0.2);
+    // Jamais le même enregistrement deux fois de suite, ni la même hauteur, ni tout à fait le même timbre
+    const avant = this.dernierTirage.get(nom);
+    let k = Math.floor(Math.random() * l.length);
+    if (l.length > 1 && k === avant?.k) k = (k + 1 + Math.floor(Math.random() * (l.length - 1))) % l.length;
+    let h = 0.86 + Math.random() * 0.28;
+    if (avant && Math.abs(h - avant.h) < 0.06) h = h > 1 ? h - 0.11 : h + 0.11;
+    this.dernierTirage.set(nom, { k, h });
+    src.buffer = l[k];
+    src.playbackRate.value = pitch * h;
+    const timbre = ctx.createBiquadFilter();
+    timbre.type = 'highshelf';
+    timbre.frequency.value = 2200;
+    timbre.gain.value = -7 + Math.random() * 9;
     const g = ctx.createGain();
-    g.gain.value = gain;
-    src.connect(g).connect(this.master);
+    g.gain.value = gain * (0.82 + Math.random() * 0.32);
+    src.connect(timbre).connect(g).connect(this.master);
     src.start(ctx.currentTime + delay);
     return src.buffer.duration;
   }
@@ -337,6 +501,7 @@ export class Sounds {
     const { ctx } = this;
     if (!ctx || !this.master) return;
     const t = ctx.currentTime + delay;
+    from *= 0.86 + Math.random() * 0.3;
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
     src.playbackRate.value = 0.6 + Math.random() * 0.2;
@@ -399,6 +564,7 @@ export class Sounds {
     const { ctx } = this;
     if (!ctx || !this.master) return;
     const t = ctx.currentTime + delay;
+    cut *= 0.86 + Math.random() * 0.3;
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
     src.playbackRate.value = 0.9 + Math.random() * 0.3;

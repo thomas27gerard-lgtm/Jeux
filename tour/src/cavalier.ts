@@ -86,3 +86,40 @@ export async function chargerCavaliers(): Promise<Cavaliers> {
   });
   return { galop, cheval: t.cheval, chevalier: t.chevalier, membres };
 }
+
+/** Les archers, un peu plus grands que nature eux aussi. */
+export const TAILLE_ARCHER = 1.25;
+export interface Archers {
+  corps: THREE.BufferGeometry;
+  /** Les points de son pantin (m, à l'échelle 1), dans l'ordre du chevalier : tête, cou, bassin, bras, jambes, arc. */
+  points: number[][];
+  membres: THREE.BufferGeometry[];
+}
+/** L'archer (scripts/archer.mjs) : une seule pose, l'arc bandé. */
+export async function chargerArchers(): Promise<Archers> {
+  const r = await fetch('modeles/archer.bin');
+  if (!r.ok) throw new Error(`Archers introuvables (${r.status})`);
+  const b = await r.arrayBuffer();
+  const long = new DataView(b).getUint32(0, true);
+  const t = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, long))) as { sommets: number; points: number[][] };
+  const n = 3 * t.sommets;
+  const d = 4 + long;
+  const pos = Float32Array.from(new Int16Array(b, d, n), (v) => (v / 1e4) * TAILLE_ARCHER);
+  const nor = Float32Array.from(new Int8Array(b, d + 2 * n, n), (v) => v / 127);
+  const c = new THREE.Color();
+  const o = new Uint8Array(b, d + 3 * n, n);
+  const cou = new Float32Array(n);
+  for (let k = 0; k < n; k += 3) c.setRGB(o[k] / 255, o[k + 1] / 255, o[k + 2] / 255, THREE.SRGBColorSpace).toArray(cou, k);
+  const qui = new Uint8Array(b, d + 4 * n, n / 9);
+  const forme = (garde: (k: number) => boolean) => {
+    const g = new THREE.BufferGeometry();
+    const tri = [...qui.keys()].filter(garde);
+    for (const [nom, l] of [['position', pos], ['normal', nor], ['color', cou]] as const) {
+      const a = new Float32Array(9 * tri.length);
+      tri.forEach((q, k) => a.set(l.subarray(9 * q, 9 * q + 9), 9 * k));
+      g.setAttribute(nom, new THREE.BufferAttribute(a, 3));
+    }
+    return g;
+  };
+  return { corps: forme(() => true), points: t.points, membres: Array.from({ length: 11 }, (_, m) => forme((k) => qui[k] === m)) };
+}

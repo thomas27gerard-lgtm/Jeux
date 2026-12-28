@@ -18,3 +18,16 @@ Chocs, cris et chevaux (Freesound), recoupés :
 - chair1 : nebulasnails, https://freesound.org/s/495118/ ; chair2 et chair4 : ThefitzyG, https://freesound.org/s/414296/ ; chair3 : https://freesound.org/s/176549/
 - cri1 : stuxer, https://freesound.org/s/401210/ ; cri2 : joseppujol, https://freesound.org/s/221544/ ; cri3 à cri7 : unfa, https://freesound.org/s/610998/
 - cheval1 : shadoWisp, https://freesound.org/s/269571/ ; cheval2 : poodaddy69, https://freesound.org/s/521246/ ; cheval3 et cheval4 : craigsmith, https://freesound.org/s/479674/
+
+Le siège du château (Freesound, tous CC0), recoupés :
+- corde1, corde2 : checholio, https://freesound.org/s/443818/ et 443817 ; corde3 : Paveroux, https://freesound.org/s/490556/
+- siffle1 à siffle3 : DigPro120, https://freesound.org/s/394004/ ; siffle4, siffle5 : craigsmith, https://freesound.org/s/675821/
+- toc1 : omerbhatti34, https://freesound.org/s/521552/ ; toc2 : thecrow_br, https://freesound.org/s/574044/ ; toc3 : Mythmazter, https://freesound.org/s/708223/ ; toc4 : JoeDinesSound, https://freesound.org/s/534956/
+- verre1 : C_Rogers, https://freesound.org/s/203381/ ; verre2 : https://freesound.org/s/418194/ ; verre3 : Aurelon, https://freesound.org/s/422623/
+- embrase1 à embrase3 : TheLittleCrow, https://freesound.org/s/761330/
+- glace1 : j_p_higgins, https://freesound.org/s/262635/ ; glace2 : getwecked, https://freesound.org/s/764657/ ; glace3 : thatonecode, https://freesound.org/s/755506/ ; glace4 : ecfike, https://freesound.org/s/177222/
+- degel1 : Aurelon, https://freesound.org/s/422633/ ; degel2 : itinerantmonk108, https://freesound.org/s/668786/
+- cor1 : adharca, https://freesound.org/s/539956/ ; cor2 : Danjocross, https://freesound.org/s/507472/ ; cor3 : DeVern, https://freesound.org/s/512490/
+- cloche1 : bassimat, https://freesound.org/s/857937/
+- piece1 : HoseNoseSounds, https://freesound.org/s/510735/ ; piece2 : OutbreakProtocol, https://freesound.org/s/746472/ ; piece3 : Valenspire, https://freesound.org/s/699523/
+- bois1 : Saladsounds, https://freesound.org/s/723974/ ; bois2 : craigsmith, https://freesound.org/s/483214/ ; bois3 : egomassive, https://freesound.org/s/536777/

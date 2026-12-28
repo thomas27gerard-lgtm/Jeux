@@ -1,7 +1,8 @@
 // Les chantiers : la grande tour aux arches et l'immeuble du coin (celui de la démo d'origine), le terrain
 // autour (le sol du labo, avec six pistes qui mènent à la tour), et où tout attend au début.
-import { chateau, jumelle, maison, manege, FORT, forteresse } from './batiments.ts';
+import { AVANT, avantPoste, chateau, DONJON_I, jumelle, maison, manege, FORT, forteresse, RONDE, tourDeGuet } from './batiments.ts';
 import { type Obstacle, PARCOURS } from './obstacles.ts';
+import { TROU } from './trou.ts';
 import type { Sorte } from './zone.ts';
 import { buildCity, type City, M, Mat, type WorldBuilder, worldBuilder } from './moteur/world.ts';
 
@@ -41,7 +42,9 @@ const chantier = (graine: number, batir: (w: WorldBuilder) => void, n = 1) => ()
 function chateauFort(): Chantier {
   const w = worldBuilder(31);
   forteresse(w);
-  return { city: w.finish({ pitch: 46, street: 16, blocks: 0 }), tours: Array.from({ length: 17 }, (_, k) => k) };
+  for (const [x, y] of AVANT) avantPoste(w, x, y);
+  for (const [x, y] of RONDE) tourDeGuet(w, x, y);
+  return { city: w.finish({ pitch: 46, street: 16, blocks: 0 }), tours: [DONJON_I] };
 }
 const immeuble = (): Chantier => ({ city: buildCity(), tours: [0] });
 
@@ -51,16 +54,17 @@ export const PLAQUE = { long: 7, large: 6 } as const;
 interface Terrain {
   limite: number;
   hall: { demi: number; haut: number };
-  /** [x, y, cap]. Les voitures 0 et 1, la grue 2, les bulldozers 3 et 4. */
+  /** Le milieu du trou : [x, y]. */
+  trou: [number, number];
+  /** [x, y, cap]. Les quatre voitures, la grue, les deux bulldozers, et la voiture-bélier là où il y a une porte à enfoncer. */
   departs: [number, number, number][];
   /** Où arrivent les joueurs à pied : [x, y]. */
   pied: [number, number];
   /** Les plaques de boost : [x, y, sens]. */
   plaques: [number, number, number][];
-  /** Les roquettes et les béliers à ramasser : [x, y]. */
+  /** Les roquettes à ramasser : [x, y]. */
   roquettes: [number, number][];
-  beliers: [number, number][];
-  /** Où les deux rampes sont livrées. */
+  /** Où les rampes sont livrées : deux droites, la vrillée, puis deux droites à acheter (très loin là où elles ne servent pas). */
   rampes: [number, number, number][];
 }
 /** Deux plaques par piste, vers le bâtiment. */
@@ -69,12 +73,16 @@ const plaques = (x: number, y: number, rayons: number[]) =>
     const a = (k * Math.PI) / 3;
     return rayons.map((r): [number, number, number] => [x + Math.cos(a) * r, y + Math.sin(a) * r, a + Math.PI]);
   });
+const AILLEURS = [0, 1, 2].map((k): [number, number, number] => [700, 700 + 40 * k, 0]);
 const LABO: Terrain = {
   limite: 172,
   hall: { demi: 186, haut: 86 },
+  trou: [0, -36],
   departs: [
     [136, 4.2, Math.PI],
     [136, -4.2, Math.PI],
+    [146, 4.2, Math.PI],
+    [146, -4.2, Math.PI],
     [56, 21, Math.PI],
     [-24, -36, Math.PI / 2],
     [24, -36, Math.PI / 2],
@@ -83,40 +91,51 @@ const LABO: Terrain = {
   plaques: plaques(0, 0, [118, 78]),
   // Au départ des voitures, puis sur les pistes
   roquettes: [[128, 0], [60, 104], [-60, 104], [-128, 0], [-60, -104], [60, -104]],
-  // Au départ, de chaque côté de la piste, et en face
-  beliers: [[122, 7.8], [122, -7.8], [-112, 7.8]],
   // À côté de la grue, à installer
-  rampes: [[68, 30, Math.PI / 2], [54, 33, Math.PI / 2]],
+  rampes: [[68, 30, Math.PI / 2], [54, 33, Math.PI / 2], AILLEURS[0], AILLEURS[1], AILLEURS[2]],
 };
-/** Dehors, autour du château : bien plus grand, pour s'élancer de loin. Une rampe est déjà en place, hors de portée des archers. */
+/**
+ * Dehors, autour du château : bien plus grand, pour s'élancer de loin. Tout le matériel attend au campement, hors de
+ * portée des archers ; la première rampe et la vrillée visent déjà chacune un avant-poste.
+ */
 export const PLAINE: Terrain = {
   limite: 330,
   hall: { demi: 345, haut: 200 },
+  trou: [228, FORT.y - 46],
   departs: [
-    [300, FORT.y + 4.2, Math.PI],
-    [300, FORT.y - 4.2, Math.PI],
-    [146, FORT.y + 50, Math.PI],
-    [-26, -58, Math.PI / 2],
-    [26, -58, Math.PI / 2],
+    [310, FORT.y + 4.2, Math.PI],
+    [310, FORT.y - 4.2, Math.PI],
+    [319, FORT.y + 4.2, Math.PI],
+    [319, FORT.y - 4.2, Math.PI],
+    [292, FORT.y + 38, Math.PI],
+    [294, FORT.y - 32, Math.PI],
+    [294, FORT.y - 46, Math.PI],
+    [300, FORT.y + 17, Math.PI],
   ],
-  pied: [138, FORT.y + 38],
+  pied: [304, FORT.y - 19],
   plaques: plaques(FORT.x, FORT.y, [225, 170]),
-  roquettes: [0, 1, 2, 3, 4, 5].map((k): [number, number] => [FORT.x + Math.cos((k * Math.PI) / 3) * 270, FORT.y + Math.sin((k * Math.PI) / 3) * 270]),
-  beliers: [[284, FORT.y + 7.8], [284, FORT.y - 7.8], [-262, FORT.y + 7.8]],
-  rampes: [[118, FORT.y, Math.PI], [150, FORT.y + 64, Math.PI]],
+  // (Au château, le booster s'achète)
+  roquettes: [],
+  rampes: [[259, FORT.y + 16, Math.PI], [276, FORT.y + 42, Math.PI], [259, FORT.y - 16, Math.PI], AILLEURS[1], AILLEURS[2]],
 };
+/** Où la grue trouve les rampes achetées, et la bannière du camp. */
+export const LIVRAISON: [number, number, number][] = [[272, FORT.y + 56, Math.PI], [288, FORT.y + 64, Math.PI]];
+export const BANNIERE = [308, FORT.y - 30] as const;
 // Le terrain du niveau en cours (ces noms changent avec lui, partout où ils sont lus)
 export let LIMITE = LABO.limite;
+/** On joue dehors, au château. */
+export let DEHORS = false;
 export let HALL = LABO.hall;
 export let DEPARTS = LABO.departs;
 export let PIED = LABO.pied;
 export let PLAQUES = LABO.plaques;
 export let ROQUETTES = LABO.roquettes;
-export let BELIERS = LABO.beliers;
 export let RAMPES = LABO.rampes;
 export function reglerTerrain(dehors: boolean): void {
   const t = dehors ? PLAINE : LABO;
-  [LIMITE, HALL, DEPARTS, PIED, PLAQUES, ROQUETTES, BELIERS, RAMPES] = [t.limite, t.hall, t.departs, t.pied, t.plaques, t.roquettes, t.beliers, t.rampes];
+  DEHORS = dehors;
+  [TROU.x, TROU.y] = t.trou;
+  [LIMITE, HALL, DEPARTS, PIED, PLAQUES, ROQUETTES, RAMPES] = [t.limite, t.hall, t.departs, t.pied, t.plaques, t.roquettes, t.rampes];
 }
 
 export const NIVEAUX: Niveau[] = [
@@ -129,7 +148,7 @@ export const NIVEAUX: Niveau[] = [
   { nom: 'Les tours jumelles', but: 'Fais tomber la première sur la deuxième.', dur: 4, seuil: 0.35, marge: 2, construire: chantier(13, (w) => { jumelle(w, 27, 0x2f7fd0); jumelle(w, -27, 0xe08a2a); }, 2), bouclier: { sorte: 'bas', haut: 7 } },
   { nom: 'La panne de courant', but: 'Tout est noir ! Un joueur à pied éclaire la tour avec le projecteur.', dur: 5, marge: 2.4, construire: tourAuxArches, bouclier: { sorte: 'bas', haut: 7 }, panne: true },
   { nom: 'La plaque tournante', but: 'Le bâtiment tourne ! Attends que le côté jaune arrive en face de toi.', dur: 4, marge: 1.9, construire: chantier(21, manege), bouclier: { sorte: 'bas', haut: 7 }, tourne: 0.2 },
-  { nom: 'Spécial château', but: 'Saute de loin sur les tours : tant qu’il reste des archers, ils tirent. Les 40 tombés, le bouclier s’ouvre !', dur: 5, seuil: 0.6, marge: 1.2, construire: chateauFort, bouclier: { sorte: 'bas', haut: 6.5 }, siege: true },
+  { nom: 'Spécial château', but: 'Défends ta bannière, abats les tours, puis casse le haut gris des murs. Le bélier finit le travail !', dur: 5, seuil: 0.5, marge: 1.2, construire: chateauFort, bouclier: { sorte: 'bas', haut: 0.1 }, siege: true },
 ];
 
 /** Pierre claire, pierre sombre, cuivre, dorures. */
