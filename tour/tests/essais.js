@@ -265,3 +265,19 @@ window.chateau1 = async () => { window.J = []; jeu.passerPhase(2, true); for (co
 window.espion = (t) => { window.K = []; const mo = jeu.parc.monde, fr = mo.frapper, f = jeu.city.fragiles.get(t); mo.frapper = function (c, i) { const m = jeu.parc.tous[i].position; K.push([(m.x - f.x).toFixed(1), (m.y - f.y).toFixed(1), m.z.toFixed(1), 'v' + jeu.parc.tous[i].velocity.length().toFixed(0), c.length, c.filter((q) => q[3] === 99).map((q) => [f.milieux[3 * q[1]] - f.x, f.milieux[3 * q[1] + 1] - f.y, f.milieux[3 * q[1] + 2]].map((v) => v.toFixed(1)).join()).join(' ')].join(' ')); return fr.call(this, c, i); }; };
 /** Le niveau 2 depuis la deuxième tour jusqu'à l'écran de fin, à la petite rampe mobile. */
 window.finNiveau2 = async (sauf) => { await etape(sauf ? 7 : 6); window.L2 = []; const une = async (t, cap, d) => { const f = jeu.city.fragiles.get(t); await suiteMini(t, f.x, f.y, d, cap, 22); L2.push(t + ': ' + J.map((x) => x.split(' ')[0]).join(' ') + ' ' + J.at(-1)); }; if (!sauf) { await une(1, Math.PI, 14); await jusque(7, 20); } await va(4); jeu.siege.recharges.fill(1e9); for (const [t, cap] of [[5, -Math.PI / 2], [2, Math.PI - 0.5], [4, Math.PI + 0.5], [3, -Math.PI / 2 - 0.4]]) await une(t, cap, 38); L2.push('fin ' + jeu.mesures().fini); };
+/** Un saut décalé de `o` m sur le côté de la rampe `k`, avec `recul` m d'élan ; et `n` sauts variés, comme un joueur qui vise les bords (noté dans V). */
+window.sautO = async (k, recul, o, sec = 5, i = 0) => {
+  const r = jeu.parc.rampes[k], h = r.heading, p = r.position, nx = -Math.sin(h), ny = Math.cos(h);
+  jeu.placer(i, p.x - Math.cos(h) * recul + nx * o, p.y - Math.sin(h) * recul + ny * o, h, 0);
+  await va(sec, () => {
+    const m = jeu.parc.tous[i], d = (m.position.x - p.x) * nx + (m.position.y - p.y) * ny - o, av = (m.position.x - p.x) * Math.cos(h) + (m.position.y - p.y) * Math.sin(h);
+    const e = Math.atan2(Math.sin(h - m.heading), Math.cos(h - m.heading));
+    jeu.force.set(i, { tourne: Math.max(-1, Math.min(1, e * 3 - d * 0.25)), frein: av > 45, boost: false, a: 0, b: 0, cap: 0, gaz: av > 40 ? 0 : 1 });
+  });
+  jeu.force.delete(i);
+};
+window.varie = async (t, k, n) => {
+  window.V = []; const O = [0, 1.8, -1.8, 2.6, -2.6, 1, -1], D = [50, 38, 60, 45, 32];
+  for (let a = 0; a < n && !jeu.abattues().includes(t); a++) { await sautO(k, D[a % 5], O[a % 7], 4.5); V.push(bris(t)); }
+  V.push('fin ' + jeu.abattues().join() + ' phase ' + jeu.ARBRE.phase);
+};

@@ -135,9 +135,9 @@ export interface Reglage {
   reste: number;
 }
 export const REGLAGES: Record<'bois' | 'pierre', Reglage> = {
-  // (Réglés par Thomas au simulateur, 2026-12-28)
-  bois: { blocs: 9, largeur: 2.2, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 3, vide: 0.9, trou: 72, attente: 0.7, reste: 23 },
-  pierre: { blocs: 18, largeur: 3.4, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 1, vide: 0.9, trou: 45, attente: 0.7, reste: 42 },
+  // (Partis des réglages de Thomas au simulateur, puis un peu plus rapides à sa demande, 2026-12-28)
+  bois: { blocs: 17, largeur: 3.4, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 3, vide: 0.9, trou: 45, attente: 0.7, reste: 40 },
+  pierre: { blocs: 21, largeur: 3.4, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 1, vide: 0.9, trou: 42, attente: 0.7, reste: 46 },
 };
 export const reglageDe = (f?: Fragile): Reglage => REGLAGES[f?.matieres[0] === 'bois' ? 'bois' : 'pierre'];
 /** Ce qui touche quoi, une fois pour toutes : [voisin, 0 il me porte · 1 à côté · 2 il est au-dessus, distance (m)] pour chaque bloc ; `base` : son appui quand tout est neuf. */
