@@ -20,7 +20,10 @@ export const ARTICLES: Article[] = [
   { nom: 'Pare-chocs lourds', signe: '💥', dit: 'Chaque choc fait un plus gros trou', prix: [500, 900, 1400], cle: 'chocs' },
   { nom: 'Moteur de bulldozer', signe: '🚜', dit: 'Les bulldozers vont plus vite', prix: [300, 600], cle: 'bull' },
   { nom: 'Bélier renforcé', signe: '🪵', dit: 'La voiture-bélier résiste mieux et frappe plus large', prix: [500, 1000], cle: 'belier' },
+  { nom: 'Remorque-rampe', signe: '🛞', dit: 'F : l’accrocher à ta voiture ; un ami saute dessus par derrière', prix: [350, 700] },
 ];
+/** L'article des remorques. */
+export const REMORQUES = 8;
 export const achats = ARTICLES.map(() => 0);
 
 export const prix = (k: number): number | null => ARTICLES[k].prix[ARTICLES[k].sansFin ? 0 : achats[k]] ?? null;
@@ -39,6 +42,7 @@ export function acheter(k: number, parc: Parc, neuf = true): void {
   const n = achats[k]++;
   const { cle } = ARTICLES[k];
   if (cle) AMELIORATIONS[cle] = achats[k];
+  if (k === REMORQUES) parc.livrerRemorque(n);
   if (!neuf) return;
   if (k === 0) for (const c of parc.voitures) c.roquette = 3;
   if (k === 2) parc.livrer(n);

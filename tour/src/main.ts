@@ -7,7 +7,7 @@ import * as THREE from 'three/webgpu';
 import { Ambiance } from './ambiance.ts';
 import { Bouclier } from './bouclier.ts';
 import { FORT, TOURS_ENNEMIES, type Trait } from './batiments.ts';
-import { achats, acheter, ARTICLES, depense, prix, remettre } from './boutique.ts';
+import { achats, acheter, ARTICLES, depense, prix, remettre, REMORQUES } from './boutique.ts';
 import { Banniere } from './banniere.ts';
 import { Campagne, solDePlaine } from './campagne.ts';
 import { BANNIERE, NIVEAUX, reglerTerrain } from './carte.ts';
@@ -378,6 +378,12 @@ function construire(n: number, p: number): void {
       if (i !== monEngin) return;
       if (quoi === 'plaque') elan = 1;
       else ui.annoncer('Roquette fixée ! Maj pour l’allumer', 2000);
+    },
+    tremplin: (i) => {
+      const p = parc.tous[i].position;
+      sons.tremplin(distance(p));
+      ambiance.fumee.dust([p.x, p.y, p.z + 0.2], 0.8, BETON);
+      if (i === monEngin) secousse = Math.max(secousse, 0.3);
     },
     exploser: (i, at) => {
       const la = versBatiment(at.toArray());
@@ -1022,6 +1028,7 @@ function etatComplet(): Message {
     gb: [siege.banniere, siege.vague],
     ach: siege.actif ? achats : [],
     roi: roi.etat(),
+    rq: achats[REMORQUES] ? etatRemorques() : undefined,
     bois: [...(city.fragiles ?? [])].map(([i, f]) => [i, ...f.niveaux]),
   };
 }
@@ -1061,6 +1068,7 @@ function prendreEtat(m: Message): void {
   if (neuf) presenter();
   siege.prendre(m.g, m.gb[0], m.gb[1]);
   if (siege.actif) remettre(true, parc, m.ach);
+  prendreRemorques(m.rq);
   progres(true);
   roi.prendre(m.roi);
   if (m.fini) finir();
@@ -1093,6 +1101,7 @@ reseau.recu = (m) => {
     if (!reseau.estHote) return;
     if (m.a === 'monter' && m.v >= 0 && m.v <= ENGINS) monter(m.from!, m.v);
     if (m.a === 'achat' && m.p === partie) vendre(m.k, m.from!);
+    if (m.a === 'attel' && m.p === partie) ordonnerAttelage({ k: m.k, i: m.i, q: m.q, v: m.v });
     if (m.a === 'repare' && m.p === partie) siege.reparer(m.k, 4);
     if (m.a === 'etat') reseau.a(m.from!, etatComplet());
     if (m.a === 'h' && m.p === partie) ordonner(m.c, m.i, m.from!);
@@ -1117,7 +1126,9 @@ reseau.recu = (m) => {
       cubes.forEach((v, k) => attente.set(v, { pose: poses.slice(7 * k, 7 * k + 7), t }));
     }
     if (m.x) for (const v of lireListe(m.x)) attente.set(v, { pose: null, t });
-  } else if (m.t === 'chk') {
+  } else if (m.t === 'attel') changerAttelage(m.k, m.i, m.q, m.v);
+  else if (m.t === 'chk') {
+    prendreRemorques(m.rq);
     // Le bouclier et les obstacles bougent en même temps chez tous
     horloge.t += Math.abs(m.h - horloge.t) > 0.5 ? m.h - horloge.t : (m.h - horloge.t) * 0.4;
     // Même numéro de coup, tour différente : on demande l'état à l'hôte
@@ -1213,6 +1224,44 @@ function descendreOuMonter(): void {
   }
   demanderPlace(v);
 }
+/** F, au volant : accrocher la remorque la plus proche, ou lâcher celle qu'on tire. L'hôte tranche. */
+function atteler(): void {
+  const tiree = parc.remorques.findIndex((r) => r.par === monEngin);
+  const k = tiree >= 0 ? tiree : parc.remorqueProche(monEngin);
+  if (k < 0) {
+    sons.non();
+    return ui.annoncer('Recule vers une remorque pour l’accrocher', 1800);
+  }
+  const { x, y } = parc.remorques[k].position;
+  const m = { p: partie, k, i: tiree >= 0 ? -1 : monEngin, q: [x, y, parc.remorques[k].heading].map((v) => Math.round(v * 1000) / 1000), v: monEngin };
+  if (reseau.estHote) ordonnerAttelage(m);
+  else reseau.aHote({ t: 'attel', ...m });
+}
+/** (Hôte) Une remorque n'a qu'une voiture, et une voiture qu'une remorque. */
+function ordonnerAttelage({ k, i, q, v }: { k: number; i: number; q: number[]; v: number }): void {
+  const r = parc.remorques[k];
+  if (!r || k >= achats[REMORQUES] || (i >= 0 ? r.par >= 0 || parc.remorques.some((o) => o.par === i) : r.par !== v)) return;
+  reseau.tous({ t: 'attel', p: partie, k, i, q, v });
+  changerAttelage(k, i, q, v);
+}
+function changerAttelage(k: number, i: number, q: number[], v: number): void {
+  parc.atteler(k, i, q);
+  const r = parc.remorques[k];
+  r.tremble = 0.5;
+  sons.atteler(distance(r.position), i >= 0);
+  const at = r.anneau();
+  impacts.hit([at.x, at.y, 0.5], [0, 0, 1], 1.5, 0.4, new THREE.Color(2, 1.3, 0.4), 0.5);
+  if (v === monEngin) ui.annoncer(i >= 0 ? 'Remorque accrochée ! Un ami peut sauter dessus par derrière. F pour la lâcher' : 'Remorque posée : prends de l’élan et saute !', 2800);
+}
+const etatRemorques = () => parc.remorques.map((r) => [r.par, ...[r.position.x, r.position.y, r.heading].map((v) => Math.round(v * 1000) / 1000)]);
+/** Ce que l'hôte dit des remorques : on corrige ce qui diffère. */
+function prendreRemorques(l: number[][] | undefined): void {
+  l?.forEach(([par, x, y, cap], k) => {
+    const r = parc.remorques[k];
+    if (r.par !== par) parc.atteler(k, par, [x, y, cap]);
+    else if (par < 0 && Math.hypot(r.position.x - x, r.position.y - y) > 0.05) r.place(x, y, cap);
+  });
+}
 function demanderPlace(v: number): void {
   if (reseau.estHote) monter(reseau.id, v);
   else reseau.aHote({ t: 'monter', v });
@@ -1267,7 +1316,7 @@ function envoyer(t: number): void {
   }
   if (t - quandChk > 2) {
     quandChk = t;
-    if (!reseau.seul) reseau.tous({ t: 'chk', p: partie, n: coupsVus, h: horloge.t, e: empreinte(city) });
+    if (!reseau.seul) reseau.tous({ t: 'chk', p: partie, n: coupsVus, h: horloge.t, e: empreinte(city), rq: achats[REMORQUES] ? etatRemorques() : undefined });
   }
 }
 function finir(): void {
@@ -1345,6 +1394,7 @@ addEventListener('keydown', (e) => {
   if (!jeConduis()) return;
   if (e.code === 'KeyR' && monEngin !== GRUE_I) parc.auDepart(monEngin);
   if (e.code === 'KeyF' && monEngin >= ENGINS) donnerUnCoup();
+  if (e.code === 'KeyF' && monEngin < VOITURES && achats[REMORQUES]) atteler();
   if (/^Shift/.test(e.code) && monEngin < VOITURES && !parc.voitures[monEngin].roquette) ui.annoncer(!siege.actif ? 'Pas de roquette : ramasses-en une sur la piste' : AMELIORATIONS.booster ? 'Le booster se recharge' : 'Le booster s’achète à la boutique : touche B', 1600);
   if (e.code === 'Space' && GENRES[monEngin] === 'grue') {
     const r = parc.crocheter();
@@ -1561,6 +1611,7 @@ function image(maintenant: number): void {
   placerCamera(dt, maintenant);
   dessinerArcs();
   effetsVoitures(dt);
+  if (achats[REMORQUES] && enJeu && jeConduis() && monEngin < VOITURES && images % 30 === 0 && parc.voitures[monEngin].velocity.length() < 8 && !parc.remorques.some((r) => r.par === monEngin) && parc.remorqueProche(monEngin, 4) >= 0) conseil('F : accrocher la remorque');
   poussiere *= Math.exp(-dt / 25);
   view.dust = poussiere;
   const lueur = (view as unknown as { bloomPass: { strength: { value: number } } }).bloomPass.strength.value;

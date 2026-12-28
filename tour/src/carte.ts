@@ -152,6 +152,8 @@ export const PLAINE: Terrain = {
 };
 /** Où la grue trouve les rampes achetées, et la bannière du camp. */
 export const LIVRAISON: [number, number, number][] = [[272, FORT.y + 56, Math.PI], [288, FORT.y + 64, Math.PI]];
+/** Et les remorques achetées. */
+export const REMISE: [number, number, number][] = [[298, FORT.y - 11, Math.PI], [298, FORT.y + 10.5, Math.PI]];
 export const BANNIERE = [308, FORT.y - 30] as const;
 // Le terrain du niveau en cours (ces noms changent avec lui, partout où ils sont lus)
 export let LIMITE = LABO.limite;

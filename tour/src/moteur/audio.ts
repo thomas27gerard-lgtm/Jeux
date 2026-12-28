@@ -329,6 +329,19 @@ export class Sounds {
     this.tone(0.22 * near * fort, 150 + 60 * Math.random(), 70 + 30 * Math.random(), 0.7 + 0.5 * Math.random(), 'sawtooth');
     this.rumble(0.35 * near * fort, 900, 90, 0.5, 0.05);
   }
+  /** Une remorque s'accroche (un clac et la chaîne) ou se lâche. */
+  atteler(distance: number, prise: boolean): void {
+    const near = 1 / (1 + distance / 40);
+    this.jouerUn('choc', 0.5 * near, prise ? 1.5 : 1.15);
+    for (let k = 0; k < 4; k++) this.tone(0.07 * near, 1500 + 1400 * Math.random(), 900 + 500 * Math.random(), 0.05 + 0.05 * Math.random(), 'triangle', 0.05 + k * (0.05 + 0.03 * Math.random()));
+  }
+  /** Une voiture décolle de la mini-rampe : la tôle qui claque, puis l'air. */
+  tremplin(distance: number): void {
+    const near = 1 / (1 + distance / 45);
+    this.jouerUn('choc', 0.7 * near, 0.8);
+    this.tone(0.25 * near, 120 + 40 * Math.random(), 45 + 15 * Math.random(), 0.25 + 0.1 * Math.random());
+    this.hiss(0.16 * near, 700 + 700 * Math.random(), 0.5 + 0.3 * Math.random(), 0.05);
+  }
   private coupeA = 0;
   private boueA = 0;
   /** L'herbe fauchée : des froissements serrés, chacun à sa hauteur et de sa longueur, un « fouich » de temps en temps. */

@@ -426,10 +426,15 @@ export class Rampe {
   private ecrit = -1;
   /** Un coup vient de la toucher : elle tremble (s). */
   tremble = 0;
-  constructor(vrille = false) {
+  /** Ses dimensions (m), et sa pente. */
+  readonly taille: { readonly long: number; readonly large: number; readonly haut: number };
+  readonly pente: number;
+  constructor(vrille = false, taille: Rampe['taille'] = RAMPE) {
     this.vrille = vrille;
+    this.taille = taille;
+    this.pente = taille.haut / taille.long;
     const cells: Cells = (this.cells = new Map());
-    const [L, W] = [RAMPE.long / C, RAMPE.large / C];
+    const [L, W] = [this.taille.long / C, this.taille.large / C];
     const poser = (x: number, y: number, z: number, f: Finish, b: number) => {
       if (z < 0) return;
       cells.set(pack(x, y, z), f);
@@ -441,10 +446,10 @@ export class Rampe {
     for (let x = 0; x < L; x++) {
       if (vrille) {
         const s = (x + 0.5) / L;
-        const [h, a] = [s * RAMPE.haut, torsion(s)];
+        const [h, a] = [s * this.taille.haut, torsion(s)];
         const [c, n] = [Math.cos(a), Math.sin(a)];
         for (let k = 0; k < 3 * W; k++) {
-          const v = (k / (3 * W) - 0.5) * RAMPE.large;
+          const v = (k / (3 * W) - 0.5) * this.taille.large;
           const y = Math.min(W - 1, Math.floor(k / 3));
           for (const e of [0.06, 0.18, 0.3]) poser(x, Math.floor((v * c + e * n) / C + W / 2), Math.floor((h + v * n - e * c) / C), e < 0.1 ? peinture(x, y) : ACIER, quel(x, y));
         }
@@ -454,7 +459,7 @@ export class Rampe {
         if (x % 14 < 2) for (let y = W / 2 - 9; y < W / 2 + 9; y++) poser(x, y, 0, ACIER, quel(x, y));
         continue;
       }
-      const h = Math.max(1, Math.round(((x + 1) / L) * (RAMPE.haut / C)));
+      const h = Math.max(1, Math.round(((x + 1) / L) * (this.taille.haut / C)));
       for (let y = 0; y < W; y++) {
         const bord = y < 2 || y >= W - 2;
         for (let k = Math.max(0, h - 2); k < h; k++) poser(x, y, k, peinture(x, y), quel(x, y));
@@ -469,14 +474,14 @@ export class Rampe {
     const [N, K] = [22, 4];
     const g = new THREE.PlaneGeometry(1, 1, N, K);
     const p = g.attributes.position;
-    for (let k = 0; k < p.count; k++) p.setXYZ(k, ...this.surface(p.getX(k) * RAMPE.long, p.getY(k) * RAMPE.large));
+    for (let k = 0; k < p.count; k++) p.setXYZ(k, ...this.surface(p.getX(k) * this.taille.long, p.getY(k) * this.taille.large));
     this.voile = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.9, 1.9), transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, fog: false });
     this.aretes = new THREE.LineBasicMaterial({ color: new THREE.Color(0.7, 1.8, 3), transparent: true, opacity: 0.9, depthWrite: false, fog: false });
     const traits: THREE.Vector3[] = [];
     const ligne = (a: number[], b: number[]) => void traits.push(new THREE.Vector3(...a), new THREE.Vector3(...b));
-    for (let k = 0; k < N; k++) for (const v of [-0.5, 0, 0.5]) ligne(this.surface((k / N - 0.5) * RAMPE.long, v * RAMPE.large), this.surface(((k + 1) / N - 0.5) * RAMPE.long, v * RAMPE.large));
-    for (let k = 0; k <= 8; k++) ligne(this.surface((k / 8 - 0.5) * RAMPE.long, -RAMPE.large / 2), this.surface((k / 8 - 0.5) * RAMPE.long, RAMPE.large / 2));
-    for (const v of [-0.5, 0.5]) if (!vrille) ligne(this.surface(RAMPE.long / 2, v * RAMPE.large), [RAMPE.long / 2, v * RAMPE.large, 0]);
+    for (let k = 0; k < N; k++) for (const v of [-0.5, 0, 0.5]) ligne(this.surface((k / N - 0.5) * this.taille.long, v * this.taille.large), this.surface(((k + 1) / N - 0.5) * this.taille.long, v * this.taille.large));
+    for (let k = 0; k <= 8; k++) ligne(this.surface((k / 8 - 0.5) * this.taille.long, -this.taille.large / 2), this.surface((k / 8 - 0.5) * this.taille.long, this.taille.large / 2));
+    for (const v of [-0.5, 0.5]) if (!vrille) ligne(this.surface(this.taille.long / 2, v * this.taille.large), [this.taille.long / 2, v * this.taille.large, 0]);
     this.carte = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false }));
     this.carte.scale.set(0.3, 0.075, 1);
     this.carte.position.z = 7.4;
@@ -487,16 +492,16 @@ export class Rampe {
   }
   /** Un point du dessus, à (u, v) m de son milieu, dans son repère. */
   surface(u: number, v: number): [number, number, number] {
-    const s = Math.max(0, u / RAMPE.long + 0.5);
-    if (!this.vrille) return [u, v, s * RAMPE.haut];
+    const s = Math.max(0, u / this.taille.long + 0.5);
+    if (!this.vrille) return [u, v, s * this.taille.haut];
     const a = torsion(s);
-    return [u, v * Math.cos(a), s * RAMPE.haut + v * Math.sin(a)];
+    return [u, v * Math.cos(a), s * this.taille.haut + v * Math.sin(a)];
   }
   /** Le bloc à (u, v) m de son milieu est encore là. */
   la(u: number, v: number): boolean {
     if (this.blocs === ENTIERE) return true;
-    const i = Math.max(0, Math.min(7, Math.floor((u / RAMPE.long + 0.5) * 8)));
-    const j = Math.max(0, Math.min(3, Math.floor((v / RAMPE.large + 0.5) * 4)));
+    const i = Math.max(0, Math.min(7, Math.floor((u / this.taille.long + 0.5) * 8)));
+    const j = Math.max(0, Math.min(3, Math.floor((v / this.taille.large + 0.5) * 4)));
     return ((this.blocs >>> (i * 4 + j)) & 1) === 1;
   }
   /** Assez de blocs sous les roues d'une voiture (u, v : son milieu ; a : jusqu'aux essieux, signé). */
@@ -511,7 +516,7 @@ export class Rampe {
   }
   /** Le dessus d'un bloc, dans le monde (m). */
   ouBloc(b: number): [number, number, number] {
-    const [u, v, z] = this.surface(((b >> 2) + 0.5 - 4) * (RAMPE.long / 8), ((b & 3) + 0.5 - 2) * (RAMPE.large / 4));
+    const [u, v, z] = this.surface(((b >> 2) + 0.5 - 4) * (this.taille.long / 8), ((b & 3) + 0.5 - 2) * (this.taille.large / 4));
     const [c, s] = [Math.cos(this.heading), Math.sin(this.heading)];
     return [this.position.x + u * c - v * s, this.position.y + u * s + v * c, this.position.z + z];
   }
@@ -522,7 +527,7 @@ export class Rampe {
     const tout = this.blocs === ENTIERE;
     this.entiere.visible = tout;
     if (!this.morceaux && !tout) {
-      const [L, W] = [RAMPE.long / C, RAMPE.large / C];
+      const [L, W] = [this.taille.long / C, this.taille.large / C];
       const lots: Cells[] = Array.from({ length: 32 }, () => new Map());
       for (const [k, f] of this.cells) lots[this.bloc.get(k)!].set(k, f);
       this.morceaux = lots.map((l) => maille(l.size ? l : new Map([[pack(0, 0, 0), ACIER]]), [L / 2, W / 2, 0], neutre()));
@@ -561,8 +566,8 @@ export class Rampe {
   hauteur(x: number, y: number): number {
     if (this.position.z > 0.3) return 0;
     const [u, v] = this.local(x, y);
-    if (Math.abs(u) > RAMPE.long / 2 || Math.abs(v) > RAMPE.large / 2 + 0.4 || !this.la(u, v)) return 0;
-    if (!this.vrille) return (u + RAMPE.long / 2) * PENTE;
+    if (Math.abs(u) > this.taille.long / 2 || Math.abs(v) > this.taille.large / 2 + 0.4 || !this.la(u, v)) return 0;
+    if (!this.vrille) return (u + this.taille.long / 2) * this.pente;
     // (Trop penchée au-delà du milieu : on n'y marche plus)
     return u < 0 ? this.surface(u, v)[2] : 0;
   }
@@ -570,16 +575,16 @@ export class Rampe {
   occupe(x: number, y: number): boolean {
     if (this.position.z > 0.3 || !this.blocs) return false;
     const [u, v] = this.local(x, y);
-    return u > -RAMPE.long / 2 + 1.3 && u < RAMPE.long / 2 && Math.abs(v) < RAMPE.large / 2 + 0.4 && this.la(u, v);
+    return u > -this.taille.long / 2 + 1.3 && u < this.taille.long / 2 && Math.abs(v) < this.taille.large / 2 + 0.4 && this.la(u, v);
   }
   /** Son plan incliné, comme une boîte pour la physique : milieu, quaternion (xyzw), taille. */
   boite(): { au: number[]; q: number[]; taille: number[] } {
-    const t = -Math.atan(PENTE);
+    const t = -Math.atan(this.pente);
     // (Détruite, elle ne retient plus les cubes)
     const bas = this.blocs ? 0 : -60;
     const h = this.heading / 2;
     const [cy, sy, cz, sz] = [Math.cos(t / 2), Math.sin(t / 2), Math.cos(h), Math.sin(h)];
-    return { au: [this.position.x, this.position.y, this.position.z + RAMPE.haut / 2 - 0.15 + bas], q: [-sz * sy, cz * sy, sz * cy, cz * cy], taille: [Math.hypot(RAMPE.long, RAMPE.haut), this.vrille ? 3 : RAMPE.large, 0.25] };
+    return { au: [this.position.x, this.position.y, this.position.z + this.taille.haut / 2 - 0.15 + bas], q: [-sz * sy, cz * sy, sz * cy, cz * cy], taille: [Math.hypot(this.taille.long, this.taille.haut), this.vrille ? 3 : this.taille.large, 0.25] };
   }
   draw(): void {
     this.montrer();
@@ -588,5 +593,78 @@ export class Rampe {
     this.object.position.lerp(this.position, 0.35);
     this.object.position.z += Math.sin(this.tremble * 70) * 0.12 * this.tremble;
     this.object.rotation.z += angle(this.heading - this.object.rotation.z) * 0.35;
+  }
+}
+
+/** La remorque mini-rampe : la barre d'attelage devant (m), et jusqu'où elle envoie une voiture (m). */
+export const REMORQUE = { long: 5.5, large: 3, haut: 1.4, barre: 1.1, saut: 3.8 } as const;
+/** De l'essieu de la voiture au milieu de la remorque : le crochet, puis la barre et la moitié du plateau. */
+const CROCHET = 2.15;
+const BARRE = REMORQUE.barre + REMORQUE.long / 2;
+export class Remorque extends Rampe {
+  /** La voiture qui la tire, ou -1. */
+  par = -1;
+  /** Son allure (m/s). */
+  readonly vitesse = new THREE.Vector2();
+  private roule = 0;
+  private readonly roues: THREE.Mesh[] = [];
+  private readonly avant = new THREE.Vector3();
+  get avantX(): number {
+    return this.avant.x;
+  }
+  get avantY(): number {
+    return this.avant.y;
+  }
+  private capAvant = 0;
+  constructor() {
+    super(false, REMORQUE);
+    const acier = new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.45, metalness: 0.7 });
+    const pneu = new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.9 });
+    const jante = new THREE.MeshStandardMaterial({ color: 0xd9dce0, roughness: 0.3, metalness: 0.8 });
+    const feu = new THREE.MeshStandardMaterial({ color: 0xff2a18, emissive: 0xff2a18, emissiveIntensity: 1.6 });
+    const met = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+      const o = new THREE.Mesh(g, m);
+      o.position.set(x, y, z);
+      o.castShadow = true;
+      this.object.add(o);
+      return o;
+    };
+    const { long, large, barre } = REMORQUE;
+    // La barre en V, son anneau, la roulette de devant
+    for (const v of [-1, 1]) met(new THREE.BoxGeometry(barre + 0.7, 0.1, 0.12), acier, long / 2 + barre / 2 - 0.2, v * 0.3, 0.42).rotation.z = -v * 0.36;
+    met(new THREE.TorusGeometry(0.13, 0.045, 8, 16), acier, long / 2 + barre, 0, 0.42);
+    met(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 8).rotateX(Math.PI / 2), acier, long / 2 + 0.3, 0, 0.25);
+    for (const v of [-1, 1]) {
+      const y = v * (large / 2 + 0.17);
+      this.roues.push(met(new THREE.CylinderGeometry(0.42, 0.42, 0.26, 20), pneu, 0.7, y, 0.42));
+      this.roues.at(-1)!.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.12), jante), new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.28, 0.34), jante));
+      met(new THREE.BoxGeometry(1.15, 0.34, 0.06), acier, 0.7, y, 0.9);
+      met(new THREE.BoxGeometry(0.08, 0.3, 0.12), feu, -long / 2 + 0.5, v * (large / 2 + 0.02), 0.22);
+    }
+  }
+  /** Où est l'anneau. */
+  anneau(): THREE.Vector2 {
+    return new THREE.Vector2(this.position.x + Math.cos(this.heading) * BARRE, this.position.y + Math.sin(this.heading) * BARRE);
+  }
+  begin(): void {
+    this.avant.copy(this.position);
+    this.capAvant = this.heading;
+  }
+  /** Accrochée, elle suit le crochet : son essieu traîne derrière, sans jamais se mettre en portefeuille. */
+  tirer(p: THREE.Vector3, cap: number, dt: number): void {
+    const [hx, hy] = [p.x - Math.cos(cap) * CROCHET, p.y - Math.sin(cap) * CROCHET];
+    const d = Math.max(-0.95, Math.min(0.95, angle(Math.atan2(hy - this.position.y, hx - this.position.x) - cap)));
+    this.heading = angle(cap + d);
+    this.position.set(hx - Math.cos(this.heading) * BARRE, hy - Math.sin(this.heading) * BARRE, this.position.z + (Math.max(-9, p.z) - this.position.z) * (1 - Math.exp(-dt * 14)));
+  }
+  dessiner(alpha: number): void {
+    this.tremble = Math.max(0, this.tremble - 1 / 60);
+    const loin = this.avant.distanceTo(this.position) > 6;
+    this.object.position.lerpVectors(this.avant, this.position, loin ? 1 : alpha);
+    this.object.position.z += Math.sin(this.tremble * 70) * 0.1 * this.tremble;
+    this.object.rotation.z = this.capAvant + angle(this.heading - this.capAvant) * (loin ? 1 : alpha);
+    const v = (this.position.x - this.avant.x) * Math.cos(this.heading) + (this.position.y - this.avant.y) * Math.sin(this.heading);
+    if (!loin) this.roule += v / 0.42;
+    for (const o of this.roues) o.rotation.y = this.roule;
   }
 }

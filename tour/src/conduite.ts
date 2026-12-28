@@ -8,7 +8,7 @@ import * as THREE from 'three/webgpu';
 // @ts-expect-error : le fichier des autres jeux, en JavaScript
 import { Vehicle } from '../../cascade/src/vehicle.js';
 import { DEHORS, HALL } from './carte.ts';
-import { PENTE, RAMPE, type Rampe, torsion } from './engins.ts';
+import { RAMPE, type Rampe, Remorque, REMORQUE, torsion } from './engins.ts';
 import { boueEn, terreEn } from './nature.ts';
 import { Dummy } from './mannequin.ts';
 import { REDRESSE } from './modeles.ts';
@@ -54,6 +54,9 @@ export class Circuit {
   city: City | null = null;
   private readonly rampes: { corps: CANNON.Body; rampe: Rampe; cle: string; blocs: number }[] = [];
 
+  /** La remorque que tire cette voiture : elle ne la gêne pas. La dernière rampe trouvée sous elle. */
+  sans: Rampe | null = null;
+  sous: Rampe | null = null;
   constructor(rampes: Rampe[]) {
     const w = this.world;
     w.broadphase = new CANNON.SAPBroadphase(w);
@@ -69,9 +72,9 @@ export class Circuit {
     }
   }
   /** La forme d'une rampe : le plan incliné, son dos et ses flancs ; abîmée, un morceau par suite de blocs dans chaque rangée. */
-  private former(corps: CANNON.Body, blocs: number, vrille: boolean): void {
+  private former(corps: CANNON.Body, blocs: number, vrille: boolean, taille: Rampe['taille']): void {
     for (const s of [...corps.shapes]) corps.removeShape(s);
-    const [L, l, H] = [RAMPE.long, RAMPE.large, RAMPE.haut];
+    const [L, l, H] = [taille.long, taille.large, taille.haut];
     if (vrille) {
       // Pour qui arrive par le côté, un mur ; dans l'axe, la voiture suit le ruban (voir vriller())
       for (let i = 0; i < 8; i++) {
@@ -160,12 +163,12 @@ export class Circuit {
       if (r.blocs !== r.rampe.blocs) {
         r.blocs = r.rampe.blocs;
         r.cle = '';
-        this.former(r.corps, r.blocs, r.rampe.vrille);
+        this.former(r.corps, r.blocs, r.rampe.vrille, r.rampe.taille);
       }
-      const cle = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(1)},${r.rampe.heading.toFixed(3)}`;
+      const cle = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(1)},${r.rampe.heading.toFixed(3)},${r.rampe === this.sans}`;
       if (cle === r.cle) continue;
       r.cle = cle;
-      r.corps.position.copy(p.z > 0.3 ? new CANNON.Vec3(0, -500, 0) : versCannon(p));
+      r.corps.position.copy(p.z > 0.3 || r.rampe === this.sans ? new CANNON.Vec3(0, -500, 0) : versCannon(p));
       r.corps.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), r.rampe.heading);
       r.corps.aabbNeedsUpdate = true;
       r.corps.updateAABB();
@@ -178,17 +181,18 @@ export class Circuit {
   sousEssieux(p: THREE.Vector3, cap: number): [number, number] | null {
     for (const { rampe } of this.rampes) {
       const r = rampe.position;
-      if (rampe.vrille || r.z > 0.3 || Math.hypot(p.x - r.x, p.y - r.y) > RAMPE.long) continue;
+      if (rampe === this.sans || rampe.vrille || r.z > 0.3 || Math.hypot(p.x - r.x, p.y - r.y) > rampe.taille.long) continue;
       const [c, s] = [Math.cos(rampe.heading), Math.sin(rampe.heading)];
       const [dx, dy] = [p.x - r.x, p.y - r.y];
       const [u, v] = [dx * c + dy * s, -dx * s + dy * c];
-      if (Math.abs(v) > RAMPE.large / 2 + 0.6) continue;
+      if (Math.abs(v) > rampe.taille.large / 2 + 0.6) continue;
       const a = 1.31 * Math.cos(cap - rampe.heading);
       if (!rampe.porte(u, v, a)) continue;
-      const h = (w: number) => Math.max(0, (w + RAMPE.long / 2) * PENTE);
-      if (Math.min(u + a, u - a) > RAMPE.long / 2 || Math.max(u + a, u - a) < -RAMPE.long / 2) continue;
+      const h = (w: number) => Math.max(0, (w + rampe.taille.long / 2) * rampe.pente);
+      if (Math.min(u + a, u - a) > rampe.taille.long / 2 || Math.max(u + a, u - a) < -rampe.taille.long / 2) continue;
       const l: [number, number] = [h(u + a), h(u - a)];
       if (p.z < (l[0] + l[1]) / 2 - 0.9) continue;
+      this.sous = rampe;
       return l;
     }
     return null;
@@ -271,6 +275,9 @@ export class Voiture {
   /** Elle vient de cogner le bouclier (m/s). */
   cogne = 0;
   private engagee = false;
+  private tremplin: Remorque | null = null;
+  /** Elle vient de décoller d'une remorque. */
+  saute = false;
   private readonly circuit: Circuit;
   private readonly controle: Controleur;
   readonly mesh: InstanceType<typeof CarMesh>;
@@ -365,7 +372,23 @@ export class Voiture {
     if (this.vriller(dt, k)) return;
     // Engagée sur une rampe, seules ses roues la touchent ; par le côté ou par derrière, c'est un mur
     const loin = new THREE.Vector3(this.position.x + this.velocity.x * 0.05, this.position.y + this.velocity.y * 0.05, this.position.z);
+    const etait = this.engagee;
     this.engagee = !!(this.circuit.sousEssieux(this.position, this.heading) ?? this.circuit.sousEssieux(loin, this.heading));
+    // Elle quitte la mini-rampe d'une remorque : un petit saut, le même qu'elle soit garée ou en train de rouler
+    if (this.engagee) this.tremplin = this.circuit.sous instanceof Remorque ? this.circuit.sous : null;
+    else if (etait && this.tremplin && this.position.z > 0.7) {
+      const r = this.tremplin;
+      const v = this.velocity.x * Math.cos(r.heading) + this.velocity.y * Math.sin(r.heading);
+      const plus = Math.sqrt(2 * 9.82 * Math.max(0.1, REMORQUE.saut - this.position.z));
+      if (v > 4) {
+        b.velocity.y = Math.min(plus, v * r.pente);
+        // En l'air, le nez redescend juste ce qu'il faut pour retomber sur ses roues
+        b.angularVelocity.copy(b.quaternion.vmult(new CANNON.Vec3(1, 0, 0)).scale((0.32 * 9.82) / (2 * b.velocity.y + 1)));
+      }
+      r.tremble = 0.5;
+      this.saute = true;
+      this.tremplin = null;
+    }
     // Au-dessus du bouclier (ou déjà dedans) : il ne porte pas, elle passe au travers
     this.circuit.dedans = profondeur(this.position.x, this.position.y) > 0 || (this.position.z > ZONE.bas + ZONE.haut - 0.4 && profondeur(this.position.x, this.position.y, 4) > 0);
     b.collisionFilterMask = (this.engagee ? G_FIXE : G_FIXE | G_RAMPE) | (this.circuit.dedans ? 0 : G_BOUCLIER);
@@ -401,13 +424,13 @@ export class Voiture {
     r.vit += (k.gaz * 7 * (1 - 0.6 * this.gel) - 1.2 + (this.allumee && this.roquette > 0 ? ROQUETTE.poussee : 0)) * dt;
     if (this.allumee) this.roquette = Math.max(0, this.roquette - dt);
     r.v = Math.max(-1.3, Math.min(1.3, r.v * Math.exp(-dt * 1.5) + k.tourne * 1.4 * dt));
-    r.u += (r.vit * dt) / Math.hypot(1, PENTE);
+    r.u += (r.vit * dt) / Math.hypot(1, r.rampe.pente);
     const s = r.u / L + 0.5;
     // Au bout, à l'arrêt, ou plus rien dessous : elle est lâchée comme elle est
     const trou = s > 0.05 && s < 1 && !r.rampe.la(r.u, r.v - 0.6) && !r.rampe.la(r.u, r.v + 0.6);
     const fin = s >= 1.06 || r.vit < 2 || trou || r.rampe.position.z > 0.3;
     const a = torsion(s);
-    const pente = Math.atan(PENTE) * Math.max(0, Math.min(1, (r.u + L / 2 + 1.5) / 3));
+    const pente = Math.atan(r.rampe.pente) * Math.max(0, Math.min(1, (r.u + L / 2 + 1.5) / 3));
     const Z = new THREE.Vector3(0, 0, 1);
     const q = new THREE.Quaternion().setFromAxisAngle(Z, r.rampe.heading).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -pente)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), a));
     const [x, y, z] = r.rampe.surface(r.u, r.v);
@@ -499,6 +522,14 @@ export class Voiture {
     b.quaternion.set(this.q.y, this.q.z, this.q.x, this.q.w);
     b.angularVelocity.scale(0.5, b.angularVelocity);
     // La vitesse tourne pour suivre la pente (à plat, vers l'avant ou vers l'arrière)
+    const { sous } = this.circuit;
+    if (sous instanceof Remorque) {
+      // Une remorque peut rouler : seul compte l'élan qu'elle a en plus d'elle
+      const [ux, uy] = [Math.cos(sous.heading), Math.sin(sous.heading)];
+      const rel = (this.velocity.x - sous.vitesse.x) * ux + (this.velocity.y - sous.vitesse.y) * uy;
+      b.velocity.y = Math.max(b.velocity.y, rel * sous.pente);
+      return this.lire();
+    }
     const plat = this.velocity.length();
     const vite = Math.hypot(plat, this.vz);
     const monte = Math.sign(this.speed) * pente;
