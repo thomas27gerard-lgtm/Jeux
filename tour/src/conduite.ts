@@ -473,6 +473,17 @@ export class Voiture {
     this.charge = this.etincelle = 0;
   }
   private perdu = 0;
+  /** Une chaîne accrochée à l'arrière tire vers (dx, dy) (unitaire), de `a` m/s² : de travers, elle fait pivoter la voiture. */
+  tirer(dx: number, dy: number, a: number, dt: number): void {
+    this.ecrire();
+    const b = this.corps;
+    b.velocity.x += dy * a * dt;
+    b.velocity.z += dx * a * dt;
+    const [rx, ry] = [-2 * Math.cos(this.heading), -2 * Math.sin(this.heading)];
+    b.angularVelocity.y += Math.max(-14, Math.min(14, (rx * dy - ry * dx) * a * 0.24)) * dt;
+  }
+  /** Dans l'aspiration d'une autre voiture (0 à 1). */
+  aspire = 0;
   /** Sur la rampe vrillée, elle suit le ruban comme sur un rail, et s'envole couchée sur le flanc. */
   private vriller(dt: number, k: Pilotage): boolean {
     if (!this.ruban) {

@@ -19,6 +19,8 @@ import { pencher } from './penche.ts';
 import { color, normalView, positionViewDirection } from 'three/tsl';
 import { TROU } from './trou.ts';
 import { Voiture } from './conduite.ts';
+import { abrite, MECA } from './deux.ts';
+import type { Bulldozer } from './engins.ts';
 
 /** Les tours seules, que les cavaliers contournent : [x, y, rayon]. */
 const PILIERS: number[][] = [];
@@ -74,6 +76,8 @@ export interface MondeSiege {
   repoussee(): void;
   banniere(vie: number): void;
   perdu(): void;
+  /** La lame d'un bulldozer arrête une flèche. */
+  paree(at: THREE.Vector3): void;
   /** Une flèche se plante dans l'engin `i`. */
   plante(i: number, trait: Trait): void;
   /** Le mode triche : le camp ne craint rien. */
@@ -572,6 +576,13 @@ export class Siege {
           this.monde.son.pique(this.oeil.distanceTo(at), false, trait);
         }
         f.t0 = -99;
+        continue;
+      }
+      // Une lame de bulldozer levée entre l'archer et sa cible
+      if (MECA.lame && [BULL_I, GROS_BULL_I].some((b) => parc.existe(b) && !parc.etats[b].mort && Math.hypot(parc.tous[b].position.x - at.x, parc.tous[b].position.y - at.y) < 20 && abrite(parc.tous[b] as Bulldozer, f.p, at))) {
+        f.t0 = -99;
+        this.monde.son.pique(this.oeil.distanceTo(at) * 0.6, true, trait);
+        this.monde.paree(at);
         continue;
       }
       let touche = false;

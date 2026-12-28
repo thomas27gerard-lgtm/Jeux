@@ -60,6 +60,12 @@ export interface Plan {
   etal?: number[];
   deja?: Record<number, number>;
   cle?: number;
+  /** Un terrain d'essai : les mécaniques à deux qu'il allume (deux.ts), les engins que le jeu conduit, les panneaux. */
+  essai?: {
+    mecaniques: ('chaine' | 'aspiration' | 'lame')[];
+    robots: { i: number; role: 'chaine' | 'mener' | 'lame'; ou: [number, number][] }[];
+    panneaux: { x: number; y: number; dit: string[] }[];
+  };
   etapes: Etape[];
 }
 const PI = Math.PI;
@@ -174,6 +180,44 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     deja: { 15: 1, 8: 1 },
     cle: 16,
     etapes: ['riviere', 'tour', 'trou', 'cavaliers', 'tour', 'debris', 'tour', 'tour', 'chateau'],
+  },
+  {
+    nom: 'Essai : jouer à deux',
+    but: 'Trois idées à essayer : la chaîne à gauche, l’aspiration à droite, la lame bouclier au milieu.',
+    dur: 1,
+    limite: 175,
+    chateau: { tours: [60, -60], echelle: 0.8 },
+    tours: [[30, -58], [-22, -58], [12, 20]],
+    archers: [],
+    garnison: { bois: [6, 4], chateau: 2 },
+    gardes: [],
+    camp: [136, 14],
+    departs: [[116, 5], [116, 23]],
+    rampes: [[39, 20, PI], [-44, 14, PI]],
+    sorties: [90, -90],
+    arbres: [],
+    forets: [],
+    boue: [],
+    murs: [],
+    trou: [60, 40],
+    bulldozer: [100, -4],
+    chemins: [[[132, 14], [84, 14], [39, 20]], [[110, 10], [80, -58], [-60, -58]], [[-5, 16], [-44, 14]], [[110, 20], [98, 84], [25, 112], [-48, 84], [25, 57], [98, 84]]],
+    etal: [0, 17],
+    deja: { 15: 1 },
+    essai: {
+      mecaniques: ['chaine', 'aspiration', 'lame'],
+      robots: [
+        { i: 1, role: 'chaine', ou: [[86, -52]] },
+        { i: 2, role: 'mener', ou: [[98, 85], [82, 104], [55, 112], [25, 114], [-5, 112], [-32, 104], [-48, 85], [-32, 66], [-5, 58], [25, 56], [55, 58], [82, 66]] },
+        { i: 7, role: 'lame', ou: [[84, 6], [34, 8]] },
+      ],
+      panneaux: [
+        { x: 74, y: -72, dit: ['1. LA CHAÎNE', 'X près de la voiture bleue : la chaîne vous relie', 'Passez chacun d’un côté de la tour pour la scier'] },
+        { x: 110, y: 66, dit: ['2. L’ASPIRATION', 'Colle-toi derrière la voiture qui tourne', 'La nitro se remplit : Maj pour la doubler'] },
+        { x: 92, y: -14, dit: ['3. LA LAME BOUCLIER', 'Le bulldozer lève sa lame contre les flèches', 'Avance caché derrière lui'] },
+      ],
+    },
+    etapes: ['tour', 'tour', 'tour', 'chateau'],
   },
 ];
 /** Ceux d'après : on les voit, on ne peut pas encore y jouer. */

@@ -333,6 +333,19 @@ export class Sounds {
     this.jouerUn('cri', 0.6 * near, 1.55 + Math.random() * 0.3);
     if (Math.random() < 0.5) this.tone(0.1 * near, 700 + Math.random() * 300, 1300, 0.12, 'triangle', 0.15);
   }
+  /** La chaîne mord le bois. */
+  scie(distance: number): void {
+    const near = 1 / (1 + distance / 18);
+    this.rumble(0.35 * near, 2600 + Math.random() * 900, 500, 0.1);
+    this.tone(0.07 * near, 210 + Math.random() * 90, 160, 0.1, 'sawtooth');
+    this.hiss(0.16 * near, 3000, 0.07);
+  }
+  /** Elle s'accroche, ou elle casse. */
+  chaine(distance: number, casse: boolean): void {
+    const near = 1 / (1 + distance / 18);
+    for (let k = 0; k < 6; k++) this.tone(0.1 * near, 1500 + Math.random() * 1700, 900, 0.05 + Math.random() * 0.05, 'triangle', k * (casse ? 0.03 : 0.055));
+    if (casse) this.rumble(0.5 * near, 3000, 300, 0.2);
+  }
   /** L'arc de la synergie : un petit crépitement, jamais deux fois le même. */
   arc(distance: number, n: number): void {
     const near = 1 / (1 + distance / 12);

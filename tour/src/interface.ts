@@ -3,6 +3,7 @@ import { achats, ARBRE, ARTICLES, bloque, ouvertes, PHASES, prix, rangees, REMOR
 import { type Ambiance, QUALITES } from './ambiance.ts';
 import { eclaboussure } from './carnage.ts';
 import { NIVEAUX } from './carte.ts';
+import { MECA } from './deux.ts';
 import { dessinerGivre } from './effets.ts';
 import { CHATEAU, EN_CHANTIER } from './jeu.ts';
 import { AMELIORATIONS, ENGINS, GENRES, NOMS, VOITURES } from './parc.ts';
@@ -33,7 +34,7 @@ export class Interface {
     }
     const code = new URLSearchParams(location.search).get('code');
     if (code) $<HTMLInputElement>('code').value = code.toUpperCase();
-    this.niveau = Math.min(NIVEAUX.length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
+    this.niveau = Math.min(NIVEAUX.filter((n) => !n.plan?.essai).length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
     if (CHATEAU) {
       document.querySelector('#boutique small')!.innerHTML = '<kbd>1</kbd> à <kbd>3</kbd> choisir (à plusieurs, on vote) &nbsp;<kbd>B</kbd> fermer';
       document.title = 'Le jeu du château';
@@ -135,7 +136,7 @@ export class Interface {
   }
   private liste(ou: string, choisi: number, prendre: (n: number) => void): void {
     const faits = this.faits();
-    $(ou).innerHTML = NIVEAUX.map((n, k) => `<button type="button" class="niveau${k === choisi ? ' pris' : ''}"><b>${k + 1}. ${n.nom}</b><small>${'★'.repeat(n.dur)}${'☆'.repeat(5 - n.dur)}${faits[k] === null ? '' : ` &nbsp;✓ ${Math.floor(faits[k]! / 60)}:${String(faits[k]! % 60).padStart(2, '0')}`}</small></button>`).join('') + (CHATEAU ? EN_CHANTIER.map((nom, k) => `<button type="button" class="niveau chantier" disabled><b>${NIVEAUX.length + k + 1}. ${nom}</b><small>🚧 En cours de construction</small></button>`).join('') : '') + `<p>${NIVEAUX[choisi].but}</p>`;
+    $(ou).innerHTML = NIVEAUX.map((n, k) => `<button type="button" class="niveau${k === choisi ? ' pris' : ''}"><b>${n.plan?.essai ? '🧪 ' : `${k + 1}. `}${n.nom}</b><small>${'★'.repeat(n.dur)}${'☆'.repeat(5 - n.dur)}${faits[k] === null ? '' : ` &nbsp;✓ ${Math.floor(faits[k]! / 60)}:${String(faits[k]! % 60).padStart(2, '0')}`}</small></button>`).join('') + (CHATEAU ? EN_CHANTIER.map((nom, k) => `<button type="button" class="niveau chantier" disabled><b>${NIVEAUX.filter((n) => !n.plan?.essai).length + k + 1}. ${nom}</b><small>🚧 En cours de construction</small></button>`).join('') : '') + `<p>${NIVEAUX[choisi].but}</p>`;
     [...$(ou).querySelectorAll<HTMLElement>('.niveau:not(.chantier)')].forEach((b, k) => {
       b.onclick = () => {
         prendre(k);
@@ -300,7 +301,7 @@ export class Interface {
     $('braise').style.opacity = feu > 0 ? String(Math.min(1, feu) * (0.62 + 0.2 * Math.sin(t * 17) + 0.18 * Math.sin(t * 41))) : '0';
   }
   partie(code: string, joueurs: { name: string; online: boolean }[], niveau: number, hote: boolean, triche: boolean): void {
-    const n = `<br><small>Niveau ${niveau + 1} : ${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>${triche ? '<br><strong class="triche">★ Mode triche</strong>' : ''}`;
+    const n = `<br><small>${NIVEAUX[niveau].plan?.essai ? '' : `Niveau ${niveau + 1} : `}${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>${triche ? '<br><strong class="triche">★ Mode triche</strong>' : ''}`;
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
     this.mettre('partie', (code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo') + n);
   }
@@ -313,7 +314,7 @@ export class Interface {
   aide(i: number, conduit: boolean): void {
     this.conduit = conduit;
     const commun = ' &nbsp;<kbd>E</kbd> ' + (i < ENGINS ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> changer de vue' + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière &nbsp;<kbd>O</kbd> image';
-    this.mettre('aide', i < 0 ? CHATEAU ? 'Approche-toi d’un engin et appuie sur <kbd>E</kbd>' : 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace(CHATEAU && !AMELIORATIONS.booster ? '<kbd>Maj</kbd> roquette &nbsp;' : '§', '').replace('roquette', AMELIORATIONS.booster ? (CHATEAU ? 'nitro' : 'roquette') : 'roquette (à débloquer)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') + (i < VOITURES && achats[REMORQUES] ? ' &nbsp;<kbd>F</kbd> remorque' + (CHATEAU ? ' &nbsp;<kbd>P</kbd> la rappeler au camp' : '') : '') + (i < VOITURES && (AMELIORATIONS.lame || AMELIORATIONS.bombe || AMELIORATIONS.leurre) ? ' &nbsp;<kbd>X</kbd> équipement' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
+    this.mettre('aide', i < 0 ? CHATEAU ? 'Approche-toi d’un engin et appuie sur <kbd>E</kbd>' : 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace(CHATEAU && !AMELIORATIONS.booster && !MECA.aspiration ? '<kbd>Maj</kbd> roquette &nbsp;' : '§', '').replace('roquette', AMELIORATIONS.booster || MECA.aspiration ? (CHATEAU ? 'nitro' : 'roquette') : 'roquette (à débloquer)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') + (i < VOITURES && achats[REMORQUES] ? ' &nbsp;<kbd>F</kbd> remorque' + (CHATEAU ? ' &nbsp;<kbd>P</kbd> la rappeler au camp' : '') : '') + (i < VOITURES && MECA.chaine ? ' &nbsp;<kbd>X</kbd> chaîne' : '') + (i < VOITURES && !MECA.chaine && (AMELIORATIONS.lame || AMELIORATIONS.bombe || AMELIORATIONS.leurre) ? ' &nbsp;<kbd>X</kbd> équipement' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {
     this.mettre('compteur', html);

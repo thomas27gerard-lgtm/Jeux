@@ -6,6 +6,7 @@ import { BELIER, VoitureBelier } from './belier.ts';
 import { COUP, front, NET, reglageDe, TROP_LENT } from './casse.ts';
 import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAINE, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
 import { auGarage, GARAGE } from './garage.ts';
+import { ASPIRATION, aspire, CHAINE, MECA } from './deux.ts';
 import { relier, auPlus, SYNERGIE } from './synergie.ts';
 import { Circuit, ELAN, JET, NITRO, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
 import { Bulldozer, GRAND_BULL, GRANDE, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe, Remorque } from './engins.ts';
@@ -508,6 +509,28 @@ export class Parc {
     ({ liens: this.liens, taille: this.groupes } = l.length > 1 ? relier(l, auPlus(AMELIORATIONS.synergie)) : { liens: [], taille: new Map<number, number>() });
   }
 
+  /** Les voitures reliées par une chaîne. */
+  chaines: [number, number][] = [];
+  /** La chaîne tendue tire chaque voiture vers l'autre. */
+  private retenir(i: number, c: Voiture, dt: number): void {
+    for (const l of this.chaines) {
+      if (!l.includes(i)) continue;
+      const o = this.voitures[l[0] === i ? l[1] : l[0]];
+      const [dx, dy] = [o.position.x - c.position.x, o.position.y - c.position.y];
+      const d = Math.hypot(dx, dy);
+      if (d < CHAINE.long) continue;
+      const [ux, uy] = [dx / d, dy / d];
+      const fuit = Math.max(0, -(c.velocity.x - o.velocity.x) * ux - (c.velocity.y - o.velocity.y) * uy);
+      c.tirer(ux, uy, Math.min(CHAINE.max, (d - CHAINE.long) * CHAINE.raide + fuit * 2.2), dt);
+    }
+  }
+  /** Derrière une autre voiture, l'air porte : la nitro se remplit. */
+  private sAspirer(i: number, c: Voiture, dt: number, k: Commandes): void {
+    c.aspire = Math.max(0, ...this.voitures.map((o, j) => (j !== i && this.monde.conduit(j) && !this.etats[j].mort ? aspire(c, o) : 0)));
+    if (!c.aspire || k.boost) return;
+    c.roquette = Math.max(c.roquette, Math.min(ASPIRATION.duree, c.roquette + (dt * ASPIRATION.duree) / ASPIRATION.plein));
+    c.lancer(c.velocity.x + Math.cos(c.heading) * ASPIRATION.pousse * dt, c.velocity.y + Math.sin(c.heading) * ASPIRATION.pousse * dt, c.vz);
+  }
   /** Une rampe attend juste devant, dans l'axe : la berge ne freine pas l'élan. */
   private versUneRampe(c: Voiture): boolean {
     return [...this.rampes, ...this.remorques].some((r) => {
@@ -522,8 +545,9 @@ export class Parc {
     c.allumee = k.boost && c.roquette > 0;
     // Le booster acheté au château se recharge tout seul
     const [plein, recharge] = this.reserve();
-    if (DEHORS && AMELIORATIONS.booster && !k.boost) c.roquette = Math.min(plein, c.roquette + dt * recharge);
-    c.poussee = CHATEAU ? NITRO.poussee[Math.min(2, AMELIORATIONS.booster)] : ROQUETTE.poussee;
+    if (DEHORS && AMELIORATIONS.booster && !k.boost) c.roquette = Math.max(c.roquette, Math.min(plein, c.roquette + dt * recharge));
+    if (MECA.aspiration) this.sAspirer(i, c, dt, k);
+    c.poussee = CHATEAU && MECA.aspiration && !AMELIORATIONS.booster ? ASPIRATION.nitro : CHATEAU ? NITRO.poussee[Math.min(2, AMELIORATIONS.booster)] : ROQUETTE.poussee;
     const lies = this.groupes.get(i) ?? 0;
     c.synergie = lies > 1 ? SYNERGIE.pousse[lies - 2] : 0;
     c.plafond = lies > 1 ? SYNERGIE.plafond[lies - 2] : 0;
@@ -570,6 +594,7 @@ export class Parc {
     for (let part = 0; part < n; part++) {
       avant.copy(c.position);
       c.piloter(h, { gaz: k.gaz, tourne: k.tourne, frein: k.frein || !conduite }, conduite);
+      if (this.chaines.length) this.retenir(i, c, dt);
       this.circuits[i].world.step(h);
       c.apres(h);
       if (e.degage > 0) continue;
