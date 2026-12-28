@@ -6,8 +6,8 @@ import { type City, type Fragile, Mat, type Solide, State } from './moteur/world
 export const COUP = 3;
 /** Sous cette vitesse (m/s), un choc n'abîme rien. */
 export const TROP_LENT = 9;
-/** Ce que chaque matière encaisse : le bois 3 coups, la pierre grise 6 ; la pierre cerclée de métal, seulement la bombe, et la porte, le bélier. */
-export const SOLIDE: Record<Solide, number> = { bois: 3 * COUP, pierre: 6 * COUP, metal: 3 * COUP, porte: 4 * COUP };
+/** Ce que chaque matière encaisse : le bois 3 coups, la pierre grise 6 (2, celle des petits châteaux : un bon saut) ; la pierre cerclée de métal, seulement la bombe, et la porte, le bélier. */
+export const SOLIDE: Record<Solide, number> = { bois: 3 * COUP, muret: 2 * COUP, pierre: 6 * COUP, metal: 3 * COUP, porte: 4 * COUP };
 /** Un morceau cassé pour de bon. */
 export const CASSE = 255;
 export const part = (f: Fragile, s: number): number => Math.min(1, f.niveaux[s] / SOLIDE[f.matieres[s]]);

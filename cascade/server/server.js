@@ -1,5 +1,6 @@
 // Serveur de Totally Accurate Stunt Simulator : sert le jeu (dossier dist/) et relaie les messages entre
-// les joueurs d'une même partie (code à 4 lettres, 4 joueurs max ; 6 pour « Démolition à 6 », servi sous /tour/).
+// les joueurs d'une même partie (code à 4 lettres, 4 joueurs max ; 6 pour « Démolition à 6 », servi sous /tour/,
+// et pour « Le jeu du château », le même dossier servi sous /chateau/).
 // Le navigateur de l'« hôte » gère la manche (chrono, score) ;
 // si l'hôte part, un autre joueur prend le relais automatiquement.
 import http from 'node:http';
@@ -13,7 +14,8 @@ const DIST = path.join(__dirname, '..', 'dist');
 const TOUR = path.join(__dirname, '..', 'public', 'tour'); // « Démolition à 6 », construit par ../tour (npm run build)
 const PORT = process.env.PORT || 8789;
 const MAX_PLAYERS = 4;
-const MAX_PAR_JEU = { tour: 6 }; // jeux à part, avec leur propre page
+const MAX_PAR_JEU = { tour: 6, chateau: 6 }; // jeux à part, avec leur propre page
+const NOM_DU_JEU = { tour: 'Démolition à 6', chateau: 'Le jeu du château' };
 const RECONNECT_MS = 60000;
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.fbx': 'application/octet-stream', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.svg': 'image/svg+xml', '.hdr': 'application/octet-stream' };
@@ -24,9 +26,10 @@ const server = http.createServer((req, res) => {
   let p = path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
   let file = path.join(DIST, p), accueil = path.join(DIST, 'index.html');
   if (!file.startsWith(DIST)) { res.writeHead(403); res.end(); return; }
-  if (url.pathname === '/tour') { res.writeHead(302, { Location: '/tour/' + url.search }); res.end(); return; }
-  if (url.pathname.startsWith('/tour/')) {
-    file = path.join(TOUR, path.normalize(decodeURIComponent(url.pathname.slice(6))));
+  const page = url.pathname.match(/^\/(tour|chateau)(\/.*)?$/);
+  if (page && !page[2]) { res.writeHead(302, { Location: url.pathname + '/' + url.search }); res.end(); return; }
+  if (page) {
+    file = path.join(TOUR, path.normalize(decodeURIComponent(page[2])));
     accueil = path.join(TOUR, 'index.html');
     if (!file.startsWith(TOUR)) { res.writeHead(403); res.end(); return; }
   }
@@ -91,7 +94,7 @@ wss.on('connection', (ws) => {
         code = String(m.code || '').toUpperCase().slice(0, 4);
         room = rooms.get(code);
         if (!room) { send(ws, { t: 'error', msg: 'Partie introuvable. Vérifie le code.' }); return; }
-        if ((m.jeu || null) !== room.jeu) { send(ws, { t: 'error', jeu: room.jeu, msg: room.jeu ? 'Ce code est celui de « Démolition à 6 » : ouvre ce jeu-là pour le rejoindre.' : 'Ce code est celui d\'un autre jeu du site.' }); room = null; return; }
+        if ((m.jeu || null) !== room.jeu) { send(ws, { t: 'error', jeu: room.jeu, msg: room.jeu ? `Ce code est celui de « ${NOM_DU_JEU[room.jeu]} » : ouvre ce jeu-là pour le rejoindre.` : 'Ce code est celui d\'un autre jeu du site.' }); room = null; return; }
         if (m.t === 'rejoin' && m.token) {
           const old = [...room.players.values()].find((p) => p.token === m.token);
           if (old) {

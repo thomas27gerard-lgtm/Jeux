@@ -364,7 +364,7 @@ export class CityPhysics {
       }
       this.device.queue.writeBuffer(this.manege.reglage, 0, new Float32Array([PLATEAU.angle - PLATEAU.vitesse / 60, PLATEAU.vitesse, n, 0]));
     }
-    this.device.queue.writeBuffer(this.aspire.reglage, 0, new Float32Array([TROU.x, TROU.y, TROU.demi, ASPIRE, n, this.temps, PLATEAU.actif ? PLATEAU.rayon : 0, 0]));
+    this.device.queue.writeBuffer(this.aspire.reglage, 0, new Float32Array([TROU.x, TROU.y, TROU.demi, TROU.ouvert ? ASPIRE : 0, n, this.temps, PLATEAU.actif ? PLATEAU.rayon : 0, 0]));
     const encoder = this.device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     for (const p of [...(PLATEAU.actif ? [this.manege] : []), ...(this.loose ? [this.aspire] : [])]) {

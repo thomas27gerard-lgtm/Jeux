@@ -2,18 +2,15 @@
 // du terrain, et le camp des assiégeants d'où partent les engins.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { abs, float, fwidth, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize, positionLocal, positionWorld, smoothstep, time, uniform, vec3 } from 'three/tsl';
-import { FORT } from './batiments.ts';
+import { float, fwidth, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize, positionLocal, positionWorld, smoothstep, time, uniform, vec3 } from 'three/tsl';
 import { PLAINE } from './carte.ts';
-import { faucheEn, useEn } from './nature.ts';
+import { faucheEn, terreAuSol, useEn } from './nature.ts';
 import { regrouper } from './regrouper.ts';
-import { TROU } from './trou.ts';
 
 type N = ReturnType<typeof float>;
-/** L'herbe, six chemins vers le château, un grand rond de terre autour. */
+/** L'herbe, les chemins vers le château, un grand rond de terre autour. */
 export function solDePlaine(): [unknown, unknown] {
   const p = positionWorld.xy;
-  const q = p.sub(vec3(FORT.x, FORT.y, 0).xy);
   const aa = max(length(fwidth(p)), float(0.004));
   const gros = mx_noise_float(vec3(p.mul(0.021), 1)).mul(0.5).add(0.5);
   const moyen = mx_noise_float(vec3(p.mul(0.16), 5)).mul(0.5).add(0.5);
@@ -24,19 +21,9 @@ export function solDePlaine(): [unknown, unknown] {
   c = mix(c, vec3(0.27, 0.29, 0.1).mul(fin.mul(0.4).add(1)), (faucheEn(p) as N).mul(0.55));
   const terre = mix(vec3(0.24, 0.165, 0.095), vec3(0.34, 0.25, 0.15), moyen).mul(fin.mul(0.22).add(1));
   const cailloux = smoothstep(float(0.42), float(0.6), mx_noise_float(vec3(p.mul(5.5), 11))).mul(smoothstep(float(0.35), float(0.05), aa));
-  const r = length(q);
   const flou = moyen.sub(0.5).mul(3.4).add(fin.mul(0.7));
-  // La terre battue autour des murs et du trou
-  let chemin = smoothstep(float(49), float(44), r.add(flou.mul(1.6))) as unknown as N;
-  for (let k = 0; k < 3; k++) {
-    const a = (k * Math.PI) / 3;
-    const v = abs(q.y.mul(Math.cos(a)).sub(q.x.mul(Math.sin(a)))).add(flou);
-    chemin = max(chemin, smoothstep(float(8.6), float(7), v).mul(smoothstep(float(315), float(300), r))) as unknown as N;
-  }
-  // Et autour du trou, et sous le camp
-  const [tx, ty] = PLAINE.trou;
-  chemin = max(chemin, smoothstep(float(TROU.demi + 13), float(TROU.demi + 8), length(p.sub(vec3(tx, ty, 0).xy)).add(flou))) as unknown as N;
-  chemin = max(chemin, smoothstep(float(27), float(20), length(p.sub(vec3(304, FORT.y - 2, 0).xy)).add(flou))) as unknown as N;
+  // La terre battue autour des murs et du trou, sous le camp, et sur les chemins
+  const chemin = terreAuSol(p, flou) as N;
   c = mix(c, mix(terre, vec3(0.46, 0.4, 0.32), cailloux.mul(0.55)), chemin);
   // À force de passages : la terre à nu, puis la boue, sombre et mouillée
   const use = (useEn(p) as N).add(moyen.sub(0.5).mul(0.16)).add(fin.mul(0.1));
@@ -57,14 +44,24 @@ export class Campagne {
   readonly lueur = uniform(new THREE.Color(1, 0.94, 0.8));
 
   private dome!: THREE.Mesh;
+  /** La forêt du bord et le camp : ils changent avec le niveau. */
+  private bord = new THREE.Group();
 
   constructor() {
     this.ciel();
     this.collines();
-    this.foret();
-    this.camp();
+    this.replanter();
     regrouper(this.object);
     this.object.visible = false;
+  }
+  replanter(): void {
+    this.bord.removeFromParent();
+    this.bord.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.bord = new THREE.Group();
+    this.foret();
+    this.camp();
+    regrouper(this.bord);
+    this.object.add(this.bord);
   }
   private ciel(): void {
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
@@ -124,7 +121,7 @@ export class Campagne {
     }
     i.frustumCulled = false;
     i.castShadow = i.receiveShadow = true;
-    this.object.add(i);
+    this.bord.add(i);
   }
   /** Des tentes rayées et des drapeaux derrière le départ. */
   private camp(): void {
@@ -137,15 +134,14 @@ export class Campagne {
       parent.add(o);
       return o;
     };
-    const dx = 0;
-    [[326, 22], [322, 35], [312, 48], [325, -22], [320, -44], [308, -58]].forEach(([x, y], k) => {
+    PLAINE.tentes.forEach(([x, y], k) => {
       const t = new THREE.Group();
-      t.position.set(dx + x, FORT.y + y, 0);
+      t.position.set(x, y, 0);
       met(new THREE.CylinderGeometry(4, 4.3, 3, 16, 1, true).rotateX(Math.PI / 2), k % 2 ? creme : rouge, 0, 0, 1.5, t);
       met(new THREE.ConeGeometry(5, 3.6, 16, 1, true).rotateX(Math.PI / 2), k % 2 ? rouge : creme, 0, 0, 4.8, t);
       met(new THREE.CylinderGeometry(0.08, 0.08, 3, 6).rotateX(Math.PI / 2), bois, 0, 0, 7.6, t);
       met(new THREE.PlaneGeometry(1.8, 0.9).rotateX(Math.PI / 2), rouge, 0.95, 0, 8.6, t);
-      this.object.add(t);
+      this.bord.add(t);
     });
   }
 }

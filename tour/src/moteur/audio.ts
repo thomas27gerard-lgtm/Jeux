@@ -310,6 +310,14 @@ export class Sounds {
     this.rumble(g, 700 + Math.random() * 500, 120, 0.07);
     this.tone(g * 0.7, 130 + Math.random() * 60, 60, 0.06);
   }
+  /** (Le jeu du château) Un gros avion à hélices passe au-dessus : il arrive, puis s'éloigne. */
+  avion(): void {
+    for (const [f, g] of [[98, 0.05], [101.5, 0.05], [147, 0.03]]) {
+      this.tone(g * 0.6, f * 1.06, f * 1.05, 3.4, 'sawtooth');
+      this.tone(g, f * 1.05, f * 0.86, 4.6, 'sawtooth', 2.4);
+    }
+    this.rumble(0.22, 420, 160, 7);
+  }
   envole(distance: number): void {
     const near = 1 / (1 + distance / 30);
     this.rumble(0.5 * near, 1800, 150, 0.18);

@@ -1,5 +1,6 @@
 // Réseau : une partie à code de 4 lettres sur le serveur du site (cascade/server/server.js), qui relaie les messages.
 // L'hôte (le premier arrivé, puis un autre s'il part) décide de l'ordre des dégâts. Seul, on est son propre hôte.
+import { CHATEAU } from './jeu.ts';
 export interface Joueur {
   id: number;
   name: string;
@@ -7,7 +8,7 @@ export interface Joueur {
   online: boolean;
 }
 export type Message = { t: string; from?: number; [k: string]: any };
-const CLE = 'demolition-jeton';
+const CLE = CHATEAU ? 'chateau-jeton' : 'demolition-jeton';
 
 export class Reseau {
   private ws: WebSocket | null = null;
@@ -38,7 +39,7 @@ export class Reseau {
         non(new Error(texte));
       };
       const minuteur = setTimeout(() => rate('Le serveur ne répond pas.'), 7000);
-      ws.onopen = () => ws.send(JSON.stringify({ ...quoi, jeu: 'tour' }));
+      ws.onopen = () => ws.send(JSON.stringify({ ...quoi, jeu: CHATEAU ? 'chateau' : 'tour' }));
       ws.onerror = () => rate('Serveur injoignable.');
       ws.onmessage = (e) => {
         const m = JSON.parse(e.data) as Message;

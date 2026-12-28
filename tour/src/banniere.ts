@@ -56,6 +56,7 @@ export class Banniere {
     this.neuve();
   }
   neuve(): void {
+    this.object.position.set(BANNIERE[0], BANNIERE[1], 0);
     const x = this.toile;
     x.globalCompositeOperation = 'source-over';
     x.clearRect(0, 0, 512, 330);

@@ -6,7 +6,9 @@
 import * as THREE from 'three/webgpu';
 import { Ambiance, QUALITES } from './ambiance.ts';
 import { Bouclier } from './bouclier.ts';
-import { FORT, LA_PORTE, PORTE_I, TOURS_PHASES, type Trait } from './batiments.ts';
+import { FORT, LA_PORTE, PORTE_I, reglerPlan, TOURS_PHASES, type Trait } from './batiments.ts';
+import { DUREE, Film } from './film.ts';
+import { CHATEAU, type Etape, type Plan } from './jeu.ts';
 import { achats, acheter, ARBRE, ARTICLES, bloque, DEPART, depense, ouvertes, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
 import { BOULET, Boulets } from './boulet.ts';
 import { BOMBE, LAME, LEURRE, NOMS_EQUIPEMENT } from './equipement.ts';
@@ -30,7 +32,7 @@ import { bodyCapacity, CityPhysics, PARKED_BELOW } from './moteur/physics.ts';
 import { CityRenderer } from './moteur/render.ts';
 import { Structure } from './moteur/structure.ts';
 import { type City, emptyCity, Mat, raycast, State, voxelAt } from './moteur/world.ts';
-import { AMELIORATIONS, BELIER_I, type Commandes, type Coup, ENGINS, FOND, GENRES, GRUE_I, type Matiere, NOMS, Parc, type Pose, REPOS, VOITURES } from './parc.ts';
+import { AMELIORATIONS, BELIER_I, BULL_I, type Commandes, type Coup, ENGINS, FOND, GENRES, GRUE_I, type Matiere, NOMS, Parc, type Pose, REPOS, VOITURES } from './parc.ts';
 import { type Message, Reseau } from './reseau.ts';
 import { type Musique } from './musique.ts';
 import { Pings } from './ping.ts';
@@ -97,7 +99,7 @@ const siege = new Siege({
   ouvert: () => {
     sons.fanfare();
     ui.gros('PLUS UN ARCHER');
-    ui.annoncer('La voie est libre pour la voiture-bélier !', 5000);
+    ui.annoncer(CHATEAU ? 'Plus un seul archer !' : 'La voie est libre pour la voiture-bélier !', 5000);
   },
   annoncer: (t) => ui.annoncer(t, 3200),
   son: { corde: (d, t) => sons.corde(d, t), fleche: (d, t) => sons.trait(d, t), pique: (d, m, t) => sons.impact(d, m, t), corne: (n) => sons.corne(n), sabots: (d, n) => sons.sabots(d, n) },
@@ -329,19 +331,97 @@ const verre = Chips.glass(city);
 const impacts = new Impacts();
 view.scene.add(view.camera, eclats.object, verre.object, impacts.object, parc.object, labo.object, carnage.object, fosse.object, bouclier.object, panne.object, pings.object, disque.object, campagne.object, siege.object, boulets.object, effets.object, banniere.object, roi.object, nature.object);
 
+/** « Le jeu du château » : le plan posé sur le terrain ; depuis quand on est à cette étape ; quand sa scène commence (s ; -1 : pas de scène). */
+let planPose: Plan | undefined = CHATEAU ? NIVEAUX[0].plan : undefined;
+let [quandEtape, quandFilm] = [0, -1];
+const etapeEnCours = (): Etape | undefined => NIVEAUX[niveau].plan?.etapes[ARBRE.phase - 1];
+/** Les tours en bois à casser avant ou pendant l'étape `p` (la première : 1). */
+const toursVues = (p: number): number => NIVEAUX[niveau].plan!.etapes.slice(0, p).filter((e) => e === 'tour').length;
+/** Combien de débris (cubes) dans le trou ouvrent le magasin. */
+const DEBRIS = 1000;
+/** Les bâtiments que l'étape `p` demande de casser. */
+const ciblesDe = (p: number): number[] => {
+  const e = NIVEAUX[niveau].plan!.etapes[p - 1];
+  return e === 'tour' ? TOURS_PHASES[toursVues(p) - 1] : e === 'chateau' ? TOURS_PHASES[TOURS_PHASES.length - 1] : [];
+};
+/** Le trou s'ouvre pour de bon : dans les calculs, sous les roues et à l'écran. */
+function ouvrirTrou(): void {
+  if (TROU.ouvert) return;
+  TROU.ouvert = true;
+  view.digPit(TROU.x, TROU.y, TROU.demi);
+  physics.openPit();
+  for (const c of parc.circuits) c.creuser();
+  fosse.object.visible = true;
+  fosse.object.scale.setScalar(1);
+  derange = true;
+}
+const film = new Film({
+  creuser: (r) => {
+    view.digPit(TROU.x, TROU.y, r);
+    fosse.object.visible = true;
+    fosse.object.scale.setScalar(r / TROU.demi);
+    fosse.avaler(6);
+  },
+  ouvrir: ouvrirTrou,
+  livrer: () => {
+    parc.ouvrir(BULL_I);
+    placesChangees();
+  },
+  secouer: (f) => (secousse = Math.max(secousse, f)),
+  poussiere: (at, f) => ambiance.fumee.impact(at, f, BETON),
+  etincelles: (at, n, v) => ambiance.fumee.sparks(at, n, v),
+  dire: (gros, texte) => {
+    if (gros) ui.gros(gros);
+    ui.annoncer(texte, 4000);
+  },
+  confettis: () => ui.confettis(),
+  son: (quoi, at) => {
+    const d = Math.min(26, distance(at));
+    if (quoi === 'gronde') sons.collapse(3500, d);
+    else if (quoi === 'ouvre') sons.blast(9, d * 0.6), sons.avaler(40, d);
+    else if (quoi === 'avion') sons.avion();
+    else if (quoi === 'lache') sons.atteler(d, true);
+    else if (quoi === 'voile') sons.envole(d * 0.4);
+    else if (quoi === 'pose') sons.blast(6, d), sons.briser(d, false);
+    else if (quoi === 'clac') sons.sledge(d * 0.6, 4);
+    else if (quoi === 'deplie') sons.fanfare(true), sons.briser(d, true);
+    else sons.corne(6);
+  },
+  finie: () => ui.cine(false),
+});
+view.scene.add(film.object);
+/** Au « Jeu du château », autant de voitures que de joueurs. */
+function compterVoitures(placer = true): void {
+  if (!NIVEAUX[niveau].plan) return void (parc.presentes = VOITURES);
+  const avant = parc.presentes;
+  parc.presentes = Math.min(VOITURES, Math.max(1, enLigne().length, ...conducteurs.slice(0, VOITURES).map((c, i) => (c >= 0 ? i + 1 : 0))));
+  if (placer) for (let i = Math.min(avant, parc.presentes); i < Math.max(avant, parc.presentes); i++) parc.auDepart(i);
+}
 function construire(n: number, p: number): void {
   niveau = n % NIVEAUX.length;
   partie = p;
   physics?.destroy();
   const ce = NIVEAUX[niveau];
-  reglerTerrain(!!ce.siege);
+  reglerTerrain(!!ce.siege, ce.plan);
+  if (ce.plan) reglerPlan(ce.plan);
+  if (ce.plan && ce.plan !== planPose) {
+    planPose = ce.plan;
+    nature.replanter();
+    campagne.replanter();
+  }
   MILIEU.set(TROU.x, TROU.y, 0);
   fosse.placer();
-  view.digPit(TROU.x, TROU.y, TROU.demi);
+  fosse.object.visible = TROU.ouvert;
+  fosse.object.scale.setScalar(1);
+  view.digPit(TROU.x, TROU.y, TROU.ouvert ? TROU.demi : 0.01);
+  film.vider();
   ARBRE.phase = 1;
+  ARBRE.magasin = !ce.plan;
+  [quandEtape, quandFilm] = [0, -1];
   remettre(!!ce.siege, parc);
   parc.verrous.clear();
-  if (ce.siege) for (const i of [GRUE_I, BELIER_I]) parc.verrous.add(i);
+  if (ce.siege) for (const i of ce.plan ? [BULL_I] : [GRUE_I, BELIER_I]) parc.verrous.add(i);
+  compterVoitures(false);
   boulets.vider();
   ui.cine(false);
   labo.allumees.value = ce.siege ? 0.04 : 1;
@@ -371,20 +451,20 @@ function construire(n: number, p: number): void {
     ambiance.panne(!!ce.panne, !!ce.siege);
     eclairerDehors();
   }
-  const plan = ce.construire(p % 1000);
-  ({ city, tours } = plan);
+  ({ city, tours } = ce.construire(p % 1000));
   structure = new Structure(city);
   structure.margin = ce.marge;
   seuil = ce.seuil ?? 0.3;
   volume = tours.reduce((a, t) => a + structure.standing(t), 0);
   pleines = ce.siege ? TOURS_PHASES.flat().map((t) => [t, structure.standing(t), structure.eternal(t)]) : [];
   abattues.clear();
-  porte = ce.siege ? Array.from(city.buildings[PORTE_I].cells).filter((v) => v >= 0 && city.material[v] === Mat.Porte) : [];
+  porte = ce.siege && !ce.plan ? Array.from(city.buildings[PORTE_I].cells).filter((v) => v >= 0 && city.material[v] === Mat.Porte) : [];
   blessures.clear();
   usees.clear();
   cedent.length = 0;
   for (const v of PENCHES) v.set(0, 0, 0, 0);
   donjonTombe = false;
+  quandFin = -1;
   eclats.city = verre.city = city;
   eclats.clear();
   verre.clear();
@@ -394,7 +474,7 @@ function construire(n: number, p: number): void {
   if (ambiance?.profil) physics.solver.params.iterations = ambiance.profil.iterations;
   view.setPaints(city, physics.voxelOf);
   view.attachBalls(physics.spares);
-  physics.openPit();
+  if (TROU.ouvert) physics.openPit();
   if (ce.siege) ouvrirZone();
   attente.clear();
   annonces = new Uint8Array(city.count);
@@ -503,13 +583,55 @@ const vieDePorte = () => {
 const restent = (p: number) => TOURS_PHASES[p - 1].filter((t) => !abattues.has(t)).length;
 /** (Hôte) La phase où on en est, d'après ce qui est tombé. */
 function phaseAtteinte(): number {
+  const { plan } = NIVEAUX[niveau];
+  if (plan) {
+    const [p, depuis] = [ARBRE.phase, parc.temps - quandEtape];
+    const e = etapeEnCours();
+    const finie = e === 'trou' ? depuis > ATTENTE + DUREE.trou + 0.4 : e === 'colis' ? depuis > DUREE.colis + 0.4 : e === 'debris' ? avales >= DEBRIS : ciblesDe(p).every((t) => abattues.has(t));
+    return finie && p < plan.etapes.length ? p + 1 : p;
+  }
   let p = ARBRE.phase;
   while (p < 4 && !restent(p)) p++;
   return p === 4 && resteDePorte() < 0.45 ? 5 : p;
 }
+/** Le temps (s) de voir la tour s'écrouler avant que le trou s'ouvre. */
+const ATTENTE = 3;
+/** « Le jeu du château » : l'étape `p` commence. `muet` : on rattrape une partie en cours, sans les scènes. */
+function passerEtape(p: number, muet: boolean): void {
+  const { etapes } = NIVEAUX[niveau].plan!;
+  for (let k = ARBRE.phase + 1; k <= p; k++) {
+    const [avant, e] = [etapes[k - 2], etapes[k - 1]];
+    // Ce que l'étape d'avant laisse derrière elle, scène vue ou pas
+    if (avant === 'trou') ouvrirTrou();
+    if (avant === 'colis') parc.ouvrir(BULL_I);
+    if (avant === 'debris') ARBRE.magasin = true;
+    ARBRE.phase = k;
+    quandEtape = parc.temps;
+    quandFilm = muet || k < p ? -1 : e === 'trou' ? parc.temps + ATTENTE : e === 'colis' ? parc.temps : -1;
+  }
+  placesChangees();
+  if (muet || quandFilm >= 0) return;
+  const e = etapes[p - 1];
+  if (e === 'debris') return ui.annoncer('Monte dans le bulldozer et pousse les débris de la tour dans le trou', 6000);
+  sons.fanfare(true);
+  ui.confettis();
+  if (etapes[p - 2] === 'debris') {
+    ui.gros('MAGASIN OUVERT');
+    ui.touche('or');
+    ui.annoncer('Touche B : prends la petite rampe mobile, puis va casser l’autre tour !', 7000);
+  } else setTimeout(() => ui.annoncer(MISSIONS[e], 6000), 1800);
+}
+const MISSIONS: Record<Etape, string> = {
+  tour: 'Prends la rampe et saute dans la croix blanche de la tour',
+  trou: 'La terre tremble…',
+  colis: 'Une livraison spéciale arrive par avion',
+  debris: 'Pousse les débris dans le trou avec le bulldozer',
+  chateau: 'Fonce dans les croix blanches du petit château',
+};
 /** Chez tous : une phase s'ouvre, avec ses engins et son palier de l'arbre. */
 function passerPhase(p: number, muet = false): void {
   if (p <= ARBRE.phase) return;
+  if (NIVEAUX[niveau].plan) return passerEtape(p, muet);
   ARBRE.phase = siege.phase = p;
   if (p >= 2) parc.ouvrir(GRUE_I);
   if (p >= 4) parc.ouvrir(BELIER_I);
@@ -524,6 +646,8 @@ function passerPhase(p: number, muet = false): void {
   }, 1500);
 }
 let ralenti = 0;
+/** (Hôte) Le château est à terre : la partie finit à (s). */
+let quandFin = -1;
 /** Une tour compte comme abattue quand il en reste moins que ça (part de ce qui se casse). */
 const ABATTUE = 0.6;
 /** Le mode triche de l'hôte, pour toute l'équipe : intuable, camp compris, et des points sans fin. `offert` : ce qu'il a payé. */
@@ -563,17 +687,30 @@ function progres(muet = false): void {
     secousse = Math.max(secousse, 0.7);
     if (reseau.seul) ralenti = 0.9;
     ui.touche('ltour');
+    if (CHATEAU) {
+      ui.gros(t === tours[0] ? 'DONJON ABATTU' : 'TOUR ABATTUE');
+      const encore = ciblesDe(ARBRE.phase).filter((x) => !abattues.has(x)).length;
+      if (etapeEnCours() === 'chateau' && encore) ui.annoncer(`Encore ${encore} morceau${encore > 1 ? 'x' : ''} du château`, 3200);
+      continue;
+    }
     ui.gros('TOUR ABATTUE');
     ui.annoncer(reste ? `Encore ${reste} : ${PHASES[ph - 1].toLowerCase()}. Pousse les débris dans le trou !` : `${PHASES[ph - 1]} : toutes tombées !`, 3200);
     if (!reste) sons.fanfare(true);
   }
-  if (!donjonTombe && debout() < seuil) {
+  if (!donjonTombe && !CHATEAU && debout() < seuil) {
     donjonTombe = true;
     if (!muet) {
       ui.gros('LE DONJON S’ÉCROULE');
     }
   }
   if (!reseau.estHote || muet) return;
+  if (etapeEnCours() === 'chateau' && ciblesDe(ARBRE.phase).every((t) => abattues.has(t))) {
+    // (Le temps de voir le dernier morceau s'écrouler)
+    if (quandFin < 0) quandFin = parc.temps + 3.5;
+    if (parc.temps < quandFin) return;
+    reseau.tous({ t: 'fin', p: partie });
+    return finir();
+  }
   const p = phaseAtteinte();
   if (p > ARBRE.phase) {
     reseau.tous({ t: 'phase', p: partie, n: p });
@@ -622,7 +759,7 @@ function abimer(coups: Coup[]): Coup[] {
     if (c[6] === 6) {
       // (Une voiture : seulement ce qu'une voiture peut casser)
       const m = fragiles.get(c[0])?.matieres[c[1]];
-      if (!c[2] && (m === 'bois' || m === 'pierre')) user(c[0], c[1], Math.max(0, Math.min(4 * COUP, Math.round(c[3]))));
+      if (!c[2] && (m === 'bois' || m === 'pierre' || m === 'muret')) user(c[0], c[1], Math.max(0, Math.min(4 * COUP, Math.round(c[3]))));
       continue;
     }
     out.push(c);
@@ -683,7 +820,7 @@ function degatsDe(coups: Coup[]): void {
   const fois = `${reste} coup${reste > 1 ? 's' : ''}`;
   if (f.matieres[s] === 'porte') return ui.annoncer(niveau === CASSE ? 'La porte cède !' : reste ? `Encore ${fois} de bélier` : 'La porte craque !', 2400);
   if (s === 0 && f.croix) return ui.annoncer(niveau === CASSE ? 'Elle va tomber, écarte-toi !' : reste ? `${fort || 'Croix touchée ! '}Encore ${fois}` : 'La croix lâche !', 2400);
-  if (fort) ui.annoncer(`${fort}Encore ${fois}`, 1600);
+  if (fort) ui.annoncer(reste ? `${fort}Encore ${fois}` : 'Coup double ! Ça casse', 1600);
   else if (f.croix && niveau !== CASSE && f.niveaux[0] !== CASSE) conseil('Vise la croix blanche : c’est le point faible');
 }
 function fragilites(dt: number): void {
@@ -758,13 +895,15 @@ const maitre = (i: number): boolean => (conducteurs[i] >= 0 ? conducteurs[i] ===
 const jeConduis = () => monEngin >= 0 && conducteurs[monEngin] === reseau.id;
 
 /** Dans quel ordre on remplit les engins : deux voitures, la grue, un bulldozer, puis le reste. */
-const ORDRE = [0, 1, 4, 5, 2, 6, 3];
+const ORDRE = CHATEAU ? [0, 1, 2, 3, 4, 5, BULL_I] : [0, 1, 4, 5, 2, 6, 3];
+/** Les engins du bandeau, dans l'ordre des touches 1 à 9 : au « Jeu du château », seulement ceux qui sont là. */
+const rangsDesEngins = (): number[] => Array.from({ length: ENGINS + 1 }, (_, i) => i).filter((i) => !CHATEAU || parc.existe(i));
 /** L'indice du joueur à pied. */
 const aPied = (id: number) => ENGINS + Math.max(0, reseau.joueurs.find((j) => j.id === id)?.slot ?? 0);
 /** (Hôte) Le joueur monte dans l'engin `v` : il conduit s'il est libre, sinon il est passager. 5 : il descend. */
 function monter(id: number, v: number): void {
   if (v < ENGINS && !parc.existe(v)) {
-    if (id === reseau.id && siege.actif) ui.annoncer(v === GRUE_I ? 'La grue arrive à la phase 2' : 'Le bélier arrive à la phase 4', 1800);
+    if (id === reseau.id && siege.actif) ui.annoncer(CHATEAU ? 'Cet engin n’est pas là' : v === GRUE_I ? 'La grue arrive à la phase 2' : 'Le bélier arrive à la phase 4', 1800);
     return;
   }
   places.set(id, v < ENGINS ? v : aPied(id));
@@ -772,6 +911,7 @@ function monter(id: number, v: number): void {
 }
 function revoirPlaces(): void {
   if (!reseau.estHote) return;
+  compterVoitures();
   const la = new Set(enLigne().map((j) => j.id));
   for (const id of [...places.keys()]) if (!la.has(id)) places.delete(id);
   for (let i = 0; i < GENRES.length; i++) if (conducteurs[i] >= 0 && places.get(conducteurs[i]) !== i) conducteurs[i] = -1;
@@ -786,6 +926,7 @@ function revoirPlaces(): void {
   placesChangees();
 }
 function placesChangees(): void {
+  compterVoitures();
   const v = places.get(reseau.id) ?? -1;
   if (v !== monEngin && v >= 0) {
     // Descendu d'un engin : à côté de lui
@@ -803,7 +944,7 @@ function placesChangees(): void {
   }
   monEngin = v;
   parc.pietons.forEach((p, k) => p.nommer(reseau.joueurs.find((j) => conducteurs[ENGINS + k] === j.id && j.id !== reseau.id)?.name ?? ''));
-  ui.engins(monEngin, [...NOMS, ''].map((_, i) => reseau.joueurs.filter((j) => (i < ENGINS ? places.get(j.id) === i : (places.get(j.id) ?? 0) >= ENGINS)).map((j) => j.name)), (i) => parc.existe(i));
+  ui.engins(monEngin, [...NOMS, ''].map((_, i) => reseau.joueurs.filter((j) => (i < ENGINS ? places.get(j.id) === i : (places.get(j.id) ?? 0) >= ENGINS)).map((j) => j.name)), (i) => parc.existe(i), (i) => rangsDesEngins().indexOf(i) + 1);
   ui.aide(monEngin, jeConduis());
 }
 
@@ -1428,7 +1569,7 @@ ui.acheter = (k) => {
   const non = bloque(k);
   if (non === 'phase' || non === 'avant') {
     sons.non();
-    return ui.annoncer(non === 'phase' ? `S’ouvre à la phase ${ARTICLES[k].palier} : ${PHASES[ARTICLES[k].palier - 1].toLowerCase()}` : `Débloque d’abord : ${ARTICLES[ARTICLES[k].apres!].nom}`, 2200);
+    return ui.annoncer(CHATEAU ? 'Le magasin est encore fermé : pousse les débris dans le trou' : non === 'phase' ? `S’ouvre à la phase ${ARTICLES[k].palier} : ${PHASES[ARTICLES[k].palier - 1].toLowerCase()}` : `Débloque d’abord : ${ARTICLES[ARTICLES[k].apres!].nom}`, 2200);
   }
   if (p === null || p > monOr()) {
     sons.non();
@@ -1483,7 +1624,7 @@ function descendreOuMonter(): void {
   let v = ENGINS;
   if (monEngin >= ENGINS) {
     const { x, y } = parc.tous[monEngin].position;
-    const l = ORDRE.concat(BELIER_I).map((i) => ({ i, d: Math.hypot(parc.tous[i].position.x - x, parc.tous[i].position.y - y) - (i < VOITURES ? 0 : 2) })).filter(({ i }) => !parc.etats[i].mort);
+    const l = ORDRE.concat(BELIER_I).filter((i) => parc.existe(i)).map((i) => ({ i, d: Math.hypot(parc.tous[i].position.x - x, parc.tous[i].position.y - y) - (i < VOITURES ? 0 : 2) })).filter(({ i }) => !parc.etats[i].mort);
     l.sort((a, b) => a.d - b.d);
     if (!l.length || l[0].d > 5) return ui.annoncer('Approche-toi d’un engin pour y monter', 1800);
     v = l[0].i;
@@ -1593,7 +1734,10 @@ function finir(): void {
   const s = Math.round((performance.now() - debutPartie) / 1000);
   const record = ui.reussi(niveau, s);
   ui.ouvrirBoutique(0, false);
-  ui.fin(`${NIVEAUX[niveau].nom} : ${siege.actif ? 'conquis' : 'démoli'} en ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}<br>${avales.toLocaleString('fr')} cubes jetés dans le trou${record ? '<br>Ton meilleur temps !' : ''}`, reseau.estHote, () => allerAuNiveau((niveau + 1) % NIVEAUX.length));
+  const dernierNiveau = CHATEAU && niveau === NIVEAUX.length - 1;
+  film.vider();
+  ui.cine(false);
+  ui.fin(`${NIVEAUX[niveau].nom} : ${CHATEAU ? 'réussi' : siege.actif ? 'conquis' : 'démoli'} en ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}${CHATEAU && !TROU.ouvert ? '' : `<br>${avales.toLocaleString('fr')} cubes jetés dans le trou`}${record ? '<br>Ton meilleur temps !' : ''}${dernierNiveau ? '<br>La suite est en cours de construction.' : ''}`, reseau.estHote, () => allerAuNiveau((niveau + 1) % NIVEAUX.length), false, dernierNiveau);
 }
 let compteEnCours = false;
 function compter(): void {
@@ -1648,8 +1792,11 @@ addEventListener('keydown', (e) => {
     return void (k !== undefined && ui.acheter(k));
   }
   if ((e.code === 'Space' || e.code === 'Enter') && bouton() === 'moi' && (e.code === 'Enter' || !jeConduis())) return appuyer();
-  if (chiffre) demanderPlace(+chiffre[1] - 1);
-  if (e.code === 'KeyB' && siege.actif && !fini) ui.ouvrirBoutique(monOr());
+  if (chiffre && rangsDesEngins()[+chiffre[1] - 1] !== undefined) demanderPlace(rangsDesEngins()[+chiffre[1] - 1]);
+  if (e.code === 'KeyB' && siege.actif && !fini) {
+    if (ARBRE.magasin) ui.ouvrirBoutique(monOr());
+    else ui.annoncer(NIVEAUX[niveau].plan?.trou ? 'Le magasin est encore fermé : pousse d’abord les débris de la tour dans le trou' : 'Pas de magasin dans ce niveau : la rampe suffit !', 2600);
+  }
   if (e.code === 'KeyE') descendreOuMonter();
   if (e.code === 'KeyT') {
     ui.annoncer(ambiance.suivant(), 1200);
@@ -1672,7 +1819,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyX' && siege.actif && monEngin < VOITURES) changerEquipement();
   if (e.code === 'KeyF' && monEngin >= ENGINS) donnerUnCoup();
   if (e.code === 'KeyF' && monEngin < VOITURES && achats[REMORQUES]) atteler();
-  if (/^Shift/.test(e.code) && monEngin < VOITURES && !parc.voitures[monEngin].roquette) ui.annoncer(!siege.actif ? 'Pas de roquette : ramasses-en une sur la piste' : AMELIORATIONS.booster ? 'Le booster se recharge' : 'Le booster se débloque à la phase 2 : touche B', 1600);
+  if (/^Shift/.test(e.code) && !CHATEAU && monEngin < VOITURES && !parc.voitures[monEngin].roquette) ui.annoncer(!siege.actif ? 'Pas de roquette : ramasses-en une sur la piste' : AMELIORATIONS.booster ? 'Le booster se recharge' : 'Le booster se débloque à la phase 2 : touche B', 1600);
   if (e.code === 'Space' && GENRES[monEngin] === 'grue') {
     const r = parc.crocheter();
     ui.annoncer({ prise: 'Rampe accrochée : amène-la devant la tour', posée: 'Rampe installée !', rien: 'Approche le crochet d’une rampe', non: 'Impossible de poser la rampe ici' }[r], 2000);
@@ -1703,7 +1850,9 @@ const force = new Map<number, Commandes>();
 function commandes(i: number): Commandes {
   const f = force.get(i);
   if (f) return f;
-  if (i !== monEngin || !jeConduis() || !enJeu) {
+  // (Pendant une scène, on freine)
+  if (film.quoi && i < VOITURES) return { ...REPOS, frein: true };
+  if (film.quoi || i !== monEngin || !jeConduis() || !enJeu) {
     const v = parc.tous[i].speed;
     return i < VOITURES && Math.abs(v) > 0.4 ? { ...REPOS, frein: true } : REPOS;
   }
@@ -1769,10 +1918,11 @@ function placerCamera(dt: number, maintenant: number): void {
   if (camera.fixe) return;
   if (!enJeu || monEngin < 0) {
     const a = maintenant / 14000;
-    const r = siege.actif ? 150 : 78;
-    oeil.set(Math.cos(a) * r, Math.sin(a) * r, siege.actif ? 40 : 26);
-    regard.set(0, 0, 22);
-  } else {
+    const r = CHATEAU ? 74 : siege.actif ? 150 : 78;
+    oeil.set(Math.cos(a) * r + (CHATEAU ? 22 : 0), Math.sin(a) * r, CHATEAU ? 25 : siege.actif ? 40 : 26);
+    regard.set(CHATEAU ? 18 : 0, CHATEAU ? 8 : 0, CHATEAU ? 6 : 22);
+  } else if (film.vue(oeil, regard)) fov = 62;
+  else {
     const m = parc.tous[monEngin];
     const genre = GENRES[monEngin];
     const p = parc.etats[monEngin].mort > 0 ? m.position : m.object.position;
@@ -1857,7 +2007,7 @@ function avancer(dt: number, max: number): void {
   while (reste >= 1 / 60 && pas < max) {
     parc.pas(1 / 60, commandes);
     siege.pas(1 / 60);
-    boulets.pas(1 / 60, siege.actif && !siege.paix && !fini && ARBRE.phase >= 2 && ARBRE.phase < 5);
+    boulets.pas(1 / 60, siege.actif && !siege.paix && !fini && !CHATEAU && ARBRE.phase >= 2 && ARBRE.phase < 5);
     if (reseau.estHote) roi.pas(1 / 60, parc, (i) => conducteurs[i] >= 0);
     if (parc.temps - quandReveil > 0.08) {
       quandReveil = parc.temps;
@@ -1896,6 +2046,16 @@ function image(maintenant: number): void {
   view.glow = Math.max(0.35, lueur - dt * 1.5);
   view.setFocus(500, 90, 0);
   impacts.update(dt);
+  if (quandFilm >= 0 && parc.temps >= quandFilm && !fini) {
+    const e = etapeEnCours();
+    const { trou, bulldozer } = NIVEAUX[niveau].plan!;
+    quandFilm = -1;
+    ui.ouvrirBoutique(0, false);
+    ui.cine(true);
+    if (e === 'trou') film.jouer('trou', trou![0], trou![1]);
+    else if (e === 'colis') film.jouer('colis', bulldozer![0] - 1.2, bulldozer![1]);
+  }
+  film.image(dt);
   eclats.update(dt);
   verre.update(dt);
   bouclier.image(dt);
@@ -1953,7 +2113,25 @@ function image(maintenant: number): void {
 }
 const SONORE = { jet: () => {}, degel: (d: number) => sons.degel(d), toux: (d: number) => sons.toux(d) };
 function affichage(): void {
-  if (siege.actif) {
+  const { plan } = NIVEAUX[niveau];
+  if (plan) {
+    const e = etapeEnCours()!;
+    const l = ciblesDe(ARBRE.phase);
+    const reste = l.filter((t) => !abattues.has(t)).length;
+    const debris = e === 'debris';
+    ui.siege({
+      phase: ARBRE.phase,
+      etapes: plan.etapes,
+      mission: e === 'tour' && toursVues(ARBRE.phase) > 1 ? 'Casse l’autre tour avec la petite rampe mobile (B)' : MISSIONS[e],
+      nom: debris ? 'Débris' : e === 'chateau' ? 'Château' : 'Tour',
+      part: debris ? Math.min(1, avales / DEBRIS) : l.length ? reste / l.length : 1,
+      dit: debris ? `${Math.min(DEBRIS, avales)} sur ${DEBRIS}` : l.length ? (e === 'chateau' ? `${reste} sur ${l.length}` : 'debout') : '',
+      camp: null,
+      or: TROU.ouvert ? monOr() : null,
+      bouton: null,
+      boulet: null,
+    });
+  } else if (siege.actif) {
     const p = ARBRE.phase;
     const [n, reste] = [TOURS_PHASES[Math.min(3, p) - 1].length, restent(Math.min(3, p))];
     const b = parc.belier.position;
@@ -2068,7 +2246,7 @@ async function demarrer(): Promise<void> {
   ambiance = new Ambiance(view);
   construire(0, 1);
   (view.scene.fog as THREE.FogExp2).density = 0.0005;
-  view.setFloor(solDuLabo(), 0.5);
+  if (!CHATEAU) view.setFloor(solDuLabo(), 0.5);
   await chargement.stage(2);
   ambiance.demarrer();
   await chargement.stage(3);
@@ -2156,7 +2334,7 @@ view.resize(innerWidth, innerHeight);
 if (essai || import.meta.env.DEV)
   Object.assign(window, {
     jeu: {
-      parc, view, reseau, siege, boulets, ARBRE, passerPhase, appuyer, carnage, roi, effets, banniere, nature, ui, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
+      parc, view, reseau, siege, boulets, ARBRE, passerPhase, appuyer, carnage, roi, effets, banniere, nature, ui, film, ouvrirTrou, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
       image: (dt: number) => image(dernier + dt * 1000),
       mesures: () => ({ debout: +debout().toFixed(3), avales, objectif, libres: physics.loose, gravats: physics.rubble.size, pans: physics.sections.size, coupsVus, empreinte: empreinte(city), decalages, attente: attente.size, enVol, ips: Math.round(ips), imageMs: +ambiance.imageMs.toFixed(1), hote: reseau.estHote, monEngin, conducteurs, profil: ambiance.profil, octets: reseau.octets, fini, t: parc.temps }),
       marge: (x: number) => (structure.margin = x), refaire: () => { construire(niveau, partie + 1); revoirPlaces(); },

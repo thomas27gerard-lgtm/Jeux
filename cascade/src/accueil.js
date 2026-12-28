@@ -1,6 +1,8 @@
 // L'accueil du site : la liste des jeux, avec l'image de leur carte (public/accueil/) et leurs textes.
 // « page » : un jeu qui a sa propre page (il n'utilise pas la salle d'attente d'ici).
 export const JEUX = [
+  { id: 'jeu-chateau', nom: 'Le jeu du château', img: './accueil/jeu-chateau.webp', page: './chateau/', nouveau: true, joueurs: '1 à 6 joueurs, sur PC',
+    court: 'Des petits niveaux : cassez les tours, puis le château. Les deux premiers sont ouverts.' },
   { id: 'tour', nom: 'Démolition à 6', img: './accueil/tour.webp', page: './tour/', nouveau: true, joueurs: '1 à 6 joueurs, sur PC',
     court: 'Foncez en voiture dans une tour géante, puis poussez tous les gravats dans le trou.' },
   { id: 'chateau', nom: 'Spécial château', img: './accueil/chateau.webp', page: './tour/?niveau=chateau', or: true, joueurs: '1 à 6 joueurs, sur PC',

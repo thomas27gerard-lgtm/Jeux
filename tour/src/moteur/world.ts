@@ -43,7 +43,7 @@ export interface Building {
 }
 
 /** (Démolition à 6, casse.ts) What a section is made of, which says how much it takes. */
-export type Solide = 'bois' | 'pierre' | 'metal' | 'porte';
+export type Solide = 'bois' | 'muret' | 'pierre' | 'metal' | 'porte';
 /** A building only broken blow after blow on one of its sections; section 0 (the white cross) holds a tower up. */
 export interface Fragile {
   sections: number[][];

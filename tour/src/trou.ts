@@ -1,10 +1,11 @@
 // Le trou où finissent les gravats : un rond de rayon `demi` m autour de (x, y). Il change de place d'un terrain à l'autre.
-export const TROU = { x: 0, y: -36, demi: 8, fond: 9 };
+// `ouvert` : au « Jeu du château », le sol est plein à cet endroit tant qu'il ne s'est pas ouvert.
+export const TROU = { x: 0, y: -36, demi: 8, fond: 9, ouvert: true };
 /** Jusqu'où (m, du milieu) il aspire les cubes : le bulldozer s'arrête bien avant le bord. */
 export const ASPIRE = 14.5;
 
 /** Un point (m) au-dessus du trou, agrandi de `marge`. */
-export const dansLeTrou = (x: number, y: number, marge = 0): boolean => Math.hypot(x - TROU.x, y - TROU.y) < TROU.demi + marge;
+export const dansLeTrou = (x: number, y: number, marge = 0): boolean => TROU.ouvert && Math.hypot(x - TROU.x, y - TROU.y) < TROU.demi + marge;
 
 /** Le sol autour, pour la physique : un octogone au plus près du rond, fait de quatre dalles et de quatre coins à 45°. */
 const demi = 7.75;

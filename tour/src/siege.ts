@@ -3,8 +3,9 @@
 // conduit une voiture compte lui-même les flèches qu'elle reçoit : ce qu'il a esquivé chez lui est esquivé.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARCHERS, BOIS, FORT, POSTE, rangDe, RONDE, type Trait, TRAITS } from './batiments.ts';
-import { BANNIERE, LIMITE, REMISE } from './carte.ts';
+import { ARCHERS, ARCHERS_MAX, BOIS, FORT, POSTE, rangDe, RONDE, type Trait, TRAITS } from './batiments.ts';
+import { BANNIERE, LIMITE, PLAINE, REMISE } from './carte.ts';
+import { CHATEAU } from './jeu.ts';
 import type { Archers, Cavaliers } from './cavalier.ts';
 import { CIBLES, type Flammes } from './effets.ts';
 import { RAMPE, Remorque, type Rampe } from './engins.ts';
@@ -18,7 +19,8 @@ import { TROU } from './trou.ts';
 import { Voiture } from './conduite.ts';
 
 /** Les tours seules, que les cavaliers contournent : [x, y, rayon]. */
-const PILIERS = [...BOIS.map(({ x, y }) => [x, y, 9]), ...RONDE.map(([x, y]) => [x, y, 9]), ...PLANTES.filter((p) => p.sorte !== 2).map((p) => [p.x, p.y, 3.5])];
+const PILIERS: number[][] = [];
+const piliers = () => [...BOIS.map(({ x, y }) => [x, y, 9]), ...(CHATEAU ? [] : RONDE.map(([x, y]) => [x, y, 9])), ...PLANTES.filter((p) => p.sorte !== 2).map((p) => [p.x, p.y, 3.5])];
 
 /** Leur portée (m) sur les voitures et sur les rampes ; le temps entre deux flèches (s) ; la vitesse d'une flèche (m/s) ; ce
  * qu'elle blesse ; le temps de bander l'arc (s) : on voit la pointe s'allumer, on entend la corde, on peut esquiver. */
@@ -39,7 +41,9 @@ const BANCS = [[0.75, 0], [-0.55, 0.5], [-0.55, -0.5]] as const;
 const CHEVAUX = [[4.3, 0.85], [4.3, -0.85]] as const;
 const G = 9.81;
 /** La tour de chaque archer : son rang dans penche.ts (0 : ce qui ne penche pas). */
-const RANGS = POSTE.map(rangDe);
+const RANGS: number[] = [];
+/** « Le jeu du château » : les premières vagues, plus petites et plus rares. */
+const PETITE_HORDE = { premiere: [50, 65], apres: [55, 80], max: 9 } as const;
 
 export interface MondeSiege {
   city(): City;
@@ -139,7 +143,7 @@ export class Siege {
   readonly object = new THREE.Group();
   actif = false;
   /** 1 : debout. */
-  readonly vivants = new Uint8Array(ARCHERS.length);
+  readonly vivants = new Uint8Array(ARCHERS_MAX);
   cavaliers: Cavalier[] = [];
   chars: Char[] = [];
   /** La phase de l'assaut (1 à 5) : les charrettes sortent à partir de la troisième. */
@@ -148,8 +152,8 @@ export class Siege {
   private readonly iChars: THREE.InstancedMesh;
   private readonly iRoues: THREE.InstancedMesh;
   private monde: MondeSiege;
-  private readonly recharges = new Float32Array(ARCHERS.length);
-  private readonly caps = new Float32Array(ARCHERS.length);
+  private readonly recharges = new Float32Array(ARCHERS_MAX);
+  private readonly caps = new Float32Array(ARCHERS_MAX);
   private temps = 0;
   private prochaine = 0;
   /** (Hôte) La suite d'une horde : quand, combien. */
@@ -163,7 +167,7 @@ export class Siege {
   private readonly vols = Array.from({ length: FLECHES }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), t0: -99, t1: -99, fini: true, cible: -1, bloc: 0, trait: 0, siffle: true }));
   private flecheSuivante = 0;
   /** Quand chaque archer lâchera sa flèche (l'arc se bande, la pointe s'allume). */
-  private readonly lache = new Float32Array(ARCHERS.length).fill(-9);
+  private readonly lache = new Float32Array(ARCHERS_MAX).fill(-9);
   /** Ce qui brûle par terre ou sur une rampe : où, jusqu'à quand. */
   private feux: { p: THREE.Vector3; t: number; s: number }[] = [];
   /** (Hôte) Les rampes qui brûlent : laquelle, le prochain bloc (s), combien encore. */
@@ -194,10 +198,10 @@ export class Siege {
       this.object.add(i);
       return i;
     };
-    this.iArchers = [archers.corps, rhabiller(archers.corps, 0xff6a10), rhabiller(archers.corps, 0x2fa8ff)].map((g) => lot(g, ARCHERS.length + CHAR.max * CHAR.archers));
+    this.iArchers = [archers.corps, rhabiller(archers.corps, 0xff6a10), rhabiller(archers.corps, 0x2fa8ff)].map((g) => lot(g, ARCHERS_MAX + CHAR.max * CHAR.archers));
     this.iChars = lot(charrette(), CHAR.max);
     this.iRoues = lot(roue(), CHAR.max * 2);
-    this.iPointes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), ARCHERS.length + FLECHES);
+    this.iPointes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), ARCHERS_MAX + FLECHES);
     this.iPointes.frustumCulled = false;
     this.iPointes.setColorAt(0, new THREE.Color());
     this.object.add(this.iPointes);
@@ -210,7 +214,9 @@ export class Siege {
 
   installer(actif: boolean): void {
     this.actif = this.object.visible = actif;
-    this.vivants.fill(actif ? 1 : 0);
+    this.vivants.fill(0).fill(actif ? 1 : 0, 0, ARCHERS.length);
+    PILIERS.splice(0, PILIERS.length, ...piliers());
+    RANGS.splice(0, RANGS.length, ...POSTE.map(rangDe));
     this.lache.fill(-9);
     this.feux = [];
     this.brulis = [];
@@ -224,7 +230,8 @@ export class Siege {
     this.prochainChar = 0;
     this.aTirer.length = this.renforts.length = 0;
     this.temps = this.quandEnvoi = this.quandRepare = 0;
-    this.prochaine = hasard(HORDE.premiere);
+    // (Au « Jeu du château », des cavaliers seulement là où le plan en met)
+    this.prochaine = !PLAINE.plan ? hasard(HORDE.premiere) : PLAINE.plan.cavaliers ? hasard(PETITE_HORDE.premiere) : Infinity;
     for (const v of this.vols) Object.assign(v, { t0: -99, t1: -99, fini: true });
     ARCHERS.forEach(([x, y], k) => {
       this.recharges[k] = 1 + Math.random() * TIR.recharge;
@@ -232,6 +239,10 @@ export class Siege {
     });
     this.rampes.forEach((r, k) => (r.blocs = this.blocsVus[k] = 0xffffffff));
     for (const r of this.monde.parc.remorques) r.retour = -1;
+  }
+  /** Une rampe permanente du plan : rien ne la détruit, personne ne la vise. */
+  private permanente(k: number): boolean {
+    return !!PLAINE.plan && k < this.monde.parc.rampes.length;
   }
   /** Tout ce qu'ils peuvent casser : les grandes rampes, puis les remorques mini-rampes. */
   private get rampes(): Rampe[] {
@@ -352,7 +363,7 @@ export class Siege {
       const pris = l.length > 0;
       // D'abord les petites rampes à portée, puis les grandes ; de temps en temps, une voiture quand même
       if (!pris && Math.random() < 0.7) {
-        const la = rampes.map((r, i) => (r.blocs && r.position.z < 0.3 && Math.hypot(r.position.x - x, r.position.y - y) < TIR.rampe ? i : -1)).filter((i) => i >= 0);
+        const la = rampes.map((r, i) => (r.blocs && !this.permanente(i) && r.position.z < 0.3 && Math.hypot(r.position.x - x, r.position.y - y) < TIR.rampe ? i : -1)).filter((i) => i >= 0);
         const petites = la.filter((i) => rampes[i] instanceof Remorque);
         l.push(...(petites.length ? petites : la).map((i) => 10 + i));
       }
@@ -539,7 +550,7 @@ export class Siege {
   private tientJusque = [0, 0, 0, 0, 0, 0, 0];
   private casser(k: number, bloc: number): void {
     const r = this.rampes[k];
-    if (!((r.blocs >>> bloc) & 1)) return;
+    if (this.permanente(k) || !((r.blocs >>> bloc) & 1)) return;
     r.blocs = (r.blocs & ~(1 << bloc)) >>> 0;
   }
   /** Chez tous : des blocs qui sautent se voient et s'entendent. */
@@ -590,10 +601,11 @@ export class Siege {
   private sortir(n: number, camp = this.camp): void {
     n = Math.min(n, HORDE.max - this.cavaliers.length);
     if (n < 1) return;
+    const [x0, y0] = PLAINE.plan?.cavaliers ?? [FORT.x + 34, FORT.y];
     const [front, serre] = [1 + Math.floor(Math.random() * 3), 2.8 + Math.random() * 3];
     const [vit, cote, disperse] = [hasard(HORDE.vitesse), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.45];
     for (let k = 0; k < n; k++) this.cavaliers.push({
-      id: ++this.numero, x: FORT.x + 34 - Math.floor(k / front) * serre * (0.8 + Math.random() * 0.4), y: FORT.y + ((k % front) - (front - 1) / 2) * 2.2 + Math.random() - 0.5,
+      id: ++this.numero, x: x0 - Math.floor(k / front) * serre * (0.8 + Math.random() * 0.4), y: y0 + ((k % front) - (front - 1) / 2) * 2.2 + Math.random() - 0.5,
       cap: 0, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0,
       vit: vit * (0.88 + Math.random() * 0.24), sens: disperse && Math.random() < 0.5 ? -cote : cote, gout: camp ? 3 : Math.random() < 0.65 ? 0 : 1 + Math.floor(Math.random() * 2),
     });
@@ -607,18 +619,18 @@ export class Siege {
       // Chaque vague est plus grosse que la précédente ; parfois des renforts suivent de près
       const j = this.monde.joueurs();
       const w = ++this.vague;
-      this.camp = w >= HORDE.camp && w % HORDE.camp === 0;
-      this.sortir(Math.min(HORDE.max, Math.round((3 + 1.2 * w) * (0.85 + 0.15 * j) * (0.9 + Math.random() * 0.25))));
-      if (w > 3 && Math.random() < 0.4) this.renforts.push([this.temps + 5 + Math.random() * 9, 2 + Math.floor(Math.random() * (2 + w / 2))]);
-      this.prochaine = this.temps + hasard(HORDE.apres);
+      this.camp = !CHATEAU && w >= HORDE.camp && w % HORDE.camp === 0;
+      this.sortir(CHATEAU ? Math.min(PETITE_HORDE.max, 2 + w + j) : Math.min(HORDE.max, Math.round((3 + 1.2 * w) * (0.85 + 0.15 * j) * (0.9 + Math.random() * 0.25))));
+      if (!CHATEAU && w > 3 && Math.random() < 0.4) this.renforts.push([this.temps + 5 + Math.random() * 9, 2 + Math.floor(Math.random() * (2 + w / 2))]);
+      this.prochaine = this.temps + hasard(CHATEAU ? PETITE_HORDE.apres : HORDE.apres);
     }
     if (this.renforts.length && this.temps > this.renforts[0][0]) this.sortir(this.renforts.shift()![1]);
     // D'abord les rampes (les petites d'abord : elles comptent pour deux fois plus proches), puis la grue, puis les joueurs
     const toutes = this.rampes;
-    const rampes = toutes.filter((r) => r.blocs && r.position.z < 0.3 && Math.abs(r.position.x) < 600).map((r) => ({ x: r.position.x, y: r.position.y, rayon: r instanceof Remorque ? 2.8 : 5, rampe: toutes.indexOf(r), i: -1, envie: r instanceof Remorque ? 0.5 : 1 }));
+    const rampes = toutes.filter((r, k) => r.blocs && !this.permanente(k) && r.position.z < 0.3 && Math.abs(r.position.x) < 600).map((r) => ({ x: r.position.x, y: r.position.y, rayon: r instanceof Remorque ? 2.8 : 5, rampe: toutes.indexOf(r), i: -1, envie: r instanceof Remorque ? 0.5 : 1 }));
     const engin = (i: number) => ({ x: parc.tous[i].position.x, y: parc.tous[i].position.y, rayon: i >= ENGINS ? 1.6 : i < VOITURES ? 2.8 : 5, rampe: -1, i, envie: 1 });
     const joueurs = parc.tous.map((_, i) => i).filter((i) => i !== GRUE_I && this.monde.conduit(i) && !parc.etats[i].mort && parc.tous[i].position.z < 3);
-    const ordre = [rampes, parc.etats[GRUE_I].mort ? [] : [engin(GRUE_I)], joueurs.map(engin)];
+    const ordre = [rampes, parc.etats[GRUE_I].mort || !parc.existe(GRUE_I) ? [] : [engin(GRUE_I)], joueurs.map(engin)];
     // D'habitude dans l'ordre ; quelques-uns foncent d'abord sur la grue, ou sur les joueurs
     const selon = [[0, 1, 2], [1, 0, 2], [2, 0, 1]].map((o) => ordre[o.find((k) => ordre[k].length) ?? 0]);
     selon.push([{ x: BANNIERE[0], y: BANNIERE[1], rayon: 2.6, rampe: -2, i: -1, envie: 1 }]);
@@ -660,7 +672,7 @@ export class Siege {
   /** La direction de (x, y) vers (bx, by). Le château, le trou et les tours barrent le chemin : on les longe. */
   private longer(x: number, y: number, bx: number, by: number, cote: number): [number, number] {
     let [dx, dy] = [bx - x, by - y];
-    for (const [ox, oy, r0] of [[FORT.x, FORT.y, 46], [TROU.x, TROU.y, TROU.demi + 4], ...PILIERS]) {
+    for (const [ox, oy, r0] of [[FORT.x, FORT.y, FORT.demi + 20], [TROU.x, TROU.y, TROU.ouvert ? TROU.demi + 4 : 0], ...PILIERS]) {
       const r = Math.min(r0, Math.max(5, Math.hypot(bx - ox, by - oy) - 3));
       const [ux, uy] = [x - ox, y - oy];
       const l = Math.hypot(dx, dy) || 1;

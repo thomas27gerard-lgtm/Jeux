@@ -1,6 +1,7 @@
 // L'arbre de compétences du château : chaque cube poussé dans le trou est un point. Les paliers s'ouvrent avec les phases
 // de l'assaut, et certaines cases demandent celle d'avant. L'hôte encaisse, tous appliquent ; les points qui restent se
 // déduisent de ce qui a été acheté : rien d'autre à synchroniser.
+import { CHATEAU } from './jeu.ts';
 import { AMELIORATIONS, type Parc } from './parc.ts';
 
 export interface Article {
@@ -24,33 +25,38 @@ export const ARTICLES: Article[] = [
   { nom: 'Pare-chocs lourds', signe: '💥', dit: 'Chaque choc abîme un tiers de plus', prix: [500, 900, 1400], cle: 'chocs', palier: 2 },
   { nom: 'Moteur de bulldozer', signe: '🚜', dit: 'Les bulldozers vont plus vite', prix: [300, 600], cle: 'bull', palier: 1, apres: 9 },
   { nom: 'Bélier renforcé', signe: '🪵', dit: 'Il résiste mieux et frappe plus fort', prix: [500, 1000], cle: 'belier', palier: 4 },
-  { nom: 'Remorque-rampe', signe: '🛞', dit: 'F : l’accrocher ; un ami saute dessus', prix: [150, 500], palier: 1 },
+  { nom: CHATEAU ? 'Petite rampe mobile' : 'Remorque-rampe', signe: '🛞', dit: CHATEAU ? 'F : l’accrocher à ta voiture ou la lâcher là où il faut sauter' : 'F : l’accrocher ; un ami saute dessus', prix: [150, 500], palier: 1 },
   { nom: 'Chasse-neige', signe: '🧹', dit: 'X : une lame devant ta voiture', prix: [150, 450, 900], cle: 'lame', palier: 1 },
   { nom: 'Voiture piégée', signe: '🧨', dit: 'X : l’un fonce, son passager fait tout sauter', prix: [200], cle: 'bombe', palier: 3 },
   { nom: 'Grosse charge', signe: '☢️', dit: 'La voiture piégée explose plus loin', prix: [500, 1000], cle: 'charge', palier: 3, apres: 10 },
   { nom: 'Leurre', signe: '🎯', dit: 'X : ta voiture attire toutes les flèches', prix: [150], cle: 'leurre', palier: 4 },
   { nom: 'Moteur du bélier', signe: '⚙️', dit: 'Il avance plus vite', prix: [350, 700], cle: 'allure', palier: 4, apres: 7 },
+  { nom: 'Rampe améliorée', signe: '📐', dit: 'La grande rampe, plus haute et plus longue, posée face à la deuxième tour', prix: [200], palier: 1 },
 ];
+/** Ce que vend « Le jeu du château » : la petite rampe au milieu, puis la rampe améliorée. */
+const PETIT_MAGASIN = [8, 14];
+export const GRANDE_RAMPE = 14;
+const vendu = (k: number) => (CHATEAU ? PETIT_MAGASIN.includes(k) : k !== GRANDE_RAMPE);
 /** Les cinq phases de l'assaut. */
 export const PHASES = ['Les tourelles', 'Les tours en pierre', 'Les tours du château', 'L’escorte du bélier', 'Le roi'];
 /** L'article des remorques ; de quoi s'offrir une première case dès le départ. */
 export const REMORQUES = 8;
-export const DEPART = 150;
-/** La phase en cours (1 à 5). */
-export const ARBRE = { phase: 1 };
+export const DEPART = CHATEAU ? 0 : 150;
+/** La phase en cours (1 à 5) ; et si le magasin est ouvert (« Le jeu du château » le débloque en route). */
+export const ARBRE = { phase: 1, magasin: true };
 export const achats = ARTICLES.map(() => 0);
 
 export const prix = (k: number): number | null => ARTICLES[k].prix[ARTICLES[k].sansFin ? 0 : achats[k]] ?? null;
 /** Ce qui empêche de l'acheter : sa phase, la case d'avant, ou il est au maximum. */
 export function bloque(k: number): 'phase' | 'avant' | 'plein' | null {
   const { palier, apres } = ARTICLES[k];
-  return palier > ARBRE.phase ? 'phase' : apres !== undefined && !achats[apres] ? 'avant' : prix(k) === null ? 'plein' : null;
+  return !vendu(k) || !ARBRE.magasin || palier > ARBRE.phase ? 'phase' : apres !== undefined && !achats[apres] ? 'avant' : prix(k) === null ? 'plein' : null;
 }
 /** Les cases qu'on peut viser, dans l'ordre des touches 1 à 9. */
 export const ouvertes = (): number[] => rangees().flat().filter((k) => !bloque(k)).slice(0, 9);
 /** L'arbre, palier par palier : chaque case suivie de celles qui en dépendent. */
 export const rangees = (): number[][] =>
-  [1, 2, 3, 4].map((p) => ARTICLES.map((_, k) => k).filter((k) => ARTICLES[k].palier === p && ARTICLES[k].apres === undefined).flatMap((k) => [k, ...ARTICLES.map((_, j) => j).filter((j) => ARTICLES[j].apres === k)]));
+  CHATEAU ? [PETIT_MAGASIN] : [1, 2, 3, 4].map((p) => ARTICLES.map((_, k) => k).filter((k) => vendu(k) && ARTICLES[k].palier === p && ARTICLES[k].apres === undefined).flatMap((k) => [k, ...ARTICLES.map((_, j) => j).filter((j) => ARTICLES[j].apres === k)]));
 export const depense = (): number => ARTICLES.reduce((a, { prix: p, sansFin }, k) => a + (sansFin ? p[0] * achats[k] : p.slice(0, achats[k]).reduce((x, y) => x + y, 0)), 0);
 
 /** Une nouvelle partie : au château, tout s'achète ; ailleurs, le booster est donné. */
@@ -68,6 +74,7 @@ export function acheter(k: number, parc: Parc, neuf = true): void {
   const { cle } = ARTICLES[k];
   if (cle) AMELIORATIONS[cle] = achats[k];
   if (k === REMORQUES) parc.livrerRemorque(n);
+  if (k === GRANDE_RAMPE) parc.grandir();
   if (!neuf) return;
   if (k === 0) for (const c of parc.voitures) c.roquette = 3;
   if (k === 2) parc.livrer(n);

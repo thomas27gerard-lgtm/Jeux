@@ -4,6 +4,7 @@ import { type Ambiance, QUALITES } from './ambiance.ts';
 import { eclaboussure } from './carnage.ts';
 import { NIVEAUX } from './carte.ts';
 import { dessinerGivre } from './effets.ts';
+import { CHATEAU, EN_CHANTIER } from './jeu.ts';
 import { AMELIORATIONS, ENGINS, GENRES, NOMS, VOITURES } from './parc.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -14,6 +15,8 @@ const AIDES = {
   belier: '<kbd>ZQSD</kbd> avancer (très lentement) &nbsp; fonce dans la porte : le tronc l’enfonce &nbsp;<kbd>R</kbd> retour au camp',
   pied: '<kbd>ZQSD</kbd> marcher et pousser &nbsp;<kbd>Clic</kbd> ou <kbd>F</kbd> coup de pelle (répare aussi une rampe cassée) &nbsp;<kbd>Maj</kbd> courir &nbsp;<kbd>Espace</kbd> sauter',
 };
+/** Où sont gardés les temps réussis : chaque jeu a les siens. */
+const RECORDS = CHATEAU ? 'chateau-niveaux' : 'demolition-niveaux';
 const texte = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export class Interface {
@@ -31,6 +34,15 @@ export class Interface {
     const code = new URLSearchParams(location.search).get('code');
     if (code) $<HTMLInputElement>('code').value = code.toUpperCase();
     this.niveau = Math.min(NIVEAUX.length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
+    if (CHATEAU) {
+      document.querySelector('#boutique small')!.innerHTML = '<kbd>1</kbd> ou <kbd>2</kbd> acheter &nbsp;<kbd>B</kbd> fermer';
+      document.title = 'Le jeu du château';
+      document.body.classList.add('chateau');
+      for (const h of document.querySelectorAll('#menu h1, #loader h1')) h.textContent = 'Le jeu du château';
+      document.querySelector('#menu p')!.textContent = 'Des petits niveaux, un château à faire tomber à la fin de chacun. Seul ou jusqu’à 6 : chacun a sa voiture.';
+      document.querySelector('#boutique h2')!.textContent = 'Le magasin';
+      document.querySelector('#boutique p')!.textContent = 'Pousse les débris des tours dans le trou : un cube, un point.';
+    }
     // Venu de la carte dorée de l'accueil : le menu ne parle que du château
     if (new URLSearchParams(location.search).get('niveau') === 'chateau') {
       this.niveau = NIVEAUX.findIndex((n) => n.nom === 'Spécial château');
@@ -80,7 +92,7 @@ export class Interface {
       } catch {
         // pas de stockage
       }
-      const boutons = document.querySelectorAll<HTMLButtonElement>('#menu button');
+      const boutons = document.querySelectorAll<HTMLButtonElement>('#menu button:not(.chantier)');
       boutons.forEach((b) => (b.disabled = true));
       $('erreur').textContent = quoi === 'solo' ? '' : 'Connexion…';
       try {
@@ -101,7 +113,7 @@ export class Interface {
   /** Le meilleur temps (s) de chaque niveau réussi sur cet ordinateur. */
   private faits(): (number | null)[] {
     try {
-      const t = JSON.parse(localStorage.getItem('demolition-niveaux') ?? '{}');
+      const t = JSON.parse(localStorage.getItem(RECORDS) ?? '{}');
       return NIVEAUX.map((n) => t[n.nom] ?? null);
     } catch {
       return NIVEAUX.map(() => null);
@@ -113,7 +125,7 @@ export class Interface {
     if (avant !== null && avant <= s) return false;
     try {
       const t = Object.fromEntries(NIVEAUX.map((x, k) => [x.nom, k === n ? s : this.faits()[k]]).filter(([, v]) => v !== null));
-      localStorage.setItem('demolition-niveaux', JSON.stringify(t));
+      localStorage.setItem(RECORDS, JSON.stringify(t));
     } catch {
       // pas de stockage
     }
@@ -121,8 +133,8 @@ export class Interface {
   }
   private liste(ou: string, choisi: number, prendre: (n: number) => void): void {
     const faits = this.faits();
-    $(ou).innerHTML = NIVEAUX.map((n, k) => `<button type="button" class="niveau${k === choisi ? ' pris' : ''}"><b>${k + 1}. ${n.nom}</b><small>${'★'.repeat(n.dur)}${'☆'.repeat(5 - n.dur)}${faits[k] === null ? '' : ` &nbsp;✓ ${Math.floor(faits[k]! / 60)}:${String(faits[k]! % 60).padStart(2, '0')}`}</small></button>`).join('') + `<p>${NIVEAUX[choisi].but}</p>`;
-    [...$(ou).querySelectorAll<HTMLElement>('.niveau')].forEach((b, k) => {
+    $(ou).innerHTML = NIVEAUX.map((n, k) => `<button type="button" class="niveau${k === choisi ? ' pris' : ''}"><b>${k + 1}. ${n.nom}</b><small>${'★'.repeat(n.dur)}${'☆'.repeat(5 - n.dur)}${faits[k] === null ? '' : ` &nbsp;✓ ${Math.floor(faits[k]! / 60)}:${String(faits[k]! % 60).padStart(2, '0')}`}</small></button>`).join('') + (CHATEAU ? EN_CHANTIER.map((nom, k) => `<button type="button" class="niveau chantier" disabled><b>${NIVEAUX.length + k + 1}. ${nom}</b><small>🚧 En cours de construction</small></button>`).join('') : '') + `<p>${NIVEAUX[choisi].but}</p>`;
+    [...$(ou).querySelectorAll<HTMLElement>('.niveau:not(.chantier)')].forEach((b, k) => {
       b.onclick = () => {
         prendre(k);
         this.liste(ou, k, prendre);
@@ -157,8 +169,10 @@ export class Interface {
     this.mettre('ttrou', `${avales.toLocaleString('fr')} / ${objectif.toLocaleString('fr')}`);
   }
   /** Au château : ce qu'il faut faire maintenant, la jauge qui va avec, la bannière et l'or (null : un autre niveau). */
-  siege(q: { phase: number; bouton: 'moi' | 'passager' | 'personne' | null; boulet: number | null; mission: string; nom: string; part: number; dit: string; camp: number; or: number } | null): void {
-    for (const id of ['mission', 'lcamp', 'or']) $(id).classList.toggle('cache', !q);
+  siege(q: { phase: number; bouton: 'moi' | 'passager' | 'personne' | null; boulet: number | null; mission: string; nom: string; part: number; dit: string; camp: number | null; or: number | null; etapes?: string[] } | null): void {
+    $('mission').classList.toggle('cache', !q);
+    $('lcamp').classList.toggle('cache', !q || q.camp === null);
+    $('or').classList.toggle('cache', !q || q.or === null);
     $('ltrou').classList.toggle('cache', !!q);
     const b = q?.bouton ?? null;
     $('boum').classList.toggle('cache', !b);
@@ -170,14 +184,15 @@ export class Interface {
     $('etapes').classList.toggle('cache', !q);
     $('boulet').classList.toggle('cache', !q || q.boulet === null || q.boulet > 26);
     if (!q) return this.mettre('ntour', 'Tour debout');
-    this.mettre('etapes', PHASES.map((_, k) => `<i class="${k + 1 < q.phase ? 'faite' : k + 1 === q.phase ? 'ici' : ''}">${k + 1 < q.phase ? '✓' : k + 1}</i>`).join(''));
+    this.mettre('etapes', (q.etapes ?? PHASES).map((_, k) => `<i class="${k + 1 < q.phase ? 'faite' : k + 1 === q.phase ? 'ici' : ''}">${k + 1 < q.phase ? '✓' : k + 1}</i>`).join(''));
     if (q.boulet !== null) this.mettre('boulet', `🔥 Le château vise la rampe : <b>${Math.ceil(q.boulet)} s</b> pour la déplacer`);
-    this.mettre('mission', `Phase ${q.phase} : ${q.mission}`);
+    this.mettre('mission', q.etapes ? q.mission : `Phase ${q.phase} : ${q.mission}`);
     this.mettre('ntour', q.nom);
     $('jtour').style.width = `${q.part * 100}%`;
     this.mettre('ttour', q.dit);
-    $('jcamp').style.width = `${q.camp * 100}%`;
-    this.mettre('tcamp', `${Math.ceil(q.camp * 100)} %`);
+    $('jcamp').style.width = `${(q.camp ?? 1) * 100}%`;
+    this.mettre('tcamp', `${Math.ceil((q.camp ?? 1) * 100)} %`);
+    if (q.or === null) return;
     this.mettre('tor', q.or === Infinity ? '∞' : q.or.toLocaleString('fr'));
     if (!$('boutique').classList.contains('cache')) this.etal(q.or);
   }
@@ -200,7 +215,7 @@ export class Interface {
   /** L'arbre : une colonne par phase, les cases reliées ; fermée tant que sa phase n'est pas atteinte. */
   private etal(or: number): void {
     const touches = ouvertes();
-    const cle = `${achats}|${ARBRE.phase}|${ARTICLES.map((_, k) => (prix(k) ?? 1e9) <= or)}`;
+    const cle = `${achats}|${ARBRE.phase}|${ARBRE.magasin}|${ARTICLES.map((_, k) => (prix(k) ?? 1e9) <= or)}`;
     if (this.dernier.get('etal') === cle) return;
     this.dernier.set('etal', cle);
     $('articles').innerHTML =
@@ -208,7 +223,7 @@ export class Interface {
         .map((cases, c) => {
           const p = c + 1;
           const etat = p < ARBRE.phase ? 'faite' : p === ARBRE.phase ? 'ici' : 'close';
-          return `<section class="${etat}"><h3><i>${etat === 'faite' ? '✓' : etat === 'close' ? '🔒' : p}</i><span>Phase ${p}<small>${PHASES[c]}</small></span></h3>${cases
+          return `<section class="${CHATEAU ? '' : etat}">${CHATEAU ? '' : `<h3><i>${etat === 'faite' ? '✓' : etat === 'close' ? '🔒' : p}</i><span>Phase ${p}<small>${PHASES[c]}</small></span></h3>`}${cases
             .map((k) => {
               const [a, q, non] = [ARTICLES[k], prix(k), bloque(k)];
               const n = touches.indexOf(k) + 1;
@@ -218,7 +233,7 @@ export class Interface {
             })
             .join('')}</section>`;
         })
-        .join('') + `<div class="roi ${ARBRE.phase === 5 ? 'ici' : ''}">👑 Phase 5 : le roi</div>`;
+        .join('') + (CHATEAU ? '' : `<div class="roi ${ARBRE.phase === 5 ? 'ici' : ''}">👑 Phase 5 : le roi</div>`);
     [...$('articles').querySelectorAll<HTMLElement>('button')].forEach((b) => (b.onclick = () => (b.blur(), this.acheter(+b.dataset.k!))));
   }
   /** Les bandes noires, le temps d'une grosse cascade : on garde le volant. */
@@ -263,14 +278,14 @@ export class Interface {
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
     this.mettre('partie', (code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo') + n);
   }
-  engins(moi: number, qui: string[][], la: (i: number) => boolean): void {
-    this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => (la(i) ? `<div class="${i === Math.min(moi, ENGINS) ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < ENGINS ? 'libre' : '')}</small></div>` : '')).join(''));
+  engins(moi: number, qui: string[][], la: (i: number) => boolean, numero: (i: number) => number): void {
+    this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => (la(i) ? `<div class="${i === Math.min(moi, ENGINS) ? 'moi' : ''}"><kbd>${numero(i)}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < ENGINS ? 'libre' : '')}</small></div>` : '')).join(''));
   }
   private conduit = false;
   aide(i: number, conduit: boolean): void {
     this.conduit = conduit;
     const commun = ' &nbsp;<kbd>E</kbd> ' + (i < ENGINS ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> changer de vue' + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière &nbsp;<kbd>O</kbd> image';
-    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace('roquette', AMELIORATIONS.booster ? 'roquette' : 'roquette (à débloquer)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') + (i < VOITURES && achats[REMORQUES] ? ' &nbsp;<kbd>F</kbd> remorque' : '') + (i < VOITURES && (AMELIORATIONS.lame || AMELIORATIONS.bombe || AMELIORATIONS.leurre) ? ' &nbsp;<kbd>X</kbd> équipement' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
+    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace(CHATEAU ? '<kbd>Maj</kbd> roquette &nbsp;' : '§', '').replace('roquette', AMELIORATIONS.booster ? 'roquette' : 'roquette (à débloquer)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') + (i < VOITURES && achats[REMORQUES] ? ' &nbsp;<kbd>F</kbd> remorque' : '') + (i < VOITURES && (AMELIORATIONS.lame || AMELIORATIONS.bombe || AMELIORATIONS.leurre) ? ' &nbsp;<kbd>X</kbd> équipement' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {
     this.mettre('compteur', html);
@@ -321,12 +336,12 @@ export class Interface {
     g.getAnimations().forEach((a) => a.cancel());
     g.animate([{ opacity: 1, transform: 'scale(1.4)' }, { opacity: 1, transform: 'scale(1)', offset: 0.3 }, { opacity: 0, transform: 'scale(.9)' }], { duration: 950 });
   }
-  fin(bilan: string | null, hote: boolean, suivant?: () => void, perdu = false): void {
+  fin(bilan: string | null, hote: boolean, suivant?: () => void, perdu = false, dernier = false): void {
     $('fin').classList.toggle('cache', bilan === null);
     if (bilan === null) return;
     $('bilan').innerHTML = bilan + (hote ? '' : `<br>L’hôte ${perdu ? 'relance la partie' : 'lance le niveau suivant'}.`);
     $('titrefin').textContent = perdu ? 'Le camp est tombé !' : 'Niveau réussi !';
-    $('suivant').textContent = perdu ? 'Recommencer' : 'Niveau suivant';
+    $('suivant').textContent = perdu ? 'Recommencer' : dernier ? 'Rejouer le niveau 1' : 'Niveau suivant';
     $('suivant').classList.toggle('cache', !hote);
     $('suivant').onclick = () => suivant?.();
   }

@@ -6,25 +6,53 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, max, mix, mx_noise_float, normalize, positionGeometry, positionWorld, select, sin, smoothstep, step, texture, time, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { BOIS, FORT, RONDE } from './batiments.ts';
 import { PLAINE } from './carte.ts';
+import { CHATEAU } from './jeu.ts';
 import type { Obstacle } from './obstacles.ts';
-import { TROU } from './trou.ts';
 
 // biome-ignore lint/suspicious/noExplicitAny: les nœuds TSL se typent mal
 type N = any;
 
 /** Où c'est de la terre (1) ou de l'herbe (0), au bruit près : pareil que `solDePlaine`. */
 export function terreEn(x: number, y: number, marge = 0): number {
-  const [qx, qy] = [x - FORT.x, y - FORT.y];
-  const r = Math.hypot(qx, qy);
-  const rampe = (v: number, plein: number, rien: number) => Math.max(0, Math.min(1, (rien + marge - v) / (rien - plein)));
-  let t = rampe(r, 44, 49);
-  for (let k = 0; k < 3; k++) {
-    const a = (k * Math.PI) / 3;
-    t = Math.max(t, r < 308 ? rampe(Math.abs(qy * Math.cos(a) - qx * Math.sin(a)), 7, 8.6) : 0);
+  let t = 0;
+  for (const [a, b, r] of PLAINE.ronds) t = Math.max(t, (r + 5 + marge - Math.hypot(x - a, y - b)) / 5);
+  for (const [ax, ay, bx, by, demi] of PLAINE.chemins) {
+    const [dx, dy] = [bx - ax, by - ay];
+    const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    t = Math.max(t, (demi + 1.6 + marge - Math.hypot(x - ax - u * dx, y - ay - u * dy)) / 1.6);
   }
-  const [tx, ty] = PLAINE.trou;
-  t = Math.max(t, rampe(Math.hypot(x - tx, y - ty), TROU.demi + 8, TROU.demi + 13));
-  return Math.max(t, rampe(Math.hypot(x - 304, y - FORT.y + 2), 20, 27));
+  return Math.min(1, t);
+}
+/** Les mêmes ronds et chemins pour la carte graphique ; `replanter` les met à jour quand le niveau change. */
+const RONDS = Array.from({ length: CHATEAU ? 6 : PLAINE.ronds.length }, () => new THREE.Vector4());
+const CHEMINS = Array.from({ length: CHATEAU ? 6 : PLAINE.chemins.length }, () => [new THREE.Vector4(), new THREE.Vector4()]);
+const rondsTSL: N = uniformArray(RONDS);
+const cheminsTSL: N = uniformArray(CHEMINS.flat());
+function reglerSol(): void {
+  RONDS.forEach((v, k) => {
+    const [x, y, r] = PLAINE.ronds[k] ?? [0, 0, -1e4];
+    v.set(x, y, r, 0);
+  });
+  CHEMINS.forEach(([a, b], k) => {
+    const [ax, ay, bx, by, demi] = PLAINE.chemins[k] ?? [0, 0, 1, 0, -1e4];
+    a.set(ax, ay, bx - ax, by - ay);
+    b.set(demi, 1 / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 0);
+  });
+}
+/** La terre (1) ou l'herbe (0) en `p`, ourlée par `flou`, débordant de `marge` m. */
+export function terreAuSol(p: N, flou: N, marge = 0): N {
+  let t: N = float(0);
+  for (let k = 0; k < RONDS.length; k++) {
+    const r: N = rondsTSL.element(k);
+    t = max(t, smoothstep(r.z.add(5 + marge), r.z.add(marge), length(p.sub(r.xy)).add(flou.mul(1.4))));
+  }
+  for (let k = 0; k < CHEMINS.length; k++) {
+    const [a, b]: N[] = [cheminsTSL.element(2 * k), cheminsTSL.element(2 * k + 1)];
+    const q: N = p.sub(a.xy);
+    const u: N = dot(q, a.zw).mul(b.y).clamp(0, 1);
+    t = max(t, smoothstep(b.x.add(1.6 + marge), b.x.add(marge), length(q.sub(a.zw.mul(u))).add(flou)));
+  }
+  return t;
 }
 
 // ------------------------------------------------------------------ les arbres et les buissons
@@ -48,6 +76,25 @@ function semer(): Plante[] {
     if ([...BOIS.map((t) => [t.x, t.y]), ...RONDE].some(([a, b]) => Math.hypot(x - a, y - b) < 18)) return false;
     return l.every((p) => Math.hypot(p.x - x, p.y - y) > ecart);
   };
+  const plan = PLAINE.plan;
+  if (plan) {
+    const loinDeTout = (x: number, y: number) => [...plan.tours, ...plan.departs, ...plan.rampes, [FORT.x, FORT.y]].every(([a, b]) => Math.hypot(x - a, y - b) > 9);
+    plan.arbres.forEach(([x, y], k) => l.push({ x, y, s: 1.15, sorte: (k % 2) as 0 | 1 }));
+    for (const [x, y] of plan.forets) for (let k = 0; k < 60; k++) {
+      const [a, d] = [hasard() * Math.PI * 2, 13 * Math.sqrt(hasard())];
+      const [u, v, sorte] = [x + Math.cos(a) * d, y + Math.sin(a) * d, hasard() < 0.55 ? 0 : hasard() < 0.6 ? 1 : 2] as const;
+      if (Math.hypot(u, v) < PLAINE.limite - 5 && loinDeTout(u, v) && l.every((p) => Math.hypot(p.x - u, p.y - v) > 4.6)) l.push({ x: u, y: v, s: 0.85 + hasard() * 0.6, sorte });
+    }
+    // Quelques bosquets tout au bord, hors du jeu
+    for (let k = 0; k < 400 && l.length < 130; k++) {
+      const [a, r] = [hasard() * Math.PI * 2, PLAINE.limite * (0.78 + 0.18 * hasard())];
+      const [x, y] = [Math.cos(a) * r, Math.sin(a) * r];
+      const [cx, cy] = PLAINE.camp;
+      const ecarte = Math.hypot(x - cx, y - cy) > 48 && (!plan.trou || Math.hypot(x - plan.trou[0], y - plan.trou[1]) > 30) && plan.murs.flat().every(([u, v]) => Math.hypot(x - u, y - v) > 9);
+      if (ecarte && terreEn(x, y, 4) <= 0 && loinDeTout(x, y) && l.every((p) => Math.hypot(p.x - x, p.y - y) > 7)) l.push({ x, y, s: 0.8 + hasard() * 0.6, sorte: hasard() < 0.45 ? 0 : hasard() < 0.6 ? 1 : 2 });
+    }
+    return l;
+  }
   // Des bosquets de un à trois arbres, avec leurs buissons au pied
   for (let k = 0; k < 900 && l.length < 150; k++) {
     const a = hasard() * Math.PI * 2;
@@ -66,10 +113,12 @@ function semer(): Plante[] {
 }
 export const PLANTES = semer();
 /** Les troncs et les buissons, en murets que les engins contournent ou percutent. */
-export const PLANTES_DURES: Obstacle[] = PLANTES.map((p) => {
+const durcir = (p: Plante): Obstacle => {
   const c = p.sorte === 2 ? 1.9 * p.s : 0.95 * p.s;
   return { x: p.x, y: p.y, cap: (p.x * 7) % 1.5, taille: [c, c, p.sorte === 2 ? 1.5 * p.s : 6], course: 0, periode: 1, phase: 0 };
-});
+};
+export const PLANTES_DURES: Obstacle[] = PLANTES.map(durcir);
+reglerSol();
 
 const peint = (g: THREE.BufferGeometry, hex: number, haut = 1.35): THREE.BufferGeometry => {
   const o = g.index ? g.toNonIndexed() : g;
@@ -120,7 +169,7 @@ const TOUFFES = { high: 90000, medium: 42000, low: 16000 } as Record<string, num
 /** La carte de ce qui est fauché : tant de points pour tant de mètres. */
 const POINTS = 2048;
 const ETENDUE = 700;
-const ENGINS_MAX = 8;
+const ENGINS_MAX = CHATEAU ? 10 : 8;
 /** Les brins, les pétales et les mottes en l'air. */
 const VOLANTS = 1500;
 
@@ -128,15 +177,7 @@ const VOLANTS = 1500;
 function terreNoeud(p: N): N {
   const moyen = mx_noise_float(vec3(p.mul(0.16), 5)).mul(0.5).add(0.5);
   const flou = moyen.sub(0.5).mul(3.4);
-  const q = p.sub(vec2(FORT.x, FORT.y));
-  const r = length(q);
-  let t: N = smoothstep(float(51), float(45), r.add(flou.mul(1.6)));
-  for (let k = 0; k < 3; k++) {
-    const a = (k * Math.PI) / 3;
-    t = max(t, smoothstep(float(9.6), float(7.6), abs(q.y.mul(Math.cos(a)).sub(q.x.mul(Math.sin(a)))).add(flou)).mul(smoothstep(float(315), float(300), r)));
-  }
-  t = max(t, smoothstep(float(TROU.demi + 14), float(TROU.demi + 9), length(p.sub(vec2(...PLAINE.trou))).add(flou)));
-  return max(t, smoothstep(float(28), float(21), length(p.sub(vec2(304, FORT.y - 2))).add(flou)));
+  return terreAuSol(p, flou, 0.9);
 }
 
 const carte = new Uint8Array(POINTS * POINTS);
@@ -243,11 +284,25 @@ export class Nature {
     this.object.visible = false;
   }
 
+  private readonly arbres: THREE.InstancedMesh[] = [];
+  /** Un autre plan : ses arbres, sa terre. */
+  replanter(): void {
+    PLANTES.splice(0, PLANTES.length, ...semer());
+    PLANTES_DURES.splice(0, PLANTES_DURES.length, ...PLANTES.map(durcir));
+    reglerSol();
+    for (const a of this.arbres.splice(0)) {
+      this.object.remove(a);
+      a.geometry.dispose();
+      a.dispose();
+    }
+    this.foule.length = 0;
+    this.planter();
+  }
   private planter(): void {
     const matiere = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
     FORMES().forEach((forme, sorte) => {
       const l = PLANTES.filter((p) => p.sorte === sorte);
-      const i = new THREE.InstancedMesh(forme, matiere, l.length);
+      const i = new THREE.InstancedMesh(forme, matiere, Math.max(1, l.length));
       const z = new THREE.Vector3(0, 0, 1);
       l.forEach((p, k) => {
         i.setMatrixAt(k, new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, -0.05), new THREE.Quaternion().setFromAxisAngle(z, p.x * 3 + p.y), new THREE.Vector3(p.s, p.s, p.s * (0.92 + ((p.y * 13) % 1) * 0.12))));
@@ -259,6 +314,7 @@ export class Nature {
       i.castShadow = i.receiveShadow = true;
       i.frustumCulled = false;
       this.object.add(i);
+      this.arbres.push(i);
     });
   }
 
@@ -468,6 +524,12 @@ export class Nature {
   neuve(): void {
     carte.fill(0);
     usure.fill(0);
+    // Les flaques de boue du plan
+    for (const [x, y] of PLAINE.plan?.boue ?? []) for (let v = -8; v <= 8; v += 0.5) for (let u = -8; u <= 8; u += 0.5) {
+      const d = Math.hypot(u, v) + 1.4 * Math.sin(3 * Math.atan2(v, u) + x);
+      const [i, j] = [Math.floor(((x + u) / ETENDUE + 0.5) * CASES), Math.floor(((y + v) / ETENDUE + 0.5) * CASES)];
+      if (d < 6.5) usure[j * CASES + i] = Math.round(255 * Math.min(0.95, (6.5 - d) / 2.5));
+    }
     carteTex.needsUpdate = usureTex.needsUpdate = true;
     this.avant.length = this.bouts.length = 0;
     this.suivante = 0;

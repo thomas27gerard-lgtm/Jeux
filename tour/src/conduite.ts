@@ -13,7 +13,7 @@ import { boueEn, terreEn } from './nature.ts';
 import { Dummy } from './mannequin.ts';
 import { REDRESSE } from './modeles.ts';
 import { type City, raycast, VOXEL } from './moteur/world.ts';
-import { dansLeTrou, PANS } from './trou.ts';
+import { dansLeTrou, PANS, TROU } from './trou.ts';
 import { regrouper } from './regrouper.ts';
 import { CarMesh } from './voiture3d.ts';
 import { type Obstacle, ou } from './obstacles.ts';
@@ -115,13 +115,17 @@ export class Circuit {
     this.world.addBody(b);
     return b;
   }
-  /** Le bouclier (un cube, ou quatre faces percées et un toit) et les obstacles de ce niveau. */
-  niveau(obstacles: Obstacle[], glace: boolean): void {
-    this.glace = glace;
-    // Le sol, autour du trou de ce terrain
+  /** Le sol, autour du trou de ce terrain (bouché tant qu'il est fermé). */
+  creuser(): void {
     for (const s of this.sols) this.world.removeBody(s);
     this.sols = PANS.dalles(420).map(([x0, y0, x1, y1]) => this.fixe([x1 - x0, y1 - y0, 6], [(x0 + x1) / 2, (y0 + y1) / 2, -3]));
     for (const { x, y, cap, long, large } of PANS.coins()) this.sols.push(this.fixe([long, large, 6], [x, y, -3], cap));
+    if (!TROU.ouvert) this.sols.push(this.fixe([2 * PANS.demi, 2 * PANS.demi, 6], [TROU.x, TROU.y, -3]));
+  }
+  /** Le bouclier (un cube, ou quatre faces percées et un toit) et les obstacles de ce niveau. */
+  niveau(obstacles: Obstacle[], glace: boolean): void {
+    this.glace = glace;
+    this.creuser();
     // Les murs du hall (ou le bout du terrain)
     for (const m of this.murs) this.world.removeBody(m);
     const mur = HALL.demi;

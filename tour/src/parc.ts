@@ -4,11 +4,12 @@
 import * as THREE from 'three/webgpu';
 import { BELIER, VoitureBelier } from './belier.ts';
 import { COUP, SOLIDE, TROP_LENT } from './casse.ts';
-import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
+import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAINE, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
 import { Circuit, ELAN, JET, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
-import { BULL, Bulldozer, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe, Remorque } from './engins.ts';
+import { BULL, Bulldozer, GRANDE, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe, Remorque } from './engins.ts';
 import { Equipement, LAME, LEURRE, PELLE } from './equipement.ts';
 import { CLEARANCE, sweep } from './moteur/car.ts';
+import { CHATEAU } from './jeu.ts';
 import { Flames } from './moteur/flames.ts';
 import type { CityPhysics } from './moteur/physics.ts';
 import { SkidMarks } from './moteur/skids.ts';
@@ -19,13 +20,13 @@ import { type Obstacle, Obstacles, ou } from './obstacles.ts';
 import { avancerZone, profondeur, ZONE } from './zone.ts';
 
 export type Genre = 'voiture' | 'grue' | 'bull' | 'belier' | 'pied';
-/** Les engins (0 à 7), puis un joueur à pied par place dans la partie (8 à 13). Les voitures d'abord. */
-export const ENGINS = 8;
-export const VOITURES = 4;
-export const [GRUE_I, BULL_I, BELIER_I] = [4, 5, 7];
-export const GENRES: Genre[] = ['voiture', 'voiture', 'voiture', 'voiture', 'grue', 'bull', 'bull', 'belier', 'pied', 'pied', 'pied', 'pied', 'pied', 'pied'];
-export const NOMS = ['Voiture rouge', 'Voiture bleue', 'Voiture verte', 'Voiture violette', 'Grue', 'Bulldozer jaune', 'Bulldozer orange', 'Voiture-bélier'];
-const COULEURS = [0xd8322a, 0x2b7de0, 0x2fa84f, 0x8a45d6];
+/** Les voitures d'abord (au « Jeu du château », une par joueur), puis les autres engins, puis un joueur à pied par place dans la partie. */
+export const VOITURES = CHATEAU ? 6 : 4;
+export const ENGINS = VOITURES + 4;
+export const [GRUE_I, BULL_I, BELIER_I] = [VOITURES, VOITURES + 1, VOITURES + 3];
+export const GENRES: Genre[] = [...Array<Genre>(VOITURES).fill('voiture'), 'grue', 'bull', 'bull', 'belier', 'pied', 'pied', 'pied', 'pied', 'pied', 'pied'];
+export const NOMS = [...['Voiture rouge', 'Voiture bleue', 'Voiture verte', 'Voiture violette', 'Voiture orange', 'Voiture blanche'].slice(0, VOITURES), 'Grue', 'Bulldozer jaune', 'Bulldozer orange', 'Voiture-bélier'];
+const COULEURS = [0xd8322a, 0x2b7de0, 0x2fa84f, 0x8a45d6, 0xf08a1c, 0xe8e8ec].slice(0, VOITURES);
 /** Rayon d'encombrement (m), pour que les engins se poussent entre eux. */
 const RAYON = GENRES.map((g) => ({ voiture: 1.9, grue: 3.8, bull: 4.1, belier: 2.9, pied: 0.6 })[g]);
 /** Ce que pèse un cube debout quand une voiture le percute : le point faible cède, les colonnes de métal arrêtent tout. */
@@ -149,7 +150,7 @@ const BELIER_RECT = [-3.4, 5.2, 1.6] as const;
 const FROLE = 0.25;
 
 export class Parc {
-  readonly rampes = RAMPES.map((_, k) => new Rampe(k === 2));
+  readonly rampes = RAMPES.map((_, k) => CHATEAU ? new Rampe(false, k === 4 ? GRANDE : undefined) : new Rampe(k === 2));
   /** Les remorques mini-rampes, achetées au château ; à un bout du monde tant qu'elles ne le sont pas. */
   readonly remorques = REMISE.map(() => new Remorque());
   private slotsRemorques: number[] = [];
@@ -159,6 +160,8 @@ export class Parc {
   /** Ce que porte chaque voiture au château (equipement.ts), et les engins qui attendent leur phase. */
   readonly equipe = COULEURS.map(() => 0);
   readonly verrous = new Set<number>();
+  /** Combien de voitures attendent au camp : au « Jeu du château », une par joueur. */
+  presentes = VOITURES;
   private readonly equipements = COULEURS.map(() => new Equipement());
   readonly grue = new Grue();
   readonly bulls = [new Bulldozer(0xf0b41c), new Bulldozer(0xf06a1c, 0xff8a55)];
@@ -239,7 +242,7 @@ export class Parc {
   }
   /** Cet engin fait partie du niveau. */
   existe(i: number): boolean {
-    return i >= ENGINS || (!!DEPARTS[i] && !this.verrous.has(i));
+    return i >= ENGINS || (!!DEPARTS[i] && !this.verrous.has(i) && !(i < VOITURES && i >= this.presentes));
   }
   /** Cet engin arrive au camp (la grue, avec ses rampes). */
   ouvrir(i: number): void {
@@ -850,6 +853,11 @@ export class Parc {
     g.tient = proche;
     g.crochet = RAMPE.haut + 0.6;
     return 'prise';
+  }
+  /** « Le jeu du château » : la grande rampe remplace la première, face à la deuxième tour et au château derrière. */
+  grandir(): void {
+    const [x, y] = PLAINE.plan!.tours[1];
+    this.rampes[4].place(x + 39, y, Math.PI);
   }
   /** Une rampe achetée arrive au campement. */
   livrer(n: number): void {

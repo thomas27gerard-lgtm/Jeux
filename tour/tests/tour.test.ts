@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NIVEAUX } from '../src/carte.ts';
+import { NIVEAUX, NIVEAUX_CHATEAU, NIVEAUX_TOUR } from '../src/carte.ts';
 import { coderDebout, coderPoses, empreinte, lireDebout, lirePoses } from '../src/etat.ts';
 import { Structure } from '../src/moteur/structure.ts';
 import { State } from '../src/moteur/world.ts';
 
-for (const n of NIVEAUX)
+for (const n of [...NIVEAUX_TOUR, ...NIVEAUX_CHATEAU])
   test(`${n.nom} : tient debout tout seul, même tour à chaque fois`, () => {
     const { city, tours } = n.construire();
     const s = new Structure(city);

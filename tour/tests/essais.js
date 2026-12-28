@@ -102,3 +102,40 @@ window.banc = async (n = 3) => {
 };
 // (three ne redessine la scène qu'une fois par image du navigateur : à la main, on lui annonce chaque image)
 (() => { const v = window.jeu.view, r = v.render.bind(v), nf = (v.renderer._nodes ?? v.renderer.nodes).nodeFrame; v.render = () => { nf.update(); r(); }; })();
+// ------------------------------------------------------------------ « Le jeu du château »
+/** Un vrai saut sur la rampe `k`, avec `recul` m d'élan. */
+window.saut = async (k, recul = 40, sec = 7, i = 0) => {
+  const r = jeu.parc.rampes[k], h = r.heading, p = r.position;
+  jeu.placer(i, p.x - Math.cos(h) * recul, p.y - Math.sin(h) * recul, h, 0);
+  await va(sec, () => {
+    const m = jeu.parc.tous[i];
+    const d = (m.position.x - p.x) * -Math.sin(h) + (m.position.y - p.y) * Math.cos(h);
+    const av = (m.position.x - p.x) * Math.cos(h) + (m.position.y - p.y) * Math.sin(h);
+    const e = Math.atan2(Math.sin(h - m.heading), Math.cos(h - m.heading));
+    jeu.force.set(i, { tourne: Math.max(-1, Math.min(1, e * 3 - d * 0.25)), frein: av > 45, boost: false, a: 0, b: 0, cap: 0, gaz: av > 40 ? 0 : 1 });
+  });
+  jeu.force.delete(i);
+  const m = jeu.parc.tous[i].position;
+  return [k, m.x | 0, m.y | 0, jeu.abattues().join(), jeu.ARBRE.phase, jeu.mesures().fini];
+};
+/** Foncer par le sol, de (x, y) vers (cx, cy). */
+window.sol = async (x, y, cx, cy, sec = 5, i = 0) => {
+  jeu.placer(i, x, y, Math.atan2(cy - y, cx - x), 0);
+  await va(sec, () => {
+    const m = jeu.parc.tous[i];
+    const c = Math.atan2(cy - m.position.y, cx - m.position.x);
+    const e = Math.atan2(Math.sin(c - m.heading), Math.cos(c - m.heading));
+    jeu.force.set(i, { tourne: Math.hypot(cx - m.position.x, cy - m.position.y) < 7 ? 0 : Math.max(-1, Math.min(1, e * 3)), frein: false, boost: false, a: 0, b: 0, cap: 0, gaz: 1 });
+  });
+  jeu.force.delete(i);
+  const m = jeu.parc.tous[i].position;
+  return ['sol', m.x | 0, m.y | 0, jeu.abattues().join(), jeu.ARBRE.phase, jeu.mesures().fini];
+};
+window.pret = async () => {
+  while (!window.jeu) await new Promise((r) => setTimeout(r, 300));
+  if (window.charger) await charger();
+  await new Promise((r) => setTimeout(r, 2500));
+  jeu.place(0);
+  await new Promise((r) => setTimeout(r, 800));
+  jeu.siege.recharges.fill(1e9);
+};

@@ -407,6 +407,8 @@ export const torsion = (s: number) => {
 };
 const texteFantome = (l: string[]) => textTex(l, { w: 768, h: 192, bg: 'rgba(8,20,34,0.82)', fg: '#8fe0ff', border: '#4fc3ff' as never });
 
+/** La rampe améliorée du « Jeu du château » : plus haute et plus longue. */
+export const GRANDE = { long: 15, large: 6, haut: 5.6 } as const;
 export class Rampe {
   readonly object = new THREE.Group();
   readonly position = new THREE.Vector3();
