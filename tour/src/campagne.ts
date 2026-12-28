@@ -1,5 +1,6 @@
 // Dehors, autour du château : le ciel et ses nuages, l'herbe et les chemins de terre, des collines, une forêt au bord
 // du terrain, et le camp des assiégeants d'où partent les engins.
+import { CHATEAU } from './jeu.ts';
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { float, fwidth, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize, positionLocal, positionWorld, smoothstep, time, uniform, vec3 } from 'three/tsl';
@@ -60,6 +61,7 @@ export class Campagne {
     this.bord.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.bord = new THREE.Group();
     this.foret();
+    if (CHATEAU) this.rochers();
     this.camp();
     regrouper(this.bord);
     this.object.add(this.bord);
@@ -99,6 +101,55 @@ export class Campagne {
     i.frustumCulled = false;
     this.object.add(i);
   }
+  /** Le bord du terrain se voit : une couronne de gros rochers, juste là où on s'arrête, et des montagnes derrière la forêt. */
+  private rochers(): void {
+    let g = 31;
+    const h = () => ((g = (g * 16807) % 2147483647) / 2147483647);
+    const bosse = (graine: number, d: number, neige = 0) => {
+      const f = new THREE.IcosahedronGeometry(1, d);
+      const q = f.attributes.position;
+      const c = new Float32Array(q.count * 3);
+      for (let k = 0; k < q.count; k++) {
+        const [x, y, z] = [q.getX(k), q.getY(k), q.getZ(k)];
+        const e = 1 + 0.22 * Math.sin(x * 3.1 + graine) * Math.cos(y * 2.7 - graine) + 0.14 * Math.sin(z * 5 + x * 4 + graine * 2);
+        q.setXYZ(k, x * e, y * e, z * e);
+        const v = neige && z * e > neige ? 1.9 : 0.82 + 0.26 * Math.sin(x * 9 + y * 7 + graine);
+        c.set([v, v, v], 3 * k);
+      }
+      f.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      f.computeVertexNormals();
+      return f;
+    };
+    const [m, c, e, haut] = [new THREE.Matrix4(), new THREE.Color(), new THREE.Euler(), new THREE.Vector3(0, 0, 1)];
+    const matiere = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+    const R = PLAINE.limite;
+    for (let sorte = 0; sorte < 3; sorte++) {
+      const n = Math.ceil((2 * Math.PI * R) / 13);
+      const i = new THREE.InstancedMesh(bosse(sorte * 2.1 + 1, 1), matiere, n);
+      for (let k = 0; k < n; k++) {
+        const a = ((k + sorte / 3 + (h() - 0.5) * 0.25) / n) * Math.PI * 2;
+        const s = 2.8 + 3.2 * h() ** 1.5;
+        const r = R + 2.2 + s * 0.8 + 2 * h();
+        const [x, y] = [Math.cos(a) * r, Math.sin(a) * r];
+        const la = dansLaRiviere(x, y, s) ? 0.001 : s;
+        i.setMatrixAt(k, m.compose(new THREE.Vector3(x, y, s * 0.15), new THREE.Quaternion().setFromEuler(e.set(h() * 0.6, h() * 0.6, h() * 6)), new THREE.Vector3(la * 1.15, la, la * (0.9 + 0.7 * h()))));
+        i.setColorAt(k, c.setHex(h() < 0.5 ? 0x8b877d : 0x77756f).offsetHSL(0, 0, (h() - 0.5) * 0.06));
+      }
+      i.frustumCulled = false;
+      i.castShadow = i.receiveShadow = true;
+      this.bord.add(i);
+    }
+    const monts = new THREE.InstancedMesh(bosse(4.4, 3, 0.62), matiere, 34);
+    for (let k = 0; k < 34; k++) {
+      const a = ((k + h() * 0.5) / 34) * Math.PI * 2;
+      const [r, l] = [R + 250 + 110 * h(), 62 + 46 * h()];
+      const s = dansLaRiviere(Math.cos(a) * r, Math.sin(a) * r, l) ? 0.001 : l;
+      monts.setMatrixAt(k, m.compose(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, -8), new THREE.Quaternion().setFromAxisAngle(haut, h() * 6), new THREE.Vector3(s, s, s * (0.95 + 0.6 * h()))));
+      monts.setColorAt(k, c.setHex(0x7d8189).offsetHSL(0, 0, (h() - 0.5) * 0.06));
+    }
+    monts.frustumCulled = false;
+    this.bord.add(monts);
+  }
   private foret(): void {
     const peint = (g: THREE.BufferGeometry, hex: number) => {
       const c = new THREE.Color(hex);
@@ -115,7 +166,7 @@ export class Campagne {
     const hasard = () => ((g = (g * 16807) % 2147483647) / 2147483647);
     for (let k = 0; k < n; k++) {
       const a = hasard() * Math.PI * 2;
-      const r = PLAINE.limite + 9 + 190 * hasard() ** 1.6;
+      const r = PLAINE.limite + (CHATEAU ? 15 : 9) + 190 * hasard() ** 1.6;
       // (Un arbre au milieu de l'eau : on le range sous terre)
       const s = dansLaRiviere(Math.cos(a) * r, Math.sin(a) * r, 4) ? 0.001 : 0.8 + hasard() * 0.9;
       i.setMatrixAt(k, m.compose(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, -0.2), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), hasard() * 6), new THREE.Vector3(s, s, s * (0.9 + hasard() * 0.4))));

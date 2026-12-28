@@ -501,6 +501,11 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   banniere.neuve();
   roi.installer();
   nature.object.visible = !!ce.siege;
+  // Le mini garage, entre les deux premières places du camp
+  const { plan: pl } = NIVEAUX[niveau];
+  const [d0, d1] = pl?.departs ?? [];
+  reglerGarage(!pl || SIMULATEUR ? null : (pl.garage ?? [(d0[0] + d1[0]) / 2, (d0[1] + d1[1]) / 2, Math.atan2(d1[0] - d0[0], d0[1] - d1[1])]));
+  garage.placer();
   nature.neuve();
   ui.ouvrirBoutique(0, false);
   if (ce.siege) reglerZone(ce.bouclier.sorte, ce.bouclier.haut, FORT.x, FORT.y, FORT.demi + 5);
@@ -562,11 +567,6 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   entres.clear();
   votes.vider();
   combos.vider();
-  // Le mini garage, entre les deux premières places du camp
-  const { plan: pl } = NIVEAUX[niveau];
-  const [d0, d1] = pl?.departs ?? [];
-  reglerGarage(!pl || SIMULATEUR ? null : (pl.garage ?? [(d0[0] + d1[0]) / 2, (d0[1] + d1[1]) / 2, Math.atan2(d1[0] - d0[0], d0[1] - d1[1])]));
-  garage.placer();
   montrerVotes([], -1, 0);
   stats.vider();
   fini = false;
@@ -1773,6 +1773,7 @@ reseau.recu = (m) => {
     if (!reseau.estHote) return;
     if (m.a === 'monter' && m.v >= 0 && m.v <= ENGINS) monter(m.from!, m.v);
     if (m.a === 'achat' && m.p === partie) voter(m.k, m.from!);
+    if (m.a === 'rappel' && m.p === partie) rappeler(m.k, true);
     if (m.a === 'attel' && m.p === partie) ordonnerAttelage({ k: m.k, i: m.i, q: m.q, v: m.v });
     if (m.a === 'boum' && m.p === partie) amorcer(m.i);
     if (m.a === 'repare' && m.p === partie) siege.reparer(m.k, 4);
@@ -1799,7 +1800,8 @@ reseau.recu = (m) => {
       cubes.forEach((v, k) => attente.set(v, { pose: poses.slice(7 * k, 7 * k + 7), t }));
     }
     if (m.x) for (const v of lireListe(m.x)) attente.set(v, { pose: null, t });
-  } else if (m.t === 'attel') changerAttelage(m.k, m.i, m.q, m.v);
+  } else if (m.t === 'rappel') rappeler(m.k);
+  else if (m.t === 'attel') changerAttelage(m.k, m.i, m.q, m.v);
   else if (m.t === 'chk') {
     prendreRemorques(m.rq);
     passerPhase(m.ph);
@@ -1891,6 +1893,7 @@ function achete(k: number, par: string): void {
   sons.caisse();
   labo.allumees.value = AMELIORATIONS.booster ? 1 : 0.04;
   ui.touche('or');
+  if (monEngin >= 0) placesChangees();
   if (CHATEAU) montrerAchat(k, reseau.seul ? '' : par);
   else ui.annoncer(`${ARTICLES[k].signe} ${ARTICLES[k].nom}${reseau.seul ? '' : ` (${par})`} : ${ARTICLES[k].dit}`, 3800);
   ui.aide(monEngin, jeConduis());
@@ -2033,6 +2036,33 @@ function changerAttelage(k: number, i: number, q: number[], v: number): void {
   const at = r.anneau();
   impacts.hit([at.x, at.y, 0.5], [0, 0, 1], 1.5, 0.4, new THREE.Color(2, 1.3, 0.4), 0.5);
   if (v === monEngin) ui.annoncer(i >= 0 ? 'Remorque accrochée ! Un ami peut sauter dessus par derrière. F pour la lâcher' : 'Remorque posée : prends de l’élan et saute !', 2800);
+}
+/** P : la petite rampe laissée au loin revient à sa place au camp. L'hôte tranche. */
+function demanderRappel(): void {
+  const k = parc.remorques.findIndex((_, n) => n < achats[REMORQUES] && parc.rappelable(n));
+  if (k < 0) {
+    sons.non();
+    return ui.annoncer(parc.remorques[0]?.blocs ? 'La petite rampe est déjà au camp, ou sa place est prise' : 'La petite rampe est détruite : elle revient toute seule', 2200);
+  }
+  if (reseau.estHote) rappeler(k, true);
+  else reseau.aHote({ t: 'rappel', p: partie, k });
+}
+function rappeler(k: number, ordre = false): void {
+  if (ordre) {
+    if (!parc.rappelable(k)) return;
+    reseau.tous({ t: 'rappel', k });
+  }
+  const r = parc.remorques[k];
+  const nuage = (n: number) => {
+    for (let j = 0; j < n; j++) ambiance.fumee.tyreSmoke([r.position.x + (Math.random() - 0.5) * 5, r.position.y + (Math.random() - 0.5) * 3, 0.4 + Math.random()], 1);
+  };
+  nuage(14);
+  sons.envole(distance(r.position));
+  parc.rappeler(k);
+  nuage(14);
+  r.tremble = 0.6;
+  sons.atteler(distance(r.position), true);
+  ui.annoncer('La petite rampe est revenue au camp', 2200);
 }
 const etatRemorques = () => parc.remorques.map((r) => [r.par, ...[r.position.x, r.position.y, r.heading, r.retour].map((v) => Math.round(v * 1000) / 1000)]);
 /** Ce que l'hôte dit des remorques : on corrige ce qui diffère. */
@@ -2219,6 +2249,7 @@ addEventListener('keydown', (e) => {
   if (!jeConduis()) return;
   if (e.code === 'KeyR' && monEngin !== GRUE_I) parc.auDepart(monEngin);
   if (e.code === 'KeyX' && siege.actif && monEngin < VOITURES) changerEquipement();
+  if (e.code === 'KeyP' && CHATEAU && achats[REMORQUES] && !fini && !salon) demanderRappel();
   if (e.code === 'KeyF' && monEngin >= ENGINS) donnerUnCoup();
   if (e.code === 'KeyF' && monEngin < VOITURES && achats[REMORQUES]) atteler();
   if (/^Shift/.test(e.code) && !CHATEAU && monEngin < VOITURES && !parc.voitures[monEngin].roquette) ui.annoncer(!siege.actif ? 'Pas de roquette : ramasses-en une sur la piste' : AMELIORATIONS.booster ? 'Le booster se recharge' : 'Le booster se débloque à la phase 2 : touche B', 1600);

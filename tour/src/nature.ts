@@ -2,10 +2,11 @@
 // arbres et les buissons qui barrent le passage. L'herbe suit la caméra : quelques dizaines de milliers de touffes,
 // toujours les mêmes, dont chacune se replace dans le carré autour de l'œil. Ce qui est fauché est retenu dans une carte.
 import * as THREE from 'three/webgpu';
+import { GARAGE } from './garage.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, max, mix, mx_noise_float, normalize, positionGeometry, positionWorld, select, sin, smoothstep, step, texture, time, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { BOIS, FORT, RONDE } from './batiments.ts';
-import { dansLaRiviere, RIVIERE } from './riviere.ts';
+import { dansLaRiviere, RIVIERE, VASE } from './riviere.ts';
 import { PLAINE } from './carte.ts';
 import { CHATEAU } from './jeu.ts';
 import type { Obstacle } from './obstacles.ts';
@@ -532,15 +533,24 @@ export class Nature {
       const [i, j] = [Math.floor(((x + u) / ETENDUE + 0.5) * CASES), Math.floor(((y + v) / ETENDUE + 0.5) * CASES)];
       if (d < 6.5) usure[j * CASES + i] = Math.round(255 * Math.min(0.95, (6.5 - d) / 2.5));
     }
+    // Pas d'herbe dans le garage
+    if (GARAGE.actif) for (let v = -5; v <= 5; v += 0.4) for (let u = -6.5; u <= 6.5; u += 0.4) {
+      const [cs, sn] = [Math.cos(GARAGE.cap), Math.sin(GARAGE.cap)];
+      usure[Math.floor(((GARAGE.y + u * sn + v * cs) / ETENDUE + 0.5) * CASES) * CASES + Math.floor(((GARAGE.x + u * cs - v * sn) / ETENDUE + 0.5) * CASES)] = 90;
+    }
     // Pas d'herbe dans l'eau : la berge est en terre
-    const bord = RIVIERE.demi + 0.9;
+    const bord = RIVIERE.demi + VASE;
     if (RIVIERE.actif) RIVIERE.points.slice(1).forEach(([bx, by], k) => {
       const [ax, ay] = RIVIERE.points[k];
       const n = Math.ceil(Math.hypot(bx - ax, by - ay));
       for (let t = 0; t < n; t++) for (let v = -bord; v <= bord; v += 0.5) for (let u = -bord; u <= bord; u += 0.5) {
         if (u * u + v * v > bord * bord) continue;
         const [i, j] = [Math.floor(((ax + ((bx - ax) * t) / n + u) / ETENDUE + 0.5) * CASES), Math.floor(((ay + ((by - ay) * t) / n + v) / ETENDUE + 0.5) * CASES)];
-        if (i >= 0 && j >= 0 && i < CASES && j < CASES) usure[j * CASES + i] = 90;
+        if (i < 0 || j < 0 || i >= CASES || j >= CASES) continue;
+        // De la terre sous l'eau, puis une berge de boue qui se perd dans l'herbe
+        const d = Math.hypot(u, v) - RIVIERE.demi + 1.6 * Math.sin(ax * 0.31 + u) * Math.sin(ay * 0.27 + v);
+        const q = d < -0.5 ? 90 : 235 * Math.min(1, (VASE - d) / (VASE * 0.55));
+        if (q > usure[j * CASES + i]) usure[j * CASES + i] = q;
       }
     });
     carteTex.needsUpdate = usureTex.needsUpdate = true;

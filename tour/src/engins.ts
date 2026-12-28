@@ -9,6 +9,7 @@ import { Dummy } from './mannequin.ts';
 import { regrouper } from './regrouper.ts';
 import { copie, MODELES, Piece, X, Y } from './modeles.ts';
 import { type Cells, type Finish, type Look, pack, voxelMesh } from './moteur/car.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const fini = (colour: number, rough = 0.5, metal = 0.2, glow = 0): Finish => ({ colour, rough, metal, glow });
 const JAUNE = fini(0xf0b41c, 0.4, 0.2);
@@ -468,6 +469,8 @@ export class Rampe {
   private readonly aretes: THREE.LineBasicMaterial;
   private readonly carte: THREE.Sprite;
   private ecrit = -1;
+  /** La flèche au-dessus de l'endroit où elle va revenir. */
+  private doigt: THREE.Mesh | null = null;
   /** Un coup vient de la toucher : elle tremble (s). */
   tremble = 0;
   /** Ses dimensions (m), et sa pente. */
@@ -533,6 +536,17 @@ export class Rampe {
     this.fantome.add(new THREE.Mesh(g, this.voile), new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(traits), this.aretes), this.carte);
     this.fantome.visible = false;
     this.object.add(this.fantome);
+    if (taille.large > 3.5) return;
+    // La petite rampe : une zone au sol, et une flèche qui flotte et la montre du doigt
+    const lueur = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.5, 2.6), transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, fog: false });
+    const [a, b] = [taille.long / 2 + 0.8, taille.large / 2 + 0.8];
+    const cadre = new THREE.Shape([[-a, -b], [a, -b], [a, b], [-a, b]].map(([x, y]) => new THREE.Vector2(x, y)));
+    cadre.holes.push(new THREE.Path([[-a + 0.25, -b + 0.25], [-a + 0.25, b - 0.25], [a - 0.25, b - 0.25], [a - 0.25, -b + 0.25]].map(([x, y]) => new THREE.Vector2(x, y))));
+    const zone = new THREE.Mesh(new THREE.ShapeGeometry(cadre), lueur);
+    const fond = new THREE.Mesh(new THREE.PlaneGeometry(2 * a - 0.5, 2 * b - 0.5), new THREE.MeshBasicMaterial({ color: 0x3fb8ff, transparent: true, opacity: 0.16, depthWrite: false, fog: false }));
+    [zone.position.z, fond.position.z] = [0.12, 0.1];
+    this.doigt = new THREE.Mesh(mergeGeometries([new THREE.ConeGeometry(0.75, 1.1, 4).rotateX(-Math.PI / 2).translate(0, 0, 0.55).toNonIndexed(), new THREE.BoxGeometry(0.5, 0.5, 1.2).translate(0, 0, 1.6).toNonIndexed()])!, lueur);
+    this.fantome.add(zone, fond, this.doigt);
   }
   /** Un point du dessus, à (u, v) m de son milieu, dans son repère. */
   surface(u: number, v: number): [number, number, number] {
@@ -584,17 +598,19 @@ export class Rampe {
     const vie = this.vie;
     const la = Math.abs(this.position.x) < 600 && (vie === 0 || (tenue && vie < 1));
     const petite = this.taille !== RAMPE;
-    if (petite) {
-      // Le compte à rebours, juste sous la silhouette
-      this.carte.position.z = 0;
-      this.carte.center.set(0.5, 1.35);
+    if (this.doigt) {
+      // Le compte à rebours flotte au-dessus de la flèche, à sa vraie taille : petit de loin
+      this.doigt.position.z = 2.9 + 0.35 * Math.sin(t * 3.2);
+      this.doigt.rotation.z = t * 1.4;
+      this.carte.position.z = 6.4;
+      this.carte.material.sizeAttenuation = true;
     }
     this.fantome.visible = la;
     if (!la) return;
     const bat = 0.5 + 0.5 * Math.sin(t * 4);
     this.voile.opacity = tenue ? 0.22 : 0.18 + 0.24 * bat;
     this.aretes.opacity = 0.45 + 0.55 * bat;
-    this.carte.scale.set(0.3, 0.075, 1).multiplyScalar((petite ? 1.35 : 1) * (1 + 0.05 * bat));
+    this.carte.scale.set(0.3, 0.075, 1).multiplyScalar((this.doigt ? 15 : petite ? 1.35 : 1) * (1 + 0.05 * bat));
     const dit = petite ? 200 + Math.ceil(retour) : tenue ? Math.floor(vie * 10) : 100;
     if (dit === this.ecrit) return;
     this.ecrit = dit;
@@ -647,7 +663,7 @@ export class Rampe {
 }
 
 /** La remorque mini-rampe : la barre d'attelage devant (m), et jusqu'où elle envoie une voiture (m). */
-export const REMORQUE = { long: 5.5, large: 3, haut: 1.4, barre: 1.1, saut: CHATEAU ? 4.8 : 3.8 } as const;
+export const REMORQUE = CHATEAU ? ({ long: 6.4, large: 3, haut: 1.85, barre: 1.1, saut: 5.4 } as const) : ({ long: 5.5, large: 3, haut: 1.4, barre: 1.1, saut: 3.8 } as const);
 /** De l'essieu de la voiture au milieu de la remorque : le crochet, puis la barre et la moitié du plateau. */
 const CROCHET = 2.15;
 const BARRE = REMORQUE.barre + REMORQUE.long / 2;

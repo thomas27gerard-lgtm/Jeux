@@ -48,6 +48,17 @@ export function dansLaRiviere(x: number, y: number, marge = 0): boolean {
   const [r, b] = [RIVIERE.demi + marge, RIVIERE.boite];
   return x > b[0] - r && y > b[1] - r && x < b[2] + r && y < b[3] + r && loinDeLEau(x, y) < r;
 }
+/** La vase des berges : de combien de mètres elle déborde de l'eau. */
+export const VASE = 9;
+/** Combien on s'embourbe en (x, y) en roulant vers l'eau dans la direction (vx, vy) : 0 (non) à 1 (au ras de l'eau). */
+export function vaseEn(x: number, y: number, vx: number, vy: number): number {
+  if (!dansLaRiviere(x, y, VASE)) return 0;
+  const d = loinDeLEau(x, y);
+  const v = Math.hypot(vx, vy) || 1;
+  // (On ressort sans peine : seul celui qui fonce vers l'eau s'enfonce)
+  if (loinDeLEau(x + vx / v, y + vy / v) > d - 0.15) return 0;
+  return Math.max(0, Math.min(1, (RIVIERE.demi + VASE - d) / (VASE * 0.6)));
+}
 /** De quel côté on est : 0 celui du camp, 1 l'autre rive. */
 export function rive(x: number, y: number): 0 | 1 {
   if (!RIVIERE.actif) return 0;

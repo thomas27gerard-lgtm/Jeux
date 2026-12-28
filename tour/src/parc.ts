@@ -17,7 +17,7 @@ import { Flames } from './moteur/flames.ts';
 import type { CityPhysics } from './moteur/physics.ts';
 import { SkidMarks } from './moteur/skids.ts';
 import { type City, isGlass, Mat, State, VOXEL, voxelAt } from './moteur/world.ts';
-import { dansLaRiviere, NOYE, RIVIERE } from './riviere.ts';
+import { dansLaRiviere, NOYE, RIVIERE, vaseEn } from './riviere.ts';
 import { dansLeTrou, TROU } from './trou.ts';
 import { direction, PLATEAU, versMonde } from './plateau.ts';
 import { type Obstacle, Obstacles, ou } from './obstacles.ts';
@@ -411,7 +411,10 @@ export class Parc {
         else if (m instanceof Pieton) this.marcher(i, m, e, dt, k);
         else if (m instanceof VoitureBelier) this.enfoncer(i, m, e, dt, k);
         else this.conduireGrue(i, m, e, dt, k);
-        this.limites(m, dt);
+        if (this.limites(m, dt) > 7 && this.temps - e.toc > 0.6) {
+          e.toc = this.temps;
+          this.monde.toc(i, m.position.clone().setZ(0.8));
+        }
         if (!(m instanceof Voiture)) this.contourner(m, RAYON[i] * 0.85);
       }
       if (m instanceof Voiture) m.conducteur = monde.conduit(i);
@@ -505,6 +508,14 @@ export class Parc {
     ({ liens: this.liens, taille: this.groupes } = l.length > 1 ? relier(l, auPlus(AMELIORATIONS.synergie)) : { liens: [], taille: new Map<number, number>() });
   }
 
+  /** Une rampe attend juste devant, dans l'axe : la berge ne freine pas l'élan. */
+  private versUneRampe(c: Voiture): boolean {
+    return [...this.rampes, ...this.remorques].some((r) => {
+      if (!r.blocs || Math.cos(r.heading - c.heading) < 0.8) return false;
+      const [u, v] = r.local(c.position.x, c.position.y);
+      return u > -26 && u < r.taille.long && Math.abs(v) < r.taille.large / 2 + 1.6;
+    });
+  }
   /** Une voiture : la conduite des autres jeux (conduite.ts), et ce qu'elle percute de la tour. */
   private voiture(i: number, c: Voiture, e: Etat, dt: number, k: Commandes): void {
     const conduite = this.monde.conduit(i);
@@ -518,6 +529,15 @@ export class Parc {
     c.plafond = lies > 1 ? SYNERGIE.plafond[lies - 2] : 0;
     c.gel = e.gel;
     const vite = Math.hypot(c.velocity.length(), c.vz);
+    if (RIVIERE.actif && c.auSol && c.position.z < 0.4) {
+      // Les berges : on s'embourbe en fonçant vers l'eau, sauf dans l'axe d'une rampe
+      const boue = vaseEn(c.position.x, c.position.y, c.velocity.x, c.velocity.y);
+      if (boue && !this.versUneRampe(c)) {
+        const trop = Math.max(0, 1 - (30 - 24 * boue) / Math.max(1, vite));
+        const f = 1 - trop * (1 - Math.exp(-dt * 7));
+        c.lancer(c.velocity.x * f, c.velocity.y * f, c.vz);
+      }
+    }
     if (RIVIERE.actif) {
       const eau = dansLaRiviere(c.position.x, c.position.y, -0.5);
       this.circuits[i].noyer(eau || e.noie > 0);
@@ -1065,6 +1085,18 @@ export class Parc {
     r.air = parAvion ? -1 : 0;
     r.place(...REMISE[n]);
   }
+  /** La petite rampe `k`, laissée loin, revient à sa place au camp ; faux si on ne peut pas. */
+  rappelable(k: number): boolean {
+    const r = this.remorques[k];
+    const [x, y] = REMISE[k] ?? [0, 0];
+    return !!r?.blocs && !r.air && Math.abs(r.position.x) < 600 && Math.hypot(r.position.x - x, r.position.y - y) > 10
+      && !this.tous.some((m, i) => i < ENGINS && !this.etats[i].mort && Math.hypot(m.position.x - x, m.position.y - y) < 5);
+  }
+  rappeler(k: number): void {
+    this.atteler(k, -1);
+    this.remorques[k].place(...REMISE[k]);
+    this.remorques[k].begin();
+  }
   private lacher(): void {
     if (this.grue.tient < 0) return;
     const r = this.rampes[this.grue.tient];
@@ -1139,7 +1171,8 @@ export class Parc {
       m.position.y += ((nu * s + nv * c) / d) * trop;
     }
   }
-  private limites(m: Machine, dt: number): void {
+  private limites(m: Machine, dt: number): number {
+    const v = m.velocity.length();
     const { x, y } = m.position;
     if (!(m instanceof Voiture) && dansLeDome(x, y, 0, m instanceof Pieton ? 0.4 : 3)) {
       const [d, R] = [Math.hypot(x - DOME.x, y - DOME.y) || 1, DOME.r + (m instanceof Pieton ? 0.4 : 3)];
@@ -1151,7 +1184,9 @@ export class Parc {
       m.position.x *= LIMITE / r;
       m.position.y *= LIMITE / r;
       m.velocity.multiplyScalar(Math.exp(-dt * 6));
+      return v;
     }
+    return 0;
   }
   /** Les roquettes au sol : la première voiture qui passe la prend sur son toit. Tous les ordinateurs le voient pareil. */
   ramasser(): void {
