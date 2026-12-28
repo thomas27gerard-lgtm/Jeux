@@ -16,7 +16,7 @@ Il faut un navigateur avec WebGPU (Chrome ou Edge sur PC).
   sans eux, le jeu prend ses engins en cubes.
 
 - `npm install`, `npm test`, `npm run build` : le jeu construit va dans `../cascade/public/tour` (à commiter : c'est
-  lui que le serveur de `cascade` sert sous `/tour/`, et que la mise en ligne emporte).
+  lui que le serveur de `cascade` sert sous `/demolition/` et `/chateau/`, et que la mise en ligne emporte).
 - Double-clic sur `Jouer-demolition.bat` : jouer sur le PC.
 - `?test` dans l'adresse : entre directement en jeu, avec `window.jeu` pour piloter depuis la console (`tests/essais.js`).
 

@@ -1,5 +1,5 @@
 // Serveur de Totally Accurate Stunt Simulator : sert le jeu (dossier dist/) et relaie les messages entre
-// les joueurs d'une même partie (code à 4 lettres, 4 joueurs max ; 6 pour « Démolition à 6 », servi sous /tour/,
+// les joueurs d'une même partie (code à 4 lettres, 4 joueurs max ; 6 pour « Démolition à 6 », servi sous /demolition/,
 // et pour « Le jeu du château », le même dossier servi sous /chateau/).
 // Le navigateur de l'« hôte » gère la manche (chrono, score) ;
 // si l'hôte part, un autre joueur prend le relais automatiquement.
@@ -11,7 +11,7 @@ import { WebSocketServer } from 'ws';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
-const TOUR = path.join(__dirname, '..', 'public', 'tour'); // « Démolition à 6 », construit par ../tour (npm run build)
+const TOUR = path.join(__dirname, '..', 'public', 'tour'); // « Démolition à 6 » (/demolition/) et « Le jeu du château » (/chateau/), construits par ../tour (npm run build)
 const PORT = process.env.PORT || 8789;
 const MAX_PLAYERS = 4;
 const MAX_PAR_JEU = { tour: 6, chateau: 6 }; // jeux à part, avec leur propre page
@@ -24,10 +24,16 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/sante') { res.end('ok'); return; }
   if (url.pathname === '/planche') { res.writeHead(302, { Location: '/planche/' + url.search }); res.end(); return; }
+  // L'ancienne adresse de « Démolition à 6 » ; et celle, plus vieille encore, du château
+  const vieux = url.pathname.match(/^\/tour(\/.*)?$/);
+  if (vieux) {
+    const chateau = url.searchParams.get('niveau') === 'chateau';
+    res.writeHead(302, { Location: chateau ? '/chateau/' : '/demolition' + (vieux[1] ?? '/') + url.search }); res.end(); return;
+  }
   let p = path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
   let file = path.join(DIST, p), accueil = path.join(DIST, url.pathname.startsWith('/planche/') ? 'planche' : '', 'index.html');
   if (!file.startsWith(DIST)) { res.writeHead(403); res.end(); return; }
-  const page = url.pathname.match(/^\/(tour|chateau)(\/.*)?$/);
+  const page = url.pathname.match(/^\/(demolition|chateau)(\/.*)?$/);
   if (page && !page[2]) { res.writeHead(302, { Location: url.pathname + '/' + url.search }); res.end(); return; }
   if (page) {
     file = path.join(TOUR, path.normalize(decodeURIComponent(page[2])));

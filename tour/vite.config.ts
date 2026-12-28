@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 
-// Construit dans cascade/public/tour : le serveur du site sert le jeu sous /tour/, à côté des autres.
+// Construit dans cascade/public/tour : le serveur du site sert les jeux sous /demolition/ et /chateau/, à côté des autres.
 export default defineConfig({
   base: './',
   resolve: { dedupe: ['three', 'cannon-es'] },

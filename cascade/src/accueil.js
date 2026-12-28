@@ -3,7 +3,7 @@
 export const JEUX = [
   { id: 'jeu-chateau', nom: 'Le jeu du château', img: './accueil/jeu-chateau.webp', page: './chateau/', nouveau: true, or: true, joueurs: '1 à 6 joueurs, sur PC',
     court: 'Faites tomber la tour en bois en sautant en voiture, puis le château. Niveaux 1 et 2 à jouer !' },
-  { id: 'tour', nom: 'Démolition à 6', img: './accueil/tour.webp', page: './tour/', nouveau: true, joueurs: '1 à 6 joueurs, sur PC',
+  { id: 'tour', nom: 'Démolition à 6', img: './accueil/tour.webp', page: './demolition/', nouveau: true, joueurs: '1 à 6 joueurs, sur PC',
     court: 'Foncez en voiture dans une tour géante, puis poussez tous les gravats dans le trou.' },
   { id: 'fossile', nom: 'Gloire à Lindomitus', img: './accueil/fossile.webp', joueurs: '1 à 4 joueurs, en équipe',
     court: 'Cassez le rocher suspendu dans la cathédrale et sortez ses trésors.',
