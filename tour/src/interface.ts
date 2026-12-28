@@ -43,13 +43,8 @@ export class Interface {
       document.querySelector('#boutique h2')!.textContent = 'Le magasin';
       document.querySelector('#boutique p')!.textContent = 'Pousse les débris des tours dans le trou : un cube, un point.';
     }
-    // Venu de la carte dorée de l'accueil : le menu ne parle que du château
-    if (new URLSearchParams(location.search).get('niveau') === 'chateau') {
-      this.niveau = NIVEAUX.findIndex((n) => n.nom === 'Spécial château');
-      $('menu').classList.add('special');
-      document.querySelector('#menu h1')!.textContent = 'Spécial château';
-      document.querySelector('#menu p')!.textContent = 'Niveau spécial. ' + NIVEAUX[this.niveau].but;
-    }
+    // L'ancien lien de « Spécial château », retiré : il mène au « Jeu du château »
+    if (!CHATEAU && new URLSearchParams(location.search).get('niveau') === 'chateau') location.replace('../chateau/');
     this.liste('niveaux', this.niveau, (n) => (this.niveau = n));
     $('fermer').onclick = () => $('choix').classList.add('cache');
     dessinerGivre($<HTMLCanvasElement>('givre').getContext('2d')!, 1024, 576, 1000);

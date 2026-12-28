@@ -264,8 +264,8 @@ export const NIVEAUX_TOUR: Niveau[] = [
   { nom: 'La plaque tournante', but: 'Le bâtiment tourne ! Attends que les blocs jaunes arrivent en face de toi.', dur: 4, marge: 1.9, construire: chantier(21, manege), bouclier: { sorte: 'bas', haut: 7 }, tourne: 0.2 },
   { nom: 'Spécial château', but: 'Cinq phases : les tourelles, les tours en pierre, les tours du château, la porte, puis le roi. Pousse les débris dans le trou pour débloquer tes outils (B) !', dur: 5, seuil: 0.5, marge: 1.2, construire: chateauFort, bouclier: { sorte: 'bas', haut: 0.1 }, siege: true },
 ];
-/** Les niveaux du jeu où l'on est. */
-export const NIVEAUX = CHATEAU ? NIVEAUX_CHATEAU : NIVEAUX_TOUR;
+/** Les niveaux du jeu où l'on est. (Thomas a retiré « Spécial château » : son code reste, mais on n'y accède plus.) */
+export const NIVEAUX = CHATEAU ? NIVEAUX_CHATEAU : NIVEAUX_TOUR.filter((n) => !n.siege);
 
 /** Pierre claire, pierre sombre, cuivre, dorures. */
 const PIERRE = 0xd9c7a2;
