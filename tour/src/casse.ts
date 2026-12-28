@@ -135,7 +135,8 @@ export interface Reglage {
   reste: number;
 }
 export const REGLAGES: Record<'bois' | 'pierre', Reglage> = {
-  bois: { blocs: 18, largeur: 3.4, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 3, vide: 0.9, trou: 45, attente: 0.7, reste: 42 },
+  // (Réglés par Thomas au simulateur, 2026-12-28)
+  bois: { blocs: 9, largeur: 2.2, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 3, vide: 0.9, trou: 72, attente: 0.7, reste: 23 },
   pierre: { blocs: 18, largeur: 3.4, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 1, vide: 0.9, trou: 45, attente: 0.7, reste: 42 },
 };
 export const reglageDe = (f?: Fragile): Reglage => REGLAGES[f?.matieres[0] === 'bois' ? 'bois' : 'pierre'];
@@ -243,6 +244,15 @@ export function front(f: Fragile, [x, y, z]: number[], n: number): { nets: numbe
   const nets = l.slice(0, n).map((q) => q[1]);
   const bout = (l[Math.min(n, l.length) - 1]?.[0] ?? 0) + 0.7;
   return { nets, voisins: l.slice(n).filter((q) => q[0] < bout).map((q) => q[1]) };
+}
+/** Il ne reste qu'une souche, plus basse que ce qu'un saut peut toucher : sans ça, la tour ne finirait jamais. */
+export function souche(f: Fragile): boolean {
+  let [bas, haut, debout] = [Infinity, 0, 0];
+  f.rangees.forEach((r, s) => {
+    [bas, haut] = [Math.min(bas, r), Math.max(haut, r)];
+    if (f.niveaux[s] !== CASSE) debout = Math.max(debout, r);
+  });
+  return debout <= bas + 0.3 * (haut - bas);
 }
 /** Elle tombera du côté où on l'a creusée. */
 export function verser(city: City, f: Fragile): void {

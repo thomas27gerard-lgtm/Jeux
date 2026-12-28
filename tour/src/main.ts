@@ -43,7 +43,7 @@ import { Panne } from './panne.ts';
 import { Carnage } from './carnage.ts';
 import { chargerArchers, chargerCavaliers } from './cavalier.ts';
 import { Roi } from './roi.ts';
-import { abime, CASSE, COUP, force as forceDe, NET, part, reglageDe, sape, SOLIDE, tombent, verser } from './casse.ts';
+import { abime, CASSE, COUP, force as forceDe, NET, part, reglageDe, souche, sape, SOLIDE, tombent, verser } from './casse.ts';
 import { PENCHES } from './penche.ts';
 import { Simulateur, type Tir } from './simulateur.ts';
 import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
@@ -741,7 +741,8 @@ function prendreTriche(tr: [boolean, number], muet: boolean): void {
 function progres(muet = false): void {
   if (!siege.actif || fini) return;
   for (const [t, plein, dur] of pleines) {
-    if (abattues.has(t) || (structure.standing(t) - dur) / (plein - dur) > reglageDe(city.fragiles?.get(t)).reste / 100) continue;
+    const f = city.fragiles?.get(t);
+    if (abattues.has(t) || ((structure.standing(t) - dur) / (plein - dur) > reglageDe(f).reste / 100 && !(f?.tour && souche(f)))) continue;
     abattues.add(t);
     if (dome.couper(t) && !muet) sons.zap();
     if (muet) continue;
