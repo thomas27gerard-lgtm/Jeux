@@ -9,7 +9,7 @@ import { Bouclier } from './bouclier.ts';
 import { Dome } from './dome.ts';
 import { BOIS as TOURS_BOIS, FORT, LA_PORTE, PETIT, PORTE_I, reglerPlan, TOURS_PHASES, type Trait } from './batiments.ts';
 import { DUREE, Film } from './film.ts';
-import { CHATEAU, type Etape, type Plan } from './jeu.ts';
+import { CHATEAU, type Etape, type Plan, ESSAI, SIMULATEUR } from './jeu.ts';
 import { achats, acheter, ARBRE, ARTICLES, bloque, BULLDOZER, DEBRIS, DEPART, depense, ouvertes, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
 import { BOULET, Boulets } from './boulet.ts';
 import { BOMBE, LAME, LEURRE, NOMS_EQUIPEMENT } from './equipement.ts';
@@ -43,8 +43,9 @@ import { Panne } from './panne.ts';
 import { Carnage } from './carnage.ts';
 import { chargerArchers, chargerCavaliers } from './cavalier.ts';
 import { Roi } from './roi.ts';
-import { abime, CASSE, COUP, force as forceDe, NET, part, CHUTE, sape, SOLIDE, tombent, verser } from './casse.ts';
+import { abime, CASSE, COUP, force as forceDe, NET, part, reglageDe, sape, SOLIDE, tombent, verser } from './casse.ts';
 import { PENCHES } from './penche.ts';
+import { Simulateur, type Tir } from './simulateur.ts';
 import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
 import { assoupir } from './regrouper.ts';
 import { fleche, RETOUR, Siege } from './siege.ts';
@@ -454,7 +455,7 @@ function construire(n: number, p: number): void {
   reglerPlateau(ce.tourne ?? 0);
   bouclier.placer();
   // (Le laser part du toit de chaque tour en bois)
-  dome.placer(FORT.x, FORT.y, ce.plan ? FORT.demi + 4 : 0, ce.plan ? TOURS_BOIS.map((t): [number, number, number, number] => [t.i, t.x, t.y, 17]) : []);
+  dome.placer(FORT.x, FORT.y, ce.plan && !SIMULATEUR ? FORT.demi + 4 : 0, ce.plan && !SIMULATEUR ? TOURS_BOIS.map((t): [number, number, number, number] => [t.i, t.x, t.y, 17]) : []);
   gel.value = ce.glace ? 1 : 0;
   view.floorRoughness(ce.glace ? 0.16 : ce.siege ? 0.95 : 0.5);
   panne.object.visible = !!ce.panne;
@@ -711,8 +712,6 @@ const ciblesDome = () => TOURS_BOIS.filter((t) => !abattues.has(t.i));
 let ralenti = 0;
 /** (Hôte) Le château est à terre : la partie finit à (s). */
 let quandFin = -1;
-/** Une tour compte comme abattue quand il en reste moins que ça (part de ce qui se casse). */
-const ABATTUE = 0.42;
 /** Le mode triche de l'hôte, pour toute l'équipe : intuable, camp compris, et des points sans fin. `offert` : ce qu'il a payé. */
 let triche = false;
 let offert = 0;
@@ -742,7 +741,7 @@ function prendreTriche(tr: [boolean, number], muet: boolean): void {
 function progres(muet = false): void {
   if (!siege.actif || fini) return;
   for (const [t, plein, dur] of pleines) {
-    if (abattues.has(t) || (structure.standing(t) - dur) / (plein - dur) > ABATTUE) continue;
+    if (abattues.has(t) || (structure.standing(t) - dur) / (plein - dur) > reglageDe(city.fragiles?.get(t)).reste / 100) continue;
     abattues.add(t);
     if (dome.couper(t) && !muet) sons.zap();
     if (muet) continue;
@@ -771,7 +770,7 @@ function progres(muet = false): void {
   }
   if (!reseau.estHote || muet) return;
   relever();
-  if (etapeEnCours() === 'chateau' && ciblesDe(ARBRE.phase).every((t) => abattues.has(t))) {
+  if (!SIMULATEUR && etapeEnCours() === 'chateau' && ciblesDe(ARBRE.phase).every((t) => abattues.has(t))) {
     // (Le temps de voir le dernier morceau s'écrouler)
     if (quandFin < 0) quandFin = parc.temps + 3.5;
     if (parc.temps < quandFin) return;
@@ -831,7 +830,7 @@ function abimer(coups: Coup[]): Coup[] {
     if (c[6] === 6) {
       // (Une voiture : seulement ce qu'une voiture peut casser)
       const m = fragiles.get(c[0])?.matieres[c[1]];
-      if (!c[2] && !gardee(c[0]) && (m === 'bois' || m === 'pierre' || m === 'muret')) user(c[0], c[1], c[3] >= NET ? NET : Math.max(0, Math.min(3 * COUP, SOLIDE[m] - 1 - fragiles.get(c[0])!.niveaux[c[1]], Math.round(c[3]))), c[3] >= NET ? 0.07 : ROUGE_VU);
+      if (!c[2] && !gardee(c[0]) && (m === 'bois' || m === 'pierre' || m === 'muret')) user(c[0], c[1], c[3] >= NET ? (fragiles.get(c[0])!.tour && reglageDe(fragiles.get(c[0])).coups > 1 ? Math.ceil(SOLIDE[m] / reglageDe(fragiles.get(c[0])).coups) : NET) : Math.max(0, Math.min(3 * COUP, SOLIDE[m] - 1 - fragiles.get(c[0])!.niveaux[c[1]], Math.round(c[3]))), c[3] >= NET ? 0.07 : ROUGE_VU);
       continue;
     }
     out.push(c);
@@ -857,7 +856,7 @@ function abimer(coups: Coup[]): Coup[] {
       for (const [s] of l) {
         if (parc.temps - (usees.get(65536 * i + s) ?? -9) < 1.6) continue;
         usees.set(65536 * i + s, parc.temps);
-        user(i, s, forceDe(genre, f.matieres[s]));
+        user(i, s, genre === 2 && f.tour && f.matieres[s] !== 'metal' ? reglageDe(f).debris : forceDe(genre, f.matieres[s]));
       }
     }
   }
@@ -979,7 +978,7 @@ function fragilites(dt: number): void {
         ambiance.fumee.dust([f.x + 5 * Math.random() - 2.5, f.y + 5 * Math.random() - 2.5, 3 + 7 * Math.random()], 0.8, BOIS);
       }
       // (L'hôte fait tomber chez tout le monde ce que plus rien ne porte)
-      if (attend > CHUTE.attente) {
+      if (attend > reglageDe(f).attente) {
         [b.fin, b.vide] = [-1, false];
         const l = reseau.estHote ? tombent(f, city, enLigne().length) : [];
         if (l.length) valider(paquets(i, l), reseau.id);
@@ -1102,6 +1101,7 @@ let derange = false;
 
 /** Un engin conduit ici casse : tout de suite chez nous, et chez les autres dans l'ordre de l'hôte. */
 function frapper(coups: Coup[], i: number): void {
+  if (SIMULATEUR && coups[0]?.[6] === 6) chocs[coups[0][0]]++;
   if (fini && !coups.some((c) => c[6] === 1)) return;
   if (reseau.estHote) return ordonner(coups, i, reseau.id);
   appliquer(coups, false);
@@ -1928,6 +1928,7 @@ addEventListener('keydown', (e) => {
   if (/^(Space|Arrow|Tab)/.test(e.code)) e.preventDefault();
   if (e.repeat) return;
   touches.add(e.code);
+  if (/^(Key[ZQSDWAR]|Arrow)/.test(e.code)) tirFini();
   if (e.code === 'Numpad9') return basculerTriche();
   const chiffre = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
   if (e.code === 'KeyV' && monEngin >= 0) {
@@ -2083,7 +2084,8 @@ function placerCamera(dt: number, maintenant: number): void {
     const r = CHATEAU ? 74 : siege.actif ? 150 : 78;
     oeil.set(Math.cos(a) * r + (CHATEAU ? 22 : 0), Math.sin(a) * r, CHATEAU ? 25 : siege.actif ? 40 : 26);
     regard.set(CHATEAU ? 18 : 0, CHATEAU ? 8 : 0, CHATEAU ? 6 : 22);
-  } else if (film.vue(oeil, regard)) fov = 62;
+  } else if (tirVu()) fov = 60;
+  else if (film.vue(oeil, regard)) fov = 62;
   else {
     const m = parc.tous[monEngin];
     const genre = GENRES[monEngin];
@@ -2439,9 +2441,10 @@ async function demarrer(): Promise<void> {
   };
   requestAnimationFrame(boucle);
   metronome();
-  if (essai) {
+  if (essai || SIMULATEUR) {
     ui.jeu();
     commencer();
+    if (SIMULATEUR) simuler();
   } else {
     ui.image(ambiance);
     ui.menu(jouer);
@@ -2468,6 +2471,74 @@ async function regler(cle: string): Promise<DeviceProfile> {
   ambiance.fumee.clear();
   return p;
 }
+// ------------------------------------------------------------------ le simulateur de tours
+/** Les chocs reçus par chaque tour ; le tir qu'on regarde, et ceux qui attendent. */
+const chocs = [0, 0];
+let tir: { t: Tir; choc: number; fin: number } | null = null;
+let file: Tir[] = [];
+/** On reprend le volant : la caméra revient derrière la voiture. */
+function tirFini(): void {
+  if (tir) force.delete(monEngin);
+  tir = null;
+  file = [];
+}
+function lancerVoiture(t: Tir): void {
+  if (monEngin < 0 || monEngin >= VOITURES) demanderPlace(0);
+  const c = parc.voitures[Math.max(0, Math.min(VOITURES - 1, monEngin))];
+  const i = parc.voitures.indexOf(c);
+  const [x, y] = ESSAI[t.tour];
+  const a = (t.angle * Math.PI) / 180;
+  const [loin, v] = [19, t.vitesse / 3.6];
+  const vol = (loin - 4.6) / v;
+  // (Comme en vrai, on ne tape jamais deux fois exactement au même endroit)
+  const [cote, haut] = [(Math.random() - 0.5) * 1.2, t.haut + (Math.random() - 0.5) * 0.6];
+  parc.etats[i].mort = 0;
+  parc.etats[i].toc = -9;
+  c.place(x + Math.cos(a) * loin - Math.sin(a) * cote, y + Math.sin(a) * loin + Math.cos(a) * cote, a + Math.PI, Math.max(0.2, haut - 0.7 + 4.91 * vol * vol));
+  c.begin();
+  c.lancer(-Math.cos(a) * v, -Math.sin(a) * v);
+  if (t.roquette) c.roquette = Math.max(c.roquette, 3);
+  force.set(i, { ...REPOS, gaz: 1, boost: t.roquette });
+  tir = { t, choc: parc.temps + vol + 0.15, fin: parc.temps + vol + (file.length ? 1.9 : 6) };
+}
+/** La caméra de côté pendant un tir ; et le tir d'après quand il est fini. */
+function tirVu(): boolean {
+  if (!tir) return false;
+  if (parc.temps > tir.choc) force.delete(monEngin);
+  if (parc.temps > tir.fin) {
+    const suite = file.shift();
+    if (suite) lancerVoiture(suite);
+    else return tirFini(), false;
+  }
+  const { t } = tir!;
+  const [x, y] = ESSAI[t.tour];
+  const a = (t.angle * Math.PI) / 180;
+  // (Du côté où l'autre tour ne gêne pas)
+  const s = (t.tour === 'bois' ? -1 : 1) * (Math.cos(a) >= 0 ? 1 : -1);
+  oeil.set(x + Math.cos(a) * 15 - Math.sin(a) * 25 * s, y + Math.sin(a) * 15 + Math.cos(a) * 25 * s, 10);
+  regard.set(x + Math.cos(a) * 3.5, y + Math.sin(a) * 3.5, 7.5);
+  return true;
+}
+function simuler(): void {
+  addEventListener('pointerdown', () => sons.resume(), { once: true });
+  addEventListener('keydown', () => sons.resume(), { once: true });
+  const panneau = new Simulateur({
+    lancer: (t, n) => {
+      file = Array.from({ length: n - 1 }, () => ({ ...t }));
+      lancerVoiture(t);
+    },
+    neuf: () => {
+      tirFini();
+      chocs.fill(0);
+      construire(niveau, partie + 1);
+      placesChangees();
+    },
+    // (Un réglage change : on regarde tout de suite ce qui ne tient plus)
+    change: () => blessures.forEach((b) => (b.vu = -1)),
+  });
+  setInterval(() => pleines.forEach(([t, plein, dur]) => panneau.suivre(t ? 'pierre' : 'bois', chocs[t], Math.max(0, (structure.standing(t) - dur) / (plein - dur)), abattues.has(t))), 300);
+}
+
 async function jouer(quoi: 'create' | 'join' | 'solo', name: string, code: string): Promise<void> {
   sons.resume();
   etaitHote = quoi !== 'join';

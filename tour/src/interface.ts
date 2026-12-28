@@ -40,6 +40,9 @@ export class Interface {
       document.body.classList.add('chateau');
       for (const h of document.querySelectorAll('#menu h1, #loader h1')) h.textContent = 'Le jeu du château';
       document.querySelector('#menu p')!.textContent = 'Des petits niveaux, un château à faire tomber à la fin de chacun. Seul ou jusqu’à 6 : chacun a sa voiture.';
+      const essai = Object.assign(document.createElement('button'), { className: 'doux', textContent: 'Simulateur de tours', onclick: () => (location.href = '?simulateur') });
+      $('autres').parentElement!.after(Object.assign(document.createElement('div'), { className: 'rang' }));
+      $('autres').parentElement!.nextElementSibling!.append(essai);
       document.querySelector('#boutique h2')!.textContent = 'Le magasin';
       document.querySelector('#boutique p')!.textContent = 'Pousse les débris des tours dans le trou : un cube, un point.';
     }

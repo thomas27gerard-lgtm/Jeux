@@ -115,11 +115,30 @@ export function plancher(f: Fragile, s: number): boolean {
 }
 /** Plus on est nombreux, plus une tour tient. */
 const EQUIPE = [1, 1, 1.15, 1.3, 1.45, 1.55, 1.65];
-/**
- * Comment une tour s'effondre : un bloc qui n'a plus rien dessous tient encore s'il est à moins de `portee` m d'un appui, puis
- * il tombe ; et quand il manque `bascule` (part) du tour à une hauteur, ce qui est au-dessus tombe. Dessous, rien ne bouge.
- */
-export const CHUTE = { portee: 0.9, bascule: 0.45, attente: 0.7 };
+/** Comment une tour casse et s'effondre. Le simulateur (simulateur.ts) les change en direct. */
+export interface Reglage {
+  /** Les blocs qu'une voiture casse par choc, jusqu'à `largeur` m de son nez ; ceux en plus par 10 km/h au-delà de 70, et avec la roquette. */
+  blocs: number;
+  largeur: number;
+  vitesse: number;
+  roquette: number;
+  /** Les coups de plein fouet qu'un bloc encaisse, les couleurs que prennent ceux d'autour, et les points qu'ôtent des débris (9 : cassé). */
+  coups: number;
+  autour: number;
+  debris: number;
+  /** Un bloc sans rien dessous tient encore à moins de `vide` m d'un appui, puis il tombe. */
+  vide: number;
+  /** Quand il manque cette part (%) du tour à une hauteur, ce qui est au-dessus tombe, `attente` s après. Dessous, rien ne bouge. */
+  trou: number;
+  attente: number;
+  /** Abattue quand il en reste moins que ça (%). */
+  reste: number;
+}
+export const REGLAGES: Record<'bois' | 'pierre', Reglage> = {
+  bois: { blocs: 18, largeur: 3.4, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 3, vide: 0.9, trou: 45, attente: 0.7, reste: 42 },
+  pierre: { blocs: 18, largeur: 3.4, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 1, vide: 0.9, trou: 45, attente: 0.7, reste: 42 },
+};
+export const reglageDe = (f?: Fragile): Reglage => REGLAGES[f?.matieres[0] === 'bois' ? 'bois' : 'pierre'];
 /** Ce qui touche quoi, une fois pour toutes : [voisin, 0 il me porte · 1 à côté · 2 il est au-dessus, distance (m)] pour chaque bloc ; `base` : son appui quand tout est neuf. */
 interface Plan {
   voisins: [number, number, number][][];
@@ -198,16 +217,16 @@ function breche(f: Fragile, p: Plan, debout: Uint8Array): [number, number] {
   return [pire, ou];
 }
 /** Où en est la hauteur la plus creusée : à 1, ce qui est au-dessus tombe. */
-export const sape = (f: Fragile, city: City, joueurs: number): number => breche(f, planDe(f, city), deboutDe(f, city))[0] / Math.min(0.85, CHUTE.bascule * EQUIPE[Math.min(6, joueurs)]);
+export const sape = (f: Fragile, city: City, joueurs: number): number => breche(f, planDe(f, city), deboutDe(f, city))[0] / Math.min(0.85, (reglageDe(f).trou / 100) * EQUIPE[Math.min(6, joueurs)]);
 /** Les blocs que plus rien ne porte : ils vont tomber. Ce qui est dessous reste. */
 export function tombent(f: Fragile, city: City, joueurs: number): number[] {
   const p = planDe(f, city);
   const debout = deboutDe(f, city);
   const e = EQUIPE[Math.min(6, joueurs)];
   const [part, r] = breche(f, p, debout);
-  const haut = part >= Math.min(0.85, CHUTE.bascule * e) ? r : Infinity;
+  const haut = part >= Math.min(0.85, (reglageDe(f).trou / 100) * e) ? r : Infinity;
   const d = appuis(p, debout);
-  return [...debout.keys()].filter((s) => debout[s] && (f.rangees[s] > haut || d[s] - p.base[s] > CHUTE.portee * e));
+  return [...debout.keys()].filter((s) => debout[s] && (f.rangees[s] > haut || d[s] - p.base[s] > reglageDe(f).vide * e));
 }
 /**
  * Ce que casse une voiture qui arrive le nez en (x, y, z) : les `n` blocs les plus proches, et tout autour des blocs abîmés.
@@ -218,7 +237,7 @@ export function front(f: Fragile, [x, y, z]: number[], n: number): { nets: numbe
   for (let s = 0; s < f.niveaux.length; s++) {
     if (f.niveaux[s] >= SOLIDE[f.matieres[s]]) continue;
     const d = Math.hypot(f.milieux[3 * s] - x, f.milieux[3 * s + 1] - y, 1.25 * (f.milieux[3 * s + 2] - z));
-    if (d < 3.4) l.push([d, s]);
+    if (d < reglageDe(f).largeur) l.push([d, s]);
   }
   l.sort((p, q) => p[0] - q[0]);
   const nets = l.slice(0, n).map((q) => q[1]);

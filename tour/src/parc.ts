@@ -3,7 +3,7 @@
 // une boîte dans le solveur, pour bousculer les gravats.
 import * as THREE from 'three/webgpu';
 import { BELIER, VoitureBelier } from './belier.ts';
-import { COUP, front, NET, TROP_LENT } from './casse.ts';
+import { COUP, front, NET, reglageDe, TROP_LENT } from './casse.ts';
 import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAINE, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
 import { Circuit, ELAN, JET, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
 import { BULL, Bulldozer, GRANDE, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe, Remorque } from './engins.ts';
@@ -649,8 +649,9 @@ export class Parc {
       this.monde.gardee(i);
       return true;
     }
-    const { nets, voisins } = front(f, nez.toArray(), Math.round((c.allumee ? 26 : 18) + Math.max(0, (v - 20) / 2)));
-    this.monde.frapper([...nets.map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.map((s): Coup => [t, s, 0, COUP + AMELIORATIONS.chocs, 0, 0, 6])], i);
+    const r = reglageDe(f);
+    const { nets, voisins } = front(f, nez.toArray(), Math.round(r.blocs + (c.allumee ? r.roquette : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10)));
+    this.monde.frapper([...nets.map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.map((s): Coup => [t, s, 0, r.autour * COUP + AMELIORATIONS.chocs, 0, 0, 6])], i);
     this.monde.heurt(i, nez, v, false, 'gris');
     return true;
   }

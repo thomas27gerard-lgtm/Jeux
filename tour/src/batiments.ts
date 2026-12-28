@@ -1,6 +1,6 @@
 // Les autres bâtiments à démolir : la maison de briques, le château de glace, les tours jumelles. En cubes de 25 cm ;
 // Mat.Rouge : le métal, très solide ; Mat.Jaune : le point faible (casse.ts le peint déjà abîmé).
-import { CHATEAU, type Plan, PLANS } from './jeu.ts';
+import { CHATEAU, ESSAI, type Plan, PLANS, SIMULATEUR } from './jeu.ts';
 import { Mat, type WorldBuilder } from './moteur/world.ts';
 
 type Pose = (x: number, y: number, z: number, m: Mat, c?: number) => void;
@@ -283,7 +283,7 @@ export function reglerPlan(plan?: Plan): void {
       const face = Math.abs(d) > 120 ? a : 0.6 * a;
       PETIT.push({ i: n + k, x: Math.round(4 * (FORT.x + Math.cos(a) * loin)) / 4, y: Math.round(4 * (FORT.y + Math.sin(a) * loin)) / 4, r: 10, h: 42, face });
     });
-    PETIT.push({ i: n + PETIT.length, x: FORT.x, y: FORT.y, r: 12, h: 54, face: 0 });
+    PETIT.push(SIMULATEUR ? { i: n, x: ESSAI.pierre[0], y: ESSAI.pierre[1], r: 10, h: 42, face: 0 } : { i: n + PETIT.length, x: FORT.x, y: FORT.y, r: 12, h: 54, face: 0 });
     TOURS_PHASES.push(...plan.tours.map((_, i) => [i]), PETIT.map((t) => t.i));
     for (const [k, trait] of plan.archers) {
       const t = PETIT[k];
@@ -593,7 +593,7 @@ export function tourDeGuet(w: WorldBuilder, x0: number, y0: number): void {
 export function petitChateau(w: WorldBuilder, plan: Plan): void {
   const [CX, CY] = [FORT.x * 4, FORT.y * 4];
   PETIT.forEach(({ i, x: x0, y: y0, r: R, h, face }, k) => {
-    const donjon = k === PETIT.length - 1;
+    const donjon = k === PETIT.length - 1 && !SIMULATEUR;
     const garde = TRAITS[POSTE.indexOf(i)] ?? 'normal';
     centre(w, Math.round(x0 * 4), Math.round(y0 * 4), R + 6, h + 46, (put, chaque) =>
       chaque(R + 6, R + 6, (x, y) => {
@@ -604,6 +604,7 @@ export function petitChateau(w: WorldBuilder, plan: Plan): void {
       }),
     );
   });
+  if (SIMULATEUR) return;
   // La muraille : un anneau fermé tout autour du donjon et de ses tours, sans aucune ouverture
   const loin = Math.round(64 * plan.chateau.echelle) + ENCEINTE;
   centre(w, CX, CY, loin + 4, MURAILLE + 3, (put, chaque) =>

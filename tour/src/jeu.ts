@@ -4,6 +4,9 @@
 /** On est dans « Le jeu du château » (et pas dans « Démolition à 6 »). */
 export const CHATEAU = (globalThis.location?.pathname ?? '').startsWith('/chateau');
 
+/** Le simulateur de tours : une seule page d'essai, avec son propre terrain (simulateur.ts). */
+export const SIMULATEUR = CHATEAU && new URLSearchParams(globalThis.location?.search ?? '').has('simulateur');
+
 /** [x, y, cap (rad)] : +x va du château vers le camp ; cap PI, on regarde le château. */
 type Pose = [number, number, number];
 /** Une étape de la partie : ce qu'il faut faire, et ce qui la termine. */
@@ -50,7 +53,29 @@ const rad = (d: number) => (d * PI) / 180;
 /** Une ligne de la planche ([à droite, vers le camp], depuis le milieu du château), en mètres du jeu. */
 const ligne = (l: [number, number][]) => l.map(([droite, camp]): [number, number] => [camp - 20, droite + 14]);
 
-export const PLANS: Plan[] = [
+/** Le terrain du simulateur : la tour en bois à gauche ; celle en pierre, un morceau du petit château, à droite. */
+export const ESSAI = { bois: [26, -6], pierre: [26, 34] } as const;
+const PLAN_ESSAI: Plan = {
+  nom: 'Simulateur de tours',
+  but: 'Lance des voitures, change les réglages, recommence.',
+  dur: 1,
+  limite: 160,
+  chateau: { tours: [], echelle: 0 },
+  tours: [[...ESSAI.bois]],
+  archers: [],
+  gardes: [],
+  camp: [122, 14],
+  departs: [[106, -6], [106, 34]],
+  rampes: [[52, -6, PI], [52, 34, PI]],
+  sorties: [],
+  arbres: [],
+  forets: [],
+  boue: [],
+  murs: [],
+  etapes: ['chateau'],
+};
+
+export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
   {
     nom: 'La première tour',
     but: 'Casse la tour, puis le petit château.',
