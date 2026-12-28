@@ -30,6 +30,13 @@ export class Interface {
     const code = new URLSearchParams(location.search).get('code');
     if (code) $<HTMLInputElement>('code').value = code.toUpperCase();
     this.niveau = Math.min(NIVEAUX.length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
+    // Venu de la carte dorée de l'accueil : le menu ne parle que du château
+    if (new URLSearchParams(location.search).get('niveau') === 'chateau') {
+      this.niveau = NIVEAUX.findIndex((n) => n.nom === 'Spécial château');
+      $('menu').classList.add('special');
+      document.querySelector('#menu h1')!.textContent = 'Spécial château';
+      document.querySelector('#menu p')!.textContent = 'Niveau spécial. ' + NIVEAUX[this.niveau].but;
+    }
     this.liste('niveaux', this.niveau, (n) => (this.niveau = n));
     $('fermer').onclick = () => $('choix').classList.add('cache');
     dessinerGivre($<HTMLCanvasElement>('givre').getContext('2d')!, 1024, 576, 1000);

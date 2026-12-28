@@ -221,6 +221,11 @@ export const FORT = { x: 0, y: 14, demi: 26 } as const;
 /** Les deux avant-postes en bois, entre le campement et le château, et les cinq tours de guet autour (m). */
 export const AVANT = [[178, FORT.y + 16], [178, FORT.y - 16]] as const;
 export const RONDE = [30, 90, 150, 210, 330].map((a) => [Math.round(FORT.x + Math.cos((a * Math.PI) / 180) * 64), Math.round(FORT.y + Math.sin((a * Math.PI) / 180) * 64)] as const);
+/** Toutes les tours en bois : les deux avant-postes, puis huit autres tout autour du château. */
+export const BOIS: TourBois[] = [
+  ...AVANT.map(([x, y], k): TourBois => ({ x, y, i: 17 + k, archers: [7, 3] })),
+  ...[[38, 132], [80, 152], [108, 128], [142, 150], [195, 130], [222, 154], [262, 130], [318, 148]].map(([a, d], k): TourBois => ({ x: Math.round(FORT.x + Math.cos((a * Math.PI) / 180) * d), y: Math.round(FORT.y + Math.sin((a * Math.PI) / 180) * d), i: 24 + k, archers: [3, 2] })),
+];
 /** Hauteur (cubes) de l'obsidienne au pied des murs ; des planchers des avant-postes ; du sommet des tours de guet. */
 export const [SOCLE, ETAGES_AVANT, GUET] = [14, [26, 48], 44] as const;
 /** Les tours de l'enceinte : [angle (°), distance au milieu (m), rayon et hauteur (cubes)]. Rien n'est tout à fait régulier. */
@@ -234,14 +239,12 @@ const PORTE = { x: 116, y: 0, h: 50 } as const;
 const DONJON = [[0, 0, 17, 96], [-15, 13, 9, 116], [12, -16, 9, 78]] as const;
 /** Quels archers gardent chaque bâtiment (indices de city.buildings) : la moitié d'entre eux ont ces flèches-là. */
 export type Trait = 'normal' | 'feu' | 'glace';
-export const GARDE: Record<number, Trait> = { 0: 'feu', 1: 'glace', 2: 'feu', 3: 'glace', 4: 'normal', 5: 'feu', 6: 'glace', 7: 'normal', 16: 'normal', 17: 'feu', 18: 'glace', 19: 'glace', 20: 'feu', 21: 'glace', 22: 'feu', 23: 'normal' };
+export const GARDE: Record<number, Trait> = { 0: 'feu', 1: 'glace', 2: 'feu', 3: 'glace', 4: 'normal', 5: 'feu', 6: 'glace', 7: 'normal', 16: 'normal', 17: 'feu', 18: 'glace', 19: 'glace', 20: 'feu', 21: 'glace', 22: 'feu', 23: 'normal', 24: 'glace', 25: 'feu', 26: 'normal', 27: 'glace', 28: 'feu', 29: 'normal', 30: 'glace', 31: 'feu' };
 /** Les tours à abattre avant le donjon, et le donjon. */
-export const TOURS_ENNEMIES = [17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7];
+export const TOURS_ENNEMIES = [17, 18, 24, 25, 26, 27, 28, 29, 30, 31, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7];
 export const DONJON_I = 16;
 /** Le milieu de la porte (m). */
 export const LA_PORTE = [29, 14] as const;
-/** Combien d'archers au château (les premiers de la liste), aux avant-postes, aux tours de guet. */
-export const ARMEE = { chateau: 40, avant: 24, guet: 20 } as const;
 /** Les archers : [x, y, hauteur du sol où ils se tiennent] (m) ; et de quel bâtiment (city.buildings) chacun dépend. */
 export const ARCHERS: [number, number, number][] = [];
 export const POSTE: number[] = [];
@@ -258,8 +261,8 @@ export const TRAITS: Trait[] = [];
   TOURS.forEach((t, k) => rond(k, FORT.x + t.x / 4, FORT.y + t.y / 4, t.h, k < 4 ? 5 : 3, k < 4 ? 2.55 : 1.55));
   for (const s of [-1, 1]) rond(7, FORT.x + PORTE.x / 4, FORT.y + (s * 21) / 4, PORTE.h, 2, 1.3);
   rond(16, FORT.x, FORT.y, DONJON[0][3], 7, 3);
-  AVANT.forEach(([x, y], k) => (rond(17 + k, x, y, ETAGES_AVANT[1], 8, 2.1), rond(17 + k, x, y, ETAGES_AVANT[0], 4, 1.9)));
   RONDE.forEach(([x, y], k) => rond(19 + k, x, y, GUET, 4, 1.45));
+  BOIS.forEach(({ x, y, i, archers: [haut, bas] }) => (rond(i, x, y, ETAGES_AVANT[1], haut, 2.1), rond(i, x, y, ETAGES_AVANT[0], bas, 1.9)));
 }
 
 const [CLAIRE, GRISE, SOMBRE, DRAP, DORE] = [0xc9ccd0, 0xb3b7bd, 0x989da5, 0xa8231c, 0xd9a92e];
@@ -404,41 +407,113 @@ export function forteresse(w: WorldBuilder): void {
   );
 }
 
-/** Un avant-poste : une haute tour de guet en bois sur quatre poteaux écartés, deux étages d'archers, un toit de chaume. Ses points faibles jaunes sont à hauteur de voiture. */
-export function avantPoste(w: WorldBuilder, x0: number, y0: number): void {
-  const [BOIS, SOMBRE, CLAIR, DRAP] = [0x7a5230, 0x54371d, 0x9a6d40, 0xa8231c];
+/** Une tour en bois : où elle est (m), son numéro dans city.buildings, ses archers en haut et en bas. */
+export interface TourBois {
+  x: number;
+  y: number;
+  i: number;
+  archers: [number, number];
+}
+/** Le point faible de chaque modèle, en cubes : [bas, haut], et vers où il regarde (0 : le campement ; 1 : le château ; 2 : au hasard). */
+const FAIBLESSES = [[0, 9, 2], [16, 25, 0], [11, 23, 2], [11, 20, 1], [35, 45, 2]] as const;
+/** Le socle de pierre des tours en bois, et là où elles cassent net quand elles tombent (cubes). */
+export const SOCLE_BOIS = 9;
+/** Quel modèle, et tourné de combien (rad), pour la tour `k` : ça change d'une partie à l'autre. */
+export function modeleDe(k: number, graine: number): [number, number] {
+  // Les deux du campement se prennent de face, avec les rampes déjà posées
+  if (k < 2) return [(k + graine) % 2 ? 2 : 1, 0];
+  const ordre = [0, 4, 3, 1, 2, 0, 4, 3];
+  let g = 97 + graine * 7919;
+  const hasard = () => (g = (g * 16807 + 11) % 2147483647) / 2147483647;
+  for (let j = 0; j < 9; j++) hasard();
+  if (graine > 1) for (let j = ordre.length - 1; j > 0; j--) {
+    const o = Math.floor(hasard() * (j + 1));
+    [ordre[j], ordre[o]] = [ordre[o], ordre[j]];
+  }
+  const m = ordre[k - 2];
+  const t = BOIS[k];
+  const vers = Math.atan2(FORT.y - t.y, FORT.x - t.x);
+  const camp = Math.atan2(FORT.y - t.y, 300 - t.x);
+  const f = FAIBLESSES[m][2];
+  return [m, f === 1 ? vers : f === 0 ? camp : vers + Math.PI / 2 + Math.floor(((k * 37 + graine) % 3)) * (Math.PI / 2)];
+}
+/**
+ * Une tour de guet en bois. Un socle de pierre noire que rien ne casse, des morceaux de cette pierre plus haut, jamais aux
+ * mêmes endroits, et un seul point faible, en blocs jaunes. Cinq modèles : 0, une brèche dans le socle ; 1, un flanc sous
+ * le premier étage ; 2, le gros mât du milieu, entre les pieds ; 3, le dos, côté château ; 4, tout en haut.
+ */
+export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
+  const [BRUN, SOMBRE, CLAIR, DRAP] = [0x7a5230, 0x54371d, 0x9a6d40, 0xa8231c];
   const [E1, E2] = ETAGES_AVANT;
+  const { x: x0, y: y0, i } = BOIS[k];
+  const [modele, face] = modeleDe(k, graine);
+  const [z0, z1] = FAIBLESSES[modele];
+  const TAU = 2 * Math.PI;
+  const alea = (a: number, z: number) => (Math.imul((a + 50) * 73856093 ^ (z + 9) * 19349663 ^ (k * 83 + graine * 7 + 5) * 83492791, 2654435761) >>> 0) / 2 ** 32;
+  const roche = (a: number, z: number) => (alea(Math.floor(a), Math.floor(z / 3)) < 0.5 ? 0x24262d : 0x1a1b21);
+  // Combien de pieds, et s'ils sont droits ou en étoile
+  const pieds = [4, 5, 4, 6, 4][modele];
   centre(w, x0 * 4, y0 * 4, 16, E2 + 40, (put, chaque) =>
     chaque(16, 16, (x, y) => {
-      const [ax, ay] = [Math.abs(x), Math.abs(y)];
-      const r = Math.max(ax, ay);
       const rond = Math.hypot(x, y);
-      const a = ax > ay ? y : x;
+      if (rond > 15) return;
+      const a = Math.atan2(y, x);
+      const ecartFace = Math.abs(((a - face + 3 * Math.PI) % TAU + TAU) % TAU - Math.PI);
+      const tour = Math.floor((a / TAU) * 24 + 24);
+      // (Au modèle 2, la voiture doit passer entre deux pieds pour toucher le mât)
+      const secteur = ((a - (modele === 2 ? face + Math.PI / 4 : 0)) / TAU) * pieds + 2 * pieds;
+      const pied = Math.abs(secteur - Math.round(secteur)) * (TAU / pieds);
       for (let z = 0; z <= E2; z++) {
-        // Les poteaux se resserrent en montant
-        const ecart = 8 + 3.4 * Math.max(0, 1 - z / E1) ** 1.3;
+        const R = 10.6 + 1.6 * Math.max(0, 1 - z / E1);
         if (z === E1 || z === E2) {
-          if (rond < 13) put(x, y, z, Mat.Wood, Math.floor(x + 20) % 3 ? CLAIR : BOIS);
-        } else if (Math.abs(ax - ecart) < 1.05 && Math.abs(ay - ecart) < 1.05) put(x, y, z, z > 1 && z < 9 ? Mat.Jaune : Mat.Wood, z > 1 && z < 9 ? undefined : SOMBRE);
-        // Les croix de bois sur chaque face, entre les poteaux
-        else if (Math.abs(r - ecart) < 0.6 && Math.abs(a) < ecart - 1) {
-          const k = z % 13;
-          if (z > 10 && (Math.abs(k - 6.5 - a * 0.8) < 0.9 || Math.abs(k - 6.5 + a * 0.8) < 0.9)) put(x, y, z, Mat.Wood, BOIS);
+          if (rond < 13) put(x, y, z, Mat.Wood, Math.floor(x + 20) % 3 ? CLAIR : BRUN);
+          continue;
+        }
+        const bande = z >= z0 && z <= z1;
+        // La brèche traverse tout le socle : la voiture ressort de l'autre côté
+        if (modele === 0 && bande && rond > 1.6 && ecartFace > Math.PI / 2 && Math.abs(Math.sin(a - face)) * rond < 7) continue;
+        // Le mât du milieu tient les planchers ; au modèle 2, c'est lui le point faible
+        if (rond < (modele === 2 && z < E1 ? 3.6 : 1.6)) {
+          if ((modele === 2 || modele === 0) && bande) put(x, y, z, Mat.Jaune);
+          else if (z < SOCLE_BOIS) put(x, y, z, Mat.Obsidienne, roche(a * 3, z));
+          else put(x, y, z, Mat.Wood, SOMBRE);
+          continue;
+        }
+        const e = z < SOCLE_BOIS ? 1.4 * (1 - z / SOCLE_BOIS) : 0;
+        if (rond > R + 1 + e || rond < R - 1.4) continue;
+        // Le point faible : un pan jaune, d'un seul côté
+        if (modele !== 2 && bande && ecartFace * R < (modele === 0 ? 7 : 6)) {
+          put(x, y, z, Mat.Jaune);
+          continue;
+        }
+        if (z < SOCLE_BOIS) {
+          put(x, y, z, Mat.Obsidienne, roche(a * R, z));
+          continue;
+        }
+        const poteau = pied * R < 1.25;
+        // Des morceaux de pierre, au hasard, mais pas contre le point faible ni là où la tour casse
+        const pierreIci = z > SOCLE_BOIS + 3 && !(z > z0 - 4 && z < z1 + 4 && ecartFace * R < 10) && alea(Math.floor(secteur + 0.5) % pieds, Math.floor(z / 7)) < 0.42;
+        if (poteau) put(x, y, z, pierreIci ? Mat.Obsidienne : Mat.Wood, pierreIci ? roche(a * R, z) : SOMBRE);
+        else if (rond > R + 0.4 || rond < R - 0.6) continue;
+        else if (modele === 1 || modele === 3 ? z < E1 : modele === 4 && z > E1) {
+          // Des planches serrées, une meurtrière ici et là
+          if (z % 9 > 4 && z % 9 < 8 && tour % 6 === 0) continue;
+          put(x, y, z, Mat.Wood, tour % 3 ? BRUN : z % 7 ? 0x6b4526 : SOMBRE);
+        } else {
+          // Des croix entre les poteaux
+          const u = (secteur % 1) * 13;
+          const v = z % 13;
+          if (Math.abs(v - u) < 0.8 || Math.abs(13 - v - u) < 0.8) put(x, y, z, Mat.Wood, BRUN);
         }
       }
-      // Les parapets en rondins, des boucliers rouges pendus dehors
-      for (const e of [E1, E2])
-        if (rond > 11 && rond < 13) {
-          const t = Math.floor((Math.atan2(y, x) / (2 * Math.PI)) * 24 + 24);
-          for (let z = e + 1; z < e + (t % 2 ? 4 : 3); z++) put(x, y, z, Mat.Wood, t % 6 < 2 ? DRAP : SOMBRE);
-        }
-      if (ax < 1 && ay < 1) for (let z = E2 + 1; z < E2 + 34; z++) put(x, y, z, Mat.Wood, SOMBRE);
-      // Le toit pointu
-      for (let k = 0; k < 16; k++) {
-        const rk = 11 * (1 - k / 16) ** 1.35 + 0.8;
-        if (rond < rk && rond > rk - 1.9) put(x, y, E2 + 11 + k, Mat.Leaf, TOITS[GARDE[17 + AVANT.findIndex(([a, b]) => a === x0 && b === y0)]][k % 3 === 2 ? 1 : 0]);
+      // Les parapets en rondins, des boucliers verts pendus dehors (le rouge dit : déjà touché)
+      for (const e of [E1, E2]) if (rond > 11 && rond < 13) for (let z = e + 1; z < e + (tour % 2 ? 4 : 3); z++) put(x, y, z, Mat.Wood, tour % 6 < 2 ? 0x3f5f3a : SOMBRE);
+      if (Math.abs(x) < 1 && Math.abs(y) < 1) for (let z = E2 + 1; z < E2 + 34; z++) put(x, y, z, Mat.Wood, SOMBRE);
+      // Le toit pointu : sa couleur dit quels archers la gardent
+      for (let n = 0; n < 16; n++) {
+        const rk = 11 * (1 - n / 16) ** 1.35 + 0.8;
+        if (rond < rk && rond > rk - 1.9) put(x, y, E2 + 11 + n, Mat.Leaf, TOITS[GARDE[i]][n % 3 === 2 ? 1 : 0]);
       }
-      // (La couleur du toit dit quels archers la gardent)
       if (y > 1 && y < 10 && x > 0 && x < 1) for (let z = E2 + 27; z < E2 + 33; z++) put(x, y, z, Mat.Plaster, DRAP);
     }),
   );

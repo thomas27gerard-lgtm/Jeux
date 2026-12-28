@@ -30,6 +30,10 @@ export interface Hit {
   topple?: number[];
   /** (Démolition à 6) The battering ram: it alone breaks the castle's doors. */
   ram?: boolean;
+  /** (Démolition à 6) A section of a wooden tower worn to a level: [object, section, level]. */
+  wear?: [number, number, number];
+  /** (Démolition à 6) Brings the wooden tower `fell` (an object) down: it breaks above its stone foot and tips over. */
+  fell?: number;
 }
 
 /** How fast a cut piece starts to tip (rad/s). */
@@ -78,6 +82,25 @@ function within(city: City, at: ArrayLike<number>, reach: number, ram = false): 
     }
   }
   return out;
+}
+
+/** What `hit` breaks: a wooden tower is only broken by whole sections (`wear`), or all of it at once (`fell`). */
+function struck(city: City, { at, radius, ram, wear, fell }: Hit): number[] {
+  const fixed = (l: ArrayLike<number>) => Array.from(l).filter((v) => v >= 0 && city.state[v] === State.Fixed);
+  if (fell !== undefined) {
+    const b = city.buildings[fell];
+    const layer = b.w * b.d;
+    const cut = city.fragiles!.get(fell)!.coupe * layer;
+    return fixed(b.cells.subarray(cut, cut + 3 * layer));
+  }
+  if (wear) {
+    const [i, s, level] = wear;
+    const l = fixed(city.fragiles?.get(i)?.sections[s] ?? []);
+    // Worn, it loses a plank here and there; the last time, everything goes
+    return level > 3 ? l : l.filter((v) => (Math.imul(v + 7 * level, 2654435761) >>> 0) / 2 ** 32 < 0.06);
+  }
+  const l = within(city, at, radius, ram);
+  return city.fragiles ? l.filter((v) => !city.fragiles!.has(city.building[v])) : l;
 }
 
 /** The share of a crushed storey that goes straight to dust. */
@@ -222,10 +245,11 @@ export function blasts(city: City, structure: Structure, physics: CityPhysics, h
     physics.loosen(voxels, bond);
   };
   const clumped = (of: Map<number, number>, strength: number) => (v: number, u: number) => (of.get(v) === of.get(u) ? strength : 0);
-  for (const [k, { at, radius, core = 0.5, ram }] of hits.entries()) {
+  for (const [k, hit] of hits.entries()) {
+    const { at, radius, core = 0.5 } = hit;
     const gone: number[] = [];
     const loose: number[] = [];
-    for (const v of unglazed(within(city, at, radius, ram), k)) {
+    for (const v of unglazed(struck(city, hit), k)) {
       touched.add(city.building[v]);
       const p = city.position.subarray(3 * v, 3 * v + 3);
       const d = Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]);

@@ -42,7 +42,24 @@ export interface Building {
   kind?: 'car' | 'obstacle';
 }
 
+/** (Démolition à 6) A wooden tower: nothing breaks it but blow after blow on one of its sections; section 0 holds it all up. */
+export interface Fragile {
+  sections: number[][];
+  /** Each voxel's section. */
+  de: Map<number, number>;
+  /** How worn each is: 0 whole, 1 to 3 after as many blows, 4 broken. */
+  niveaux: Uint8Array;
+  x: number;
+  y: number;
+  /** The side it falls to (unit). */
+  dir: [number, number];
+  /** The layer it breaks at. */
+  coupe: number;
+  /** Its place in the renderer's list of leaning towers (from 1). */
+  rang: number;
+}
 export interface City {
+  fragiles?: Map<number, Fragile>;
   count: number;
   /** Per voxel: centre (xyz, m), material, object, and its cell in that object. */
   position: Float32Array;

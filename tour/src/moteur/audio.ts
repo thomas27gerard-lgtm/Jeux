@@ -322,6 +322,13 @@ export class Sounds {
   }
   /** One of a family, at random, its pitch a little off each time. */
   private readonly dernierTirage = new Map<string, { k: number; h: number }>();
+  /** Une tour en bois blessée : ses poutres grincent, puis craquent. */
+  grincer(distance: number, fort: number): void {
+    const near = 1 / (1 + distance / 55);
+    this.jouerUn('bois', (0.6 + 0.6 * fort) * near, 0.62 + 0.12 * Math.random());
+    this.tone(0.22 * near * fort, 150 + 60 * Math.random(), 70 + 30 * Math.random(), 0.7 + 0.5 * Math.random(), 'sawtooth');
+    this.rumble(0.35 * near * fort, 900, 90, 0.5, 0.05);
+  }
   /** Une voiture dans un arbre : le bois, et les feuilles qui tombent. */
   arbre(near: number, force: number): void {
     if (near < 0.03) return;

@@ -333,7 +333,7 @@ export class Structure {
    */
   overloaded(i: number): number[] {
     // In orbit nothing weighs anything
-    if (this.city.weightless) return [];
+    if (this.city.weightless || this.city.fragiles?.has(i)) return [];
     const b = this.city.buildings[i];
     const count = this.layers[i];
     const strength = this.strength[i];

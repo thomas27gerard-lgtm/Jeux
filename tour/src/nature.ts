@@ -3,8 +3,8 @@
 // toujours les mêmes, dont chacune se replace dans le carré autour de l'œil. Ce qui est fauché est retenu dans une carte.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, max, mix, mx_noise_float, normalize, positionGeometry, positionWorld, sin, smoothstep, texture, time, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
-import { AVANT, FORT, RONDE } from './batiments.ts';
+import { abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, max, mix, mx_noise_float, normalize, positionGeometry, positionWorld, select, sin, smoothstep, step, texture, time, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { BOIS, FORT, RONDE } from './batiments.ts';
 import { PLAINE } from './carte.ts';
 import type { Obstacle } from './obstacles.ts';
 import { TROU } from './trou.ts';
@@ -45,7 +45,7 @@ function semer(): Plante[] {
     // (Le camp, le trou, les tours et les rampes livrées restent dégagés)
     if (x > 250 && Math.abs(y - FORT.y) < 74) return false;
     if (Math.hypot(x - PLAINE.trou[0], y - PLAINE.trou[1]) < 34) return false;
-    if ([...AVANT, ...RONDE].some(([a, b]) => Math.hypot(x - a, y - b) < 18)) return false;
+    if ([...BOIS.map((t) => [t.x, t.y]), ...RONDE].some(([a, b]) => Math.hypot(x - a, y - b) < 18)) return false;
     return l.every((p) => Math.hypot(p.x - x, p.y - y) > ecart);
   };
   // Des bosquets de un à trois arbres, avec leurs buissons au pied
@@ -143,7 +143,9 @@ export const faucheEn = (p: N): N => (texture(carteTex, p.div(ETENDUE).add(0.5))
 // ------------------------------------------------------------------ les ornières
 const TRACES = 26000;
 const PAS = 0.5;
-const LARGE = 0.86;
+/** Voiture, bulldozer, grue : la largeur dessinée (m) et la profondeur du creux (m). */
+const LARGE = [0.86, 2.3, 1.9];
+const FOND = [0.085, 0.24, 0.17];
 
 export interface Roulant {
   x: number;
@@ -156,6 +158,8 @@ export interface Roulant {
   large: number;
   voie: number;
   roue: number;
+  /** Le dessin de ses traces : 0 des pneus de voiture, 1 des chenilles, 2 les gros pneus jumelés de la grue. */
+  genre: 0 | 1 | 2;
   /** Il touche le sol, il est là. */
   sol: boolean;
 }
@@ -306,25 +310,39 @@ export class Nature {
   private matiereTrace(): THREE.MeshStandardNodeMaterial {
     const m = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const i: N = attribute('infos', 'vec4');
-    // [où elle commence le long de la trace (m), son cap, sa demi-largeur de roue, sa force (terre 1, herbe 0,45)]
+    // [où elle commence le long de la trace (m), son cap, sa demi-largeur de roue, son genre × 2 + sa force (terre 1, herbe 0,45)]
     const le: N = i.x.add(uv().x.mul(PAS));
     const ca: N = varying(cos(i.y));
     const sa: N = varying(sin(i.y));
     const roue: N = varying(i.z);
-    const force: N = varying(i.w);
+    const genre: N = i.w.mul(0.5).floor();
+    const force: N = varying(i.w.sub(genre.mul(2)));
+    const selon = (l: number[]): N => varying(select(genre.lessThan(0.5), float(l[0]), select(genre.lessThan(1.5), float(l[1]), float(l[2]))));
+    const large: N = selon(LARGE);
+    const fond: N = selon(FOND);
+    const chenille: N = selon([0, 1, 0]);
+    const jumele: N = selon([0, 0, 1]);
+    // Les bourrelets de terre rejetée sur les bords : largeur, hauteur
+    const talus: N = selon([0.13, 0.42, 0.3]);
+    const haut: N = selon([0.05, 0.15, 0.09]);
     const oeil: N = normalize((cameraPosition as N).sub(positionWorld));
     // Parallaxe : le fond du creux se décale selon d'où on regarde
     const enTravers: N = oeil.y.mul(ca).sub(oeil.x.mul(sa)).div(oeil.z.max(0.22));
-    const a0: N = uv().y.sub(0.5).mul(LARGE);
+    const a0: N = uv().y.sub(0.5).mul(large);
     const fond0: N = smoothstep(roue.add(0.04), roue.sub(0.03), abs(a0));
-    const a: N = a0.add(enTravers.mul(fond0.mul(0.045)).mul(force));
+    const a: N = a0.add(enTravers.mul(fond0.mul(fond.mul(0.53))).mul(force));
     const relief = (x: N, s: N): N => {
-      const creux: N = smoothstep(roue.add(0.05), roue.sub(0.03), abs(x));
-      const bord: N = smoothstep(float(0.13), float(0), abs(abs(x).sub(roue.add(0.075))));
+      // (La grue : deux pneus côte à côte, une crête de terre entre les deux)
+      const creux: N = smoothstep(roue.add(0.05), roue.sub(0.03), abs(x)).mul(jumele.mul(smoothstep(float(0.09), float(0.02), abs(x))).oneMinus());
+      const bord: N = smoothstep(talus, float(0), abs(abs(x).sub(roue.add(talus.mul(0.58)))));
       // Les crampons : des chevrons dans le fond
       const chevron: N = smoothstep(float(0.35), float(0.65), fract(s.mul(4.2).add(abs(x).mul(5)))).mul(smoothstep(float(0.012), float(0.03), abs(x)));
+      // Les patins des chenilles : des barres en travers, tous les 36 cm ; les pavés de la grue : en quinconce
+      const patin: N = smoothstep(float(0.62), float(0.7), fract(s.mul(2.8))).mul(smoothstep(float(1), float(0.92), fract(s.mul(2.8))));
+      const pave: N = smoothstep(float(0.44), float(0.54), fract(s.mul(2).add(step(float(0), x).mul(0.5)).add(abs(x).mul(0.45))));
+      const dessin: N = mix(mix(chevron.mul(0.028), patin.mul(0.13), chenille), pave.mul(0.075), jumele);
       const motte: N = mx_noise_float(vec3(x.mul(9), s.mul(6), 3)).mul(0.5).add(0.5);
-      return bord.mul(motte.mul(0.035).add(0.03)).sub(creux.mul(0.085)).add(creux.mul(chevron).mul(0.028));
+      return bord.mul(motte.mul(0.7).add(0.6)).mul(haut).sub(creux.mul(fond)).add(creux.mul(dessin));
     };
     const E = 0.012;
     const h: N = relief(a, le).toVar();
@@ -333,11 +351,11 @@ export class Nature {
     const pres: N = smoothstep(float(130), float(25), length((cameraPosition as N).sub(positionWorld)));
     const n: N = normalize(vec3(sa.mul(da).sub(ca.mul(ds)).mul(pres), ca.mul(da).negate().sub(sa.mul(ds)).mul(pres), 1));
     m.normalNode = normalize((cameraViewMatrix as N).mul(vec4(n, 0)).xyz) as N;
-    const creux: N = smoothstep(float(0.0), float(-0.07), h);
+    const creux: N = smoothstep(float(0.0), fond.mul(-0.8), h);
     const terre: N = mix(vec3(0.3, 0.215, 0.125), vec3(0.085, 0.055, 0.032), creux);
     m.colorNode = terre as N;
     m.roughnessNode = mix(float(0.95), float(0.42), creux.mul(force)) as N;
-    const bout: N = smoothstep(float(LARGE / 2), float(LARGE / 2 - 0.16), abs(a0));
+    const bout: N = smoothstep(large.mul(0.5), large.mul(0.5).sub(0.16), abs(a0));
     const grain: N = mx_noise_float(vec3(positionWorld.xy.mul(5), 2)).mul(0.5).add(0.5);
     m.opacityNode = bout.mul(mix(max(creux, smoothstep(float(0.01), float(0.05), h).mul(0.75)), float(1), creux)).mul(mix(grain.mul(0.5).add(0.35), float(0.96), force)) as N;
     return m;
@@ -379,9 +397,9 @@ export class Nature {
         [a.x, a.y] = [e.x, e.y];
       }
       const terre = terreEn(e.x, e.y);
-      for (const j of [0, 1]) this.creuser(2 * k + j, e.x - c * e.long * 0.3 - s * e.voie * (j ? 1 : -1), e.y - s * e.long * 0.3 + c * e.voie * (j ? 1 : -1), e.roue);
+      for (const j of [0, 1]) this.creuser(2 * k + j, e.x - c * e.long * 0.3 - s * e.voie * (j ? 1 : -1), e.y - s * e.long * 0.3 + c * e.voie * (j ? 1 : -1), e.roue, e.genre);
       // Les roues arrachent des mottes dans la terre
-      if (terre > 0.4 && e.vite > 9 && Math.random() < dt * e.vite * 0.9) this.jeter(e.x - c * 1.6 - s * e.voie * (Math.random() < 0.5 ? 1 : -1), e.y - s * 1.6 + c * e.voie, c, s, e.vite, true);
+      if (terre > 0.4 && e.vite > (e.genre ? 1.5 : 9) && Math.random() < dt * e.vite * (e.genre ? 3 : 0.9)) this.jeter(e.x - c * 1.6 - s * e.voie * (Math.random() < 0.5 ? 1 : -1), e.y - s * 1.6 + c * e.voie, c, s, e.vite, true);
     });
     for (let k = engins.length; k < ENGINS_MAX; k++) demis[k].set(-1, -1, 0, 0);
     if (this.sale && temps - this.quandCarte > 0.12) {
@@ -440,7 +458,7 @@ export class Nature {
       this.jeter(e.x + c * e.long * 0.4 - s * v, e.y + s * e.long * 0.4 + c * v, c, s, e.vite, false);
     }
   }
-  private creuser(k: number, x: number, y: number, roue: number): void {
+  private creuser(k: number, x: number, y: number, roue: number, genre: number): void {
     const de = this.bouts[k];
     if (!de) {
       this.bouts[k] = new THREE.Vector3(x, y, 0);
@@ -456,10 +474,10 @@ export class Nature {
       const [mx, my] = [de.x + Math.cos(cap) * PAS * 0.5, de.y + Math.sin(cap) * PAS * 0.5];
       const i = this.suivante;
       this.suivante = (i + 1) % TRACES;
-      const m = new THREE.Matrix4().makeRotationZ(cap).scale(new THREE.Vector3(PAS * 1.02, LARGE, 1));
+      const m = new THREE.Matrix4().makeRotationZ(cap).scale(new THREE.Vector3(PAS * 1.02, LARGE[genre], 1));
       m.setPosition(mx, my, 0.014);
       this.traces.setMatrixAt(i, m);
-      this.infos.setXYZW(i, this.longs[k] % 1000, cap, roue, 0.4 + 0.6 * terreEn(mx, my));
+      this.infos.setXYZW(i, this.longs[k] % 1000, cap, roue, 2 * genre + (genre ? 0.7 + 0.3 * terreEn(mx, my) : 0.4 + 0.6 * terreEn(mx, my)));
       this.traces.instanceMatrix.addUpdateRange(i * 16, 16);
       this.infos.addUpdateRange(i * 4, 4);
       this.traces.count = Math.max(this.traces.count, i + 1);

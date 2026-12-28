@@ -1,6 +1,6 @@
 // Les chantiers : la grande tour aux arches et l'immeuble du coin (celui de la démo d'origine), le terrain
 // autour (le sol du labo, avec six pistes qui mènent à la tour), et où tout attend au début.
-import { AVANT, avantPoste, chateau, DONJON_I, jumelle, maison, manege, FORT, forteresse, RONDE, tourDeGuet } from './batiments.ts';
+import { BOIS, ETAGES_AVANT, modeleDe, SOCLE_BOIS, tourEnBois, chateau, DONJON_I, jumelle, maison, manege, FORT, forteresse, RONDE, tourDeGuet } from './batiments.ts';
 import { type Obstacle, PARCOURS } from './obstacles.ts';
 import { TROU } from './trou.ts';
 import type { Sorte } from './zone.ts';
@@ -15,7 +15,8 @@ interface Niveau {
   nom: string;
   /** Part d'un étage à casser avant qu'il cède (structure.ts margin). */
   marge: number;
-  construire: () => Chantier;
+  /** `graine` : le numéro de la partie, pour ce qui change d'une fois à l'autre. */
+  construire: (graine?: number) => Chantier;
   /** Une phrase pour le menu et le début du niveau. */
   but: string;
   /** Difficulté, sur 5. */
@@ -39,12 +40,43 @@ const chantier = (graine: number, batir: (w: WorldBuilder) => void, n = 1) => ()
   decor(w);
   return { city: w.finish({ pitch: 46, street: 16, blocks: 0 }), tours: Array.from({ length: n }, (_, k) => k) };
 };
-function chateauFort(): Chantier {
+/** Les sections d'une tour en bois : 0, le point faible (des planches claires) ; puis les murs, le mât, les planchers, le toit. */
+function decouper(city: City, i: number, x: number, y: number): { sections: number[][]; de: Map<number, number> } {
+  const sections: number[][] = Array.from({ length: 22 }, () => []);
+  const de = new Map<number, number>();
+  const [E1, E2] = ETAGES_AVANT;
+  for (const v of city.buildings[i].cells) {
+    if (v < 0 || city.material[v] === Mat.Obsidienne) continue;
+    const [dx, dy, z] = [city.position[3 * v] - x, city.position[3 * v + 1] - y, Math.floor(city.position[3 * v + 2] * M)];
+    let s: number;
+    if (city.material[v] === Mat.Jaune) {
+      s = 0;
+      city.material[v] = Mat.Wood;
+      city.color[v] = (z + Math.floor(Math.atan2(dy, dx) * 9 + 40)) % 5 ? 0xe6c48c : 0xb98a52;
+    } else if (z > E2 + 4) s = 21;
+    else if (z >= E2) s = 20;
+    else if (z >= E1 && z < E1 + 4) s = 19;
+    else if (Math.hypot(dx, dy) < 1) s = z < E1 ? 17 : 18;
+    else s = 1 + 4 * [17, E1, 37].filter((h) => z >= h).length + (Math.floor((Math.atan2(dy, dx) / Math.PI) * 2 + 4) % 4);
+    sections[s].push(v);
+    de.set(v, s);
+  }
+  return { sections, de };
+}
+function chateauFort(graine = 0): Chantier {
   const w = worldBuilder(31);
   forteresse(w);
-  for (const [x, y] of AVANT) avantPoste(w, x, y);
+  for (const k of [0, 1]) tourEnBois(w, k, graine);
   for (const [x, y] of RONDE) tourDeGuet(w, x, y);
-  return { city: w.finish({ pitch: 46, street: 16, blocks: 0 }), tours: [DONJON_I] };
+  for (let k = 2; k < BOIS.length; k++) tourEnBois(w, k, graine);
+  const city = w.finish({ pitch: 46, street: 16, blocks: 0 });
+  // Les tours en bois : leurs sections, la première est le point faible ; de quel côté elles tomberont
+  city.fragiles = new Map(BOIS.map(({ x, y, i }, k) => {
+    const [, face] = modeleDe(k, graine);
+    const { sections, de } = decouper(city, i, x, y);
+    return [i, { sections, de, niveaux: new Uint8Array(sections.length), x, y, dir: [Math.cos(face), Math.sin(face)], coupe: SOCLE_BOIS, rang: k + 1 }];
+  }));
+  return { city, tours: [DONJON_I] };
 }
 const immeuble = (): Chantier => ({ city: buildCity(), tours: [0] });
 

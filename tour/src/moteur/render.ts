@@ -64,6 +64,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
+import { DEPUIS, penchesTSL } from '../penche.ts';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import * as THREE from 'three/webgpu';
 import { B_POS, B_ROT, B_SIZE, BODY_FLOATS } from 'three-avbd/advanced';
@@ -511,10 +512,16 @@ export class CityRenderer {
     const clear = abs(mod(paint.w, 16).sub(Mat.Glass)).lessThan(0.5);
     const local = positionGeometry.mul(size.xyz);
     const material = new THREE.MeshStandardNodeMaterial();
-    material.positionNode = select(hidden.or(clear), pos.xyz, rotate(rot, local).add(pos.xyz));
     this.nodes = { bodies, paints, links };
     const burnt = storage(this.heats, 'float', n).toReadOnly().element(body) as unknown as Float;
-    const home = storage(this.homes, 'vec4', n).toReadOnly().element(body).xyz as unknown as Vec3;
+    const chez = storage(this.homes, 'vec4', n).toReadOnly().element(body);
+    const home = chez.xyz as unknown as Vec3;
+    // (Démolition à 6: a wooden tower about to fall leans)
+    const debout = rotate(rot, local).add(pos.xyz) as unknown as Vec3;
+    const lean = penchesTSL.element(int(chez.w)) as unknown as Vec4;
+    const above = debout.z.sub(DEPUIS).max(0);
+    const down = debout.x.sub(lean.z).mul(lean.x).add(debout.y.sub(lean.w).mul(lean.y)).mul(step(DEPUIS, debout.z));
+    material.positionNode = select(hidden.or(clear), pos.xyz, debout.add(vec3(lean.x.mul(above), lean.y.mul(above), down.negate())));
     this.shadeVoxels(material, paint, body, size.xyz, home, rot, local, burnt);
     const geometry = new THREE.InstancedBufferGeometry();
     const box = new THREE.BoxGeometry(1, 1, 1);
@@ -549,6 +556,20 @@ export class CityRenderer {
       else a.set([offsets![3 * k], offsets![3 * k + 1], offsets![3 * k + 2], parent], o);
     }
     this.links.needsUpdate = true;
+  }
+
+  /** (Démolition à 6) Paints the voxels drawn by `bodies` another colour. */
+  repaint(bodies: number[], hex: number): void {
+    if (!this.paints || !bodies.length) return;
+    const c = new THREE.Color(hex);
+    const a = this.paints.array as Float32Array;
+    let [lo, hi] = [Infinity, 0];
+    for (const b of bodies) {
+      a.set([c.r, c.g, c.b], 4 * b);
+      [lo, hi] = [Math.min(lo, b), Math.max(hi, b)];
+    }
+    this.paints.addUpdateRange(4 * lo, 4 * (hi - lo + 1));
+    this.paints.needsUpdate = true;
   }
 
   /** Balls thrown (bodies `ids`, the spares): drawn as dark steel spheres from the same buffer. */
@@ -601,7 +622,10 @@ export class CityRenderer {
         if (v < 0) continue;
         c.setHex(city.color[v]);
         a.set([c.r, c.g, c.b, city.material[v] + 16 * city.exposed[v]], b * 4);
-        if (homes) homes.set(city.position.subarray(3 * v, 3 * v + 3), b * 4);
+        if (homes) {
+          homes.set(city.position.subarray(3 * v, 3 * v + 3), b * 4);
+          homes[b * 4 + 3] = city.fragiles?.get(city.building[v])?.rang ?? 0;
+        }
       }
       this.setGlass(city, voxelOf);
     }

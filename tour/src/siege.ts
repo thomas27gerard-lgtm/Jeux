@@ -3,7 +3,7 @@
 // conduit une voiture compte lui-même les flèches qu'elle reçoit : ce qu'il a esquivé chez lui est esquivé.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARCHERS, AVANT, FORT, RONDE, type Trait, TRAITS } from './batiments.ts';
+import { ARCHERS, BOIS, FORT, POSTE, RONDE, type Trait, TRAITS } from './batiments.ts';
 import { BANNIERE } from './carte.ts';
 import type { Archers, Cavaliers } from './cavalier.ts';
 import { CIBLES, type Flammes } from './effets.ts';
@@ -12,11 +12,12 @@ import { type City, voxelAt } from './moteur/world.ts';
 import { BELIER_I, ENGINS, GENRES, GRUE_I, type Parc, VOITURES } from './parc.ts';
 import type { Message } from './reseau.ts';
 import { PLANTES } from './nature.ts';
+import { pencher } from './penche.ts';
 import { TROU } from './trou.ts';
 import { Voiture } from './conduite.ts';
 
 /** Les tours seules, que les cavaliers contournent : [x, y, rayon]. */
-const PILIERS = [...AVANT.map(([x, y]) => [x, y, 9]), ...RONDE.map(([x, y]) => [x, y, 9]), ...PLANTES.filter((p) => p.sorte !== 2).map((p) => [p.x, p.y, 3.5])];
+const PILIERS = [...BOIS.map(({ x, y }) => [x, y, 9]), ...RONDE.map(([x, y]) => [x, y, 9]), ...PLANTES.filter((p) => p.sorte !== 2).map((p) => [p.x, p.y, 3.5])];
 
 /** Leur portée (m) sur les voitures et sur les rampes ; le temps entre deux flèches (s) ; la vitesse d'une flèche (m/s) ; ce
  * qu'elle blesse ; le temps de bander l'arc (s) : on voit la pointe s'allumer, on entend la corde, on peut esquiver. */
@@ -27,6 +28,8 @@ const TRAIT_N: Trait[] = ['normal', 'feu', 'glace'];
 const hasard = ([a, b]: readonly [number, number] | readonly number[]) => a + Math.random() * (b - a);
 const FLECHES = 420;
 const G = 9.81;
+/** La tour en bois de chaque archer (son rang dans penche.ts ; 0 : une tour en pierre). */
+const RANGS = POSTE.map((b) => BOIS.findIndex((t) => t.i === b) + 1);
 
 export interface MondeSiege {
   city(): City;
@@ -602,8 +605,9 @@ export class Siege {
       this.iPointes.setColorAt(lueurs++, trait === 1 ? teinte.setRGB(1.7, 0.45, 0.04) : teinte.setRGB(0.08, 0.5, 1.7));
     };
     const n = this.iMontures.map(() => 0);
-    ARCHERS.forEach(([x, y, z], k) => {
+    ARCHERS.forEach(([x0, y0, z0], k) => {
       if (!this.vivants[k]) return;
+      const [x, y, z] = pencher(RANGS[k], x0, y0, z0);
       // L'arc se bande : il se penche en arrière, la pointe s'allume ; puis le recul du tir
       const trait = TRAIT_N.indexOf(TRAITS[k]);
       const avant = this.lache[k] - this.temps;
