@@ -21,7 +21,9 @@ export interface Article {
 /** Combien de débris (cubes) dans le trou paient la petite rampe mobile, qui ouvre la suite. */
 export const DEBRIS = 2000;
 export const ARTICLES: Article[] = [
-  { nom: 'Booster', signe: '🚀', dit: 'Maj : une fusée au dos de toutes les voitures', prix: [250], cle: 'booster', palier: 2 },
+  CHATEAU
+    ? { nom: 'Petite nitro', signe: '🔥', dit: 'Maj : un petit coup d’accélérateur, qui se recharge tout seul', prix: [600, 1500], cle: 'booster', palier: 1 }
+    : { nom: 'Booster', signe: '🚀', dit: 'Maj : une fusée au dos de toutes les voitures', prix: [250], cle: 'booster', palier: 2 },
   { nom: 'Propulseurs d’air', signe: '💨', dit: 'En plein saut, les flèches poussent', prix: [350], cle: 'air', palier: 2, apres: 0 },
   { nom: 'Rampe en plus', signe: '📐', dit: 'Livrée au camp, à installer à la grue', prix: [400, 700], palier: 2 },
   { nom: 'Réparer les rampes', signe: '🔧', dit: 'Toutes remises à neuf', prix: [250], sansFin: true, palier: 2 },
@@ -38,9 +40,10 @@ export const ARTICLES: Article[] = [
   { nom: 'Rampe améliorée', signe: '📐', dit: 'La grande rampe, plus haute et plus longue, posée face à la deuxième tour', prix: [400], palier: 1 },
   { nom: 'Bulldozer', signe: '🚜', dit: 'Gratuit ! Un avion le largue au camp : il pousse les débris dans le trou', prix: [0], palier: 1 },
   { nom: 'Gros bulldozer', signe: '🚧', dit: 'Un deuxième bulldozer, bien plus large : il ramasse tout sur son passage', prix: [2500], palier: 1 },
+  { nom: 'Synergie', signe: '⚡', dit: 'L’arc électrique relie 3 voitures, puis 4 : plus vite, et des combos plus forts', prix: [700, 1400], cle: 'synergie', palier: 1 },
 ];
 /** Ce que vend « Le jeu du château » : le bulldozer d'abord, puis la petite rampe et la rampe améliorée. */
-export const PETIT_MAGASIN = [15, 8, 14];
+export const PETIT_MAGASIN = [15, 8, 0, 17, 14];
 export const BULLDOZER = 15;
 export const GRANDE_RAMPE = 14;
 export const GROS_BULLDOZER = 16;
@@ -84,7 +87,7 @@ export function acheter(k: number, parc: Parc, neuf = true): void {
   if (k === REMORQUES) parc.livrerRemorque(n, CHATEAU && neuf && !n);
   if (k === GRANDE_RAMPE) parc.grandir();
   if (!neuf) return;
-  if (k === 0) for (const c of parc.voitures) c.roquette = 3;
+  if (k === 0) for (const c of parc.voitures) c.roquette = CHATEAU ? 1.3 : 3;
   if (k === 2) parc.livrer(n);
   if (k === 3) for (const r of [...parc.rampes, ...parc.remorques]) r.blocs = 0xffffffff;
 }

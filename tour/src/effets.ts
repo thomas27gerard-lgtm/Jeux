@@ -1,5 +1,6 @@
 // Ce que les attaques font aux voitures, vu du dedans et du dehors : les flèches plantées dans le pare-brise qui se
 // fissure, le givre et la glace, les flammes, la fumée d'une voiture presque morte ; et les petits propulseurs d'air.
+import { CHATEAU } from './jeu.ts';
 import * as THREE from 'three/webgpu';
 import { regrouper } from './regrouper.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -72,7 +73,9 @@ interface Voiture3D {
   vitre: number;
   fumee: number;
   equipement: { air: THREE.Object3D; blindage: THREE.Object3D[] } | null;
+  cabosser?: (d: number) => void;
 }
+const SUIE = new THREE.Color(0x2a2522);
 export interface Sonore {
   jet(d: number): void;
   degel(d: number): void;
@@ -105,7 +108,7 @@ export class Effets {
       t.colorSpace = THREE.SRGBColorSpace;
       const v: Voiture3D = {
         objet: object, peinture: mesh.paint, neuve: mesh.paint.color.clone(), toile: c.getContext('2d')!, habitacle: mesh.greenhouse,
-        fissures: vitre(t, 0.012), givre: vitre(givre, 0.02), fleches: [], gel: 0, vitre: 0, fumee: 0, equipement: null,
+        fissures: vitre(t, 0.012), givre: vitre(givre, 0.02), fleches: [], gel: 0, vitre: 0, fumee: 0, equipement: null, cabosser: i === BELIER_I ? undefined : (d) => (mesh as unknown as { cabosser(d: number): void }).cabosser(d),
         glace: new THREE.Mesh(cristal, new THREE.MeshStandardMaterial({ color: 0xa8e4ff, emissive: 0x1a5f8a, emissiveIntensity: 0.5, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.8, flatShading: true })),
       };
       v.givre.material.opacity = 0;
@@ -282,7 +285,9 @@ export class Effets {
         v.glace.scale.setScalar(0.55 + 0.45 * Math.min(1, gel * 1.6));
         v.glace.material.opacity = Math.min(0.85, 0.3 + gel);
       }
-      v.peinture.color.copy(v.neuve).lerp(bleu, Math.min(0.85, gel * 1.4));
+      // La tôle suit la vie : elle se froisse et se salit, puis se redresse au garage
+      if (CHATEAU && siege && !mort) v.cabosser?.(1 - e.vie);
+      v.peinture.color.copy(v.neuve).lerp(SUIE, CHATEAU && siege ? 0.5 * (1 - e.vie) : 0).lerp(bleu, Math.min(0.85, gel * 1.4));
       v.givre.material.opacity = Math.min(0.97, gel * 1.25);
       v.givre.visible = gel > 0.02;
       if (v.equipement) {
@@ -360,14 +365,14 @@ const LANGUES = 7;
 /** Des flammes : à chaque image, on dit où ça brûle, elles se dessinent toutes ensemble. */
 export class Flammes {
   readonly object: THREE.InstancedMesh;
-  private readonly foyers: { p: THREE.Vector3; s: number; f: number; bleu: boolean }[] = [];
+  private readonly foyers: { p: THREE.Vector3; s: number; f: number; bleu: boolean; teinte?: readonly number[] }[] = [];
   constructor(max = 130) {
     this.object = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: langue(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), max * LANGUES);
     this.object.frustumCulled = false;
     this.object.setColorAt(0, new THREE.Color());
   }
-  ajouter(p: THREE.Vector3, taille: number, phase = 0, bleu = false): void {
-    this.foyers.push({ p, s: taille, f: phase, bleu });
+  ajouter(p: THREE.Vector3, taille: number, phase = 0, bleu = false, teinte?: readonly number[]): void {
+    this.foyers.push({ p, s: taille, f: phase, bleu, teinte });
   }
   dessiner(t: number, camera: THREE.Camera): void {
     const oeil = camera.position;
@@ -386,7 +391,8 @@ export class Flammes {
         p.set(f.p.x + Math.cos(a) * r, f.p.y + Math.sin(a) * r, f.p.z + f.s * (0.15 + 1.7 * u));
         const g = f.s * 0.62 * (1 - u) ** 0.8 * (0.8 + 0.2 * Math.sin(t * 19 + k * 3));
         this.object.setMatrixAt(n, m.compose(p, q, e.set(g, g, g * 1.7)));
-        if (f.bleu) c.setRGB(0.4, 1.2, 2.4).multiplyScalar(1 - u);
+        if (f.teinte) c.setRGB(f.teinte[0], f.teinte[1], f.teinte[2]).multiplyScalar(1 - u);
+        else if (f.bleu) c.setRGB(0.4, 1.2, 2.4).multiplyScalar(1 - u);
         else u < 0.5 ? c.copy(FEU_VIF[0]).lerp(FEU_VIF[1], u * 2) : c.copy(FEU_VIF[1]).lerp(FEU_VIF[2], u * 2 - 1);
         this.object.setColorAt(n++, c);
       }

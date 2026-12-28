@@ -40,6 +40,9 @@ import { type Message, Reseau } from './reseau.ts';
 import { achat as montrerAchat, couleurDe, reglerVolume, salon as montrerSalon, tableau, volumes, votes as montrerVotes } from './equipe.ts';
 import { type Ennemi, type Etiquette, type Plan2D, Reperes } from './reperes.ts';
 import { Stats } from './stats.ts';
+import { GARAGE, Garage, reglerGarage } from './garage.ts';
+import { Arcs, auPlus, Combos } from './synergie.ts';
+import { aCote, estRobot, ROBOT } from './robot.ts';
 import { Votes } from './votes.ts';
 import { type Musique } from './musique.ts';
 import { Pings } from './ping.ts';
@@ -64,6 +67,9 @@ const sons = new Sounds();
 const ui = new Interface();
 const reseau = new Reseau();
 const reperes = new Reperes(document.querySelector('#reperes') as HTMLCanvasElement);
+const garage = new Garage();
+const arcs = new Arcs();
+const combos = new Combos();
 const votes = new Votes();
 /** (Hôte) Qui a fait quoi, pour l'écran de fin. */
 const stats = new Stats();
@@ -424,7 +430,7 @@ const film = new Film({
 });
 view.scene.add(film.object);
 const eau = new Eau();
-view.scene.add(eau.object);
+view.scene.add(eau.object, garage.object, arcs.object);
 const ECUME = new THREE.Color(0.8, 0.9, 0.95);
 /** Au « Jeu du château », autant de voitures que de joueurs. */
 function compterVoitures(placer = true): void {
@@ -555,6 +561,12 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   coupsVus = enVol = avales = offert = 0;
   entres.clear();
   votes.vider();
+  combos.vider();
+  // Le mini garage, entre les deux premières places du camp
+  const { plan: pl } = NIVEAUX[niveau];
+  const [d0, d1] = pl?.departs ?? [];
+  reglerGarage(!pl || SIMULATEUR ? null : (pl.garage ?? [(d0[0] + d1[0]) / 2, (d0[1] + d1[1]) / 2, Math.atan2(d1[0] - d0[0], d0[1] - d1[1])]));
+  garage.placer();
   montrerVotes([], -1, 0);
   stats.vider();
   fini = false;
@@ -1134,7 +1146,7 @@ let conducteurs = GENRES.map(() => -1);
 let places = new Map<number, number>();
 let monEngin = -1;
 const enLigne = () => reseau.joueurs.filter((j) => j.online);
-const maitre = (i: number): boolean => (conducteurs[i] >= 0 ? conducteurs[i] === reseau.id : reseau.estHote);
+const maitre = (i: number): boolean => (conducteurs[i] >= 0 && !estRobot(conducteurs[i]) ? conducteurs[i] === reseau.id : reseau.estHote);
 const jeConduis = () => monEngin >= 0 && conducteurs[monEngin] === reseau.id;
 
 /** Dans quel ordre on remplit les engins : deux voitures, la grue, un bulldozer, puis le reste. */
@@ -1156,7 +1168,7 @@ function revoirPlaces(): void {
   if (!reseau.estHote) return;
   compterVoitures();
   const la = new Set(enLigne().map((j) => j.id));
-  for (const id of [...places.keys()]) if (!la.has(id)) places.delete(id);
+  for (const id of [...places.keys()]) if (!la.has(id) && !estRobot(id)) places.delete(id);
   for (let i = 0; i < GENRES.length; i++) if (conducteurs[i] >= 0 && places.get(conducteurs[i]) !== i) conducteurs[i] = -1;
   for (const id of la)
     if (!places.has(id)) {
@@ -1218,6 +1230,13 @@ function frapper(coups: Coup[], i: number): void {
   enVol++;
   reseau.aHote({ t: 'h', p: partie, c: coups, i });
 }
+/** Plusieurs voitures ont touché ensemble. */
+function montrerCombo(qui: number[]): void {
+  sons.combo(qui.length);
+  ui.annoncer(`COMBO ! Dégâts x${qui.length}`, 2200);
+  if (qui.includes(monEngin)) secousse = Math.max(secousse, 1.1);
+  for (const i of qui) effets.flammes.ajouter(parc.tous[i].position.clone(), 2.4, i, false, [1.2, 1.8, 3]);
+}
 /** Quand chaque voiture a frappé la tour pour la dernière fois (choc groupé). */
 const frappes = Array<number>(VOITURES).fill(-9);
 /** (Hôte) Le coup reçoit son numéro. */
@@ -1232,6 +1251,15 @@ function ordonner(coups: Coup[], i: number, de: number): void {
       }
     }
     frappes[i] = t;
+  }
+  if (CHATEAU && i >= 0 && i < VOITURES && coups[0]?.[6] === 6) {
+    const f = city.fragiles?.get(coups[0][0]);
+    const qui = f ? combos.frapper(f, coups, i, parc.temps, auPlus(AMELIORATIONS.synergie)) : [];
+    if (qui.length) {
+      for (const k of qui) stats.ajouter(conducteurDe(k), 'combos');
+      reseau.tous({ t: 'combo', q: qui });
+      montrerCombo(qui);
+    }
   }
   coups = abimer(coups);
   if (i >= 0) {
@@ -1785,6 +1813,7 @@ reseau.recu = (m) => {
       reseau.aHote({ t: 'etat' });
     }
   } else if (m.t === 'achat') achete(m.k, m.x);
+  else if (m.t === 'combo') montrerCombo(m.q);
   else if (m.t === 'go') {
     objectif = m.o;
     partir();
@@ -2220,9 +2249,22 @@ addEventListener('mousemove', (e) => {
 });
 /** Pour les essais : des commandes imposées à un engin. */
 const force = new Map<number, Commandes>();
+/** (Hôte) Ce que fait la voiture conduite par le jeu : elle roule à côté de la première voiture conduite par un joueur. */
+function robot(i: number): Commandes {
+  const chef = parc.voitures.find((c, k) => k !== i && conducteurs[k] >= 0 && !estRobot(conducteurs[k]) && !parc.etats[k].mort && c);
+  return chef ? aCote(parc.voitures[i], chef, 1, 4) : { ...REPOS, frein: true };
+}
+/** (Hôte) Le jeu prend le volant de la voiture `i`. */
+function engager(i: number): void {
+  places.set(ROBOT + i, i);
+  conducteurs[i] = ROBOT + i;
+  revoirPlaces();
+  parc.auDepart(i);
+}
 function commandes(i: number): Commandes {
   const f = force.get(i);
   if (f) return f;
+  if (estRobot(conducteurs[i])) return film.quoi || salon ? { ...REPOS, frein: true } : robot(i);
   // (Pendant une scène ou dans la salle d'attente, on freine)
   if ((film.quoi || salon) && i < VOITURES) return { ...REPOS, frein: true };
   if (film.quoi || salon || i !== monEngin || !jeConduis() || !enJeu) {
@@ -2413,6 +2455,7 @@ function image(maintenant: number): void {
   placerCamera(dt, maintenant);
   dessinerArcs();
   effetsVoitures(dt);
+  if (CHATEAU) effetsAEnsemble(dt, maintenant / 1000);
   if (achats[REMORQUES] && enJeu && jeConduis() && monEngin < VOITURES && images % 30 === 0 && parc.voitures[monEngin].velocity.length() < 8 && !parc.remorques.some((r) => r.par === monEngin) && parc.remorqueProche(monEngin, 4) >= 0) conseil('F : accrocher la remorque');
   poussiere *= Math.exp(-dt / 25);
   view.dust = poussiere;
@@ -2539,7 +2582,7 @@ function dessinerReperes(t: number): void {
     chateau: { x: FORT.x, y: FORT.y, r: FORT.demi },
     camp: { x: plan.camp[0], y: plan.camp[1] },
     trou: TROU.ouvert ? { x: TROU.x, y: TROU.y, r: TROU.demi } : null,
-    garage: null,
+    garage: GARAGE.actif ? GARAGE : null,
     rampes: [...parc.rampes, ...parc.remorques].filter((q) => q.blocs && q.position.x < 400).map((q) => ({ x: q.position.x, y: q.position.y, cap: q.heading, long: q.taille.long, large: q.taille.large })),
     riviere: RIVIERE.actif ? RIVIERE.points : [],
     limite: plan.limite,
@@ -2616,7 +2659,7 @@ function affichage(): void {
   const vie = siege.actif ? `<small>état</small>${barre('sante', e.vie)}` : '';
   if (m instanceof Pieton) return ui.compteur(vie);
   const jets = AMELIORATIONS.air && m instanceof Voiture ? `<small>air</small>${barre('air', e.jets / 10)}` : '';
-  ui.compteur(vie + jets + (m instanceof Voiture ? `${vite}<br>${siege.actif && !AMELIORATIONS.booster ? '' : `<small>${m.roquette > 0 ? 'roquette' : 'pas de roquette'}</small>${barre('', m.roquette / 3)}`}` : GENRES[monEngin] === 'bull' ? `${vite}<br><small>${e.effort >= 0.99 ? 'bien chargé !' : 'charge'}</small>${barre('', e.effort)}` : vite));
+  ui.compteur(vie + jets + (m instanceof Voiture ? `${vite}<br>${siege.actif && !AMELIORATIONS.booster ? '' : `<small>${CHATEAU ? 'nitro (Maj)' : m.roquette > 0 ? 'roquette' : 'pas de roquette'}</small>${barre('', m.roquette / (CHATEAU ? [1, 1.3, 2.2][Math.min(2, AMELIORATIONS.booster)] : 3))}`}` : GENRES[monEngin] === 'bull' ? `${vite}<br><small>${e.effort >= 0.99 ? 'bien chargé !' : 'charge'}</small>${barre('', e.effort)}` : vite));
 }
 /** Ce que chaque engin écrase : son emprise, l'écart et la demi-largeur de ses roues. */
 const EMPRISE = { voiture: [4.4, 1.9, 0.8, 0.12], grue: [9, 4.6, 1.86, 0.44], bull: CHATEAU ? [4.6, 3.6, 1.4, 0.42] : [6, 5.6, 2.15, 0.62], belier: [6.6, 2.9, 1.2, 0.18], pied: [0, 0, 0, 0] };
@@ -2625,6 +2668,50 @@ function rouler(): Roulant[] {
     const [long, large, voie, roue] = EMPRISE[GENRES[i]];
     return { x: m.position.x, y: m.position.y, z: m.position.z, cap: m.heading, vite: m.velocity.length(), long, large, voie, roue, genre: GENRES[i] === 'bull' ? 1 : GENRES[i] === 'grue' ? 2 : 0, sol: parc.existe(i) && !parc.etats[i].mort && (!(m instanceof Voiture) || m.auSol) };
   });
+}
+/** Les flammes aux pots : le dérapage qui charge (bleu, orange, violet), son turbo, la petite nitro. */
+const TEINTES_DERAPAGE = [[0.5, 1.4, 3], [3, 1.2, 0.25], [2.4, 0.6, 3]] as const;
+const etincellesVues = Array<number>(VOITURES).fill(0);
+const turbosVus = Array<number>(VOITURES).fill(0);
+function etincelles(i: number, c: Voiture): void {
+  const moi = i === monEngin;
+  if (c.etincelle > etincellesVues[i] && moi) sons.charge(c.etincelle);
+  if (c.niveauTurbo && !turbosVus[i]) {
+    sons.turbo(c.niveauTurbo, moi ? 0 : distance(c.position));
+    if (moi) secousse = Math.max(secousse, 0.35 + 0.15 * c.niveauTurbo);
+  }
+  [etincellesVues[i], turbosVus[i]] = [c.etincelle, c.niveauTurbo];
+  const nitro = c.allumee && c.roquette > 0;
+  if (c.etincelle) c.pneus().forEach((p, k) => effets.flammes.ajouter(p, 0.28 + 0.1 * c.etincelle, i + k, false, TEINTES_DERAPAGE[c.etincelle - 1]));
+  if (!c.niveauTurbo && !nitro) return;
+  const arriere = c.arriere;
+  c.pots().forEach((p, k) => {
+    for (let n = 0; n < 3; n++) effets.flammes.ajouter(p.clone().addScaledVector(arriere, 0.15 + n * 0.45), (c.niveauTurbo ? 0.42 + 0.1 * c.niveauTurbo : 0.4) * (1 - n * 0.22), i * 3 + k + n, false, c.niveauTurbo ? TEINTES_DERAPAGE[c.niveauTurbo - 1] : [0.4, 1.3, 3]);
+  });
+  if (moi && nitro) secousse = Math.max(secousse, 0.14);
+}
+/** L'arc entre les voitures côte à côte, et les croix vertes du garage. */
+const liesAvant = new Set<string>();
+let [prochainArc, prochainSoin, soigneAvant] = [0, 0, -1];
+function effetsAEnsemble(dt: number, t: number): void {
+  const l = parc.liens.map(([a, b]) => ({ a: parc.voitures[a].object.position.clone(), b: parc.voitures[b].object.position.clone(), n: parc.groupes.get(a) ?? 2, cle: `${a}-${b}` }));
+  for (const q of l) if (!liesAvant.has(q.cle)) sons.lier(distance(q.a), q.n);
+  liesAvant.clear();
+  for (const q of l) liesAvant.add(q.cle);
+  if (l.length && t > prochainArc) {
+    prochainArc = t + 0.18 + Math.random() * 0.22;
+    sons.arc(Math.min(...l.map((q) => distance(q.a))), l[0].n);
+  }
+  arcs.image(t, l);
+  const la = parc.soignes;
+  garage.image(dt, t, view.camera, la.map((i) => parc.tous[i].position));
+  if (la.length && t > prochainSoin) {
+    prochainSoin = t + 0.17;
+    sons.soin(parc.etats[la[0]].vie, la.includes(monEngin) ? 0 : distance(parc.tous[la[0]].position));
+  }
+  // (Réparé d'un bout à l'autre : l'accord final)
+  if (soigneAvant >= 0 && !la.includes(soigneAvant) && parc.etats[soigneAvant].vie >= 1) sons.soin(1, soigneAvant === monEngin ? 0 : distance(parc.tous[soigneAvant].position));
+  soigneAvant = la[0] ?? -1;
 }
 function effetsVoitures(dt: number): void {
   parc.voitures.forEach((c, i) => {
@@ -2638,7 +2725,8 @@ function effetsVoitures(dt: number): void {
     }
     parc.flammes[i].update(dt, e.mort > 0 ? at.map(() => new THREE.Vector3(0, 0, -50)) : at, back);
     // La roquette allumée : sa flamme, sa fumée, son souffle
-    if (c.allumee && c.roquette > 0 && !e.mort) {
+    if (CHATEAU && !e.mort) etincelles(i, c);
+    if (c.allumee && c.roquette > 0 && !e.mort && !CHATEAU) {
       parc.feux[i].fire();
       ambiance.fumee.tyreSmoke(c.tuyere()[0].toArray(), 0.5);
       if (i === monEngin) secousse = Math.max(secousse, 0.28);
@@ -2874,7 +2962,7 @@ view.resize(innerWidth, innerHeight);
 if (essai || import.meta.env.DEV)
   Object.assign(window, {
     jeu: {
-      stats, gagner: () => { const st = stats.bilan(enLigne()); reseau.tous({ t: 'fin', p: partie, st }); finir(st); },
+      engager, combos, stats, gagner: () => { const st = stats.bilan(enLigne()); reseau.tous({ t: 'fin', p: partie, st }); finir(st); },
       parc, view, reseau, siege, boulets, ARBRE, passerPhase, appuyer, carnage, roi, effets, banniere, nature, ui, film, ouvrirTrou, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
       image: (dt: number) => image(dernier + dt * 1000),
       creuse: (i: number) => sape(city.fragiles!.get(i)!, city, enLigne().length),

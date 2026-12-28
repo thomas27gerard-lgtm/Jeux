@@ -26,6 +26,8 @@ export interface Plan {
   archers: [number, 'normal' | 'feu' | 'glace'][];
   /** Combien d'archers sur chaque tour en bois (en haut, à l'étage), et sur chaque tour du château. */
   garnison?: { bois: [number, number]; chateau: number };
+  /** Le mini garage qui répare : [x, y, cap] ; sans rien, entre les deux premières places du camp. */
+  garage?: [number, number, number];
   /** Le campement (sa bannière et ses tentes), et d'où partent les voitures. */
   camp: [number, number];
   departs: [number, number][];
@@ -168,7 +170,7 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
       },
     },
     chemins: [[[182, 16], [122, 123], [64, 123]], [[182, 12], [3, -37], [20, -103]], [[20, 123], [-99, 131]], [[70, 14], [-40, 14]]],
-    etal: [8, 14, 16],
+    etal: [8, 0, 17, 14, 16],
     deja: { 15: 1, 8: 1 },
     cle: 16,
     etapes: ['riviere', 'tour', 'trou', 'cavaliers', 'tour', 'debris', 'tour', 'tour', 'chateau'],

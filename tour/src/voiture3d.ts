@@ -83,6 +83,30 @@ function bodyShape() {
   return s;
 }
 
+/** Les bosses : où (x, y, z), vers où elles enfoncent, leur rayon, leur profondeur (m), et à partir de quels dégâts. */
+const BOSSES = [
+  [0.75, 0.1, 2.05, -0.3, 0.05, -1, 0.62, 0.42, 0], [-0.95, 0.1, 0.35, 1, 0, 0, 0.55, 0.2, 0.08], [-0.6, 0.36, 1.5, 0.1, -1, 0, 0.5, 0.2, 0.15],
+  [0.6, 0.2, -2.05, -0.2, 0, 1, 0.6, 0.36, 0.22], [0.95, 0.12, -0.5, -1, 0, 0, 0.6, 0.22, 0.3], [-0.8, 0.05, 2.05, 0.4, 0.1, -1, 0.6, 0.45, 0.38],
+  [0.35, 0.42, 1.1, 0, 1, 0, 0.42, 0.24, 0.45], [-0.7, 0.3, -1.95, 0.3, -0.4, 1, 0.6, 0.4, 0.52], [0.95, 0.15, 1.3, -1, 0.1, -0.2, 0.5, 0.26, 0.6],
+  [0, 0.45, -1.75, 0, -1, 0.3, 0.6, 0.28, 0.66], [0, 0.1, 2.1, 0, 0.35, -1, 0.75, 0.4, 0.74], [-0.95, 0.15, -1.2, 1, 0, 0.1, 0.55, 0.28, 0.8],
+];
+/** Déplace un point de la caisse (repère de la voiture) selon les dégâts. L'habitacle bouge à peine : on conduit dedans. */
+function froisser(p, d) {
+  const [x, y, z] = [p.x, p.y, p.z];
+  const calme = y > 0.42 && z > -1.45 && z < 0.95 ? 0.18 : 1;
+  for (const [bx, by, bz, dx, dy, dz, r, fond, des] of BOSSES) {
+    if (d <= des) continue;
+    const q = ((x - bx) ** 2 + (y - by) ** 2 + (z - bz) ** 2) / (r * r);
+    if (q > 4) continue;
+    const f = Math.exp(-q * 1.6) * 1.45 * fond * Math.min(1, (d - des) * 3.2) * calme;
+    p.x += dx * f; p.y += dy * f; p.z += dz * f;
+  }
+  // De petits plis sur toute la tôle
+  const pli = 0.035 * d * calme;
+  p.x += Math.sin(z * 7 + y * 9) * pli;
+  p.y += Math.sin(x * 8 + z * 6.3) * pli;
+}
+
 export class CarMesh {
   [cle: string]: any;
   constructor(scene, spec, id) {
@@ -247,6 +271,18 @@ export class CarMesh {
     // (La peinture noircit au feu : elle garde sa matière à elle)
     paint.userData.seule = true;
     regrouper(g, [this.plancher, this.needle, this.steeringWheel, ...this.wheels.flatMap((w) => [w.pivot, w.spin])]);
+    // Ce qui se cabosse : toute la caisse, sauf ce qui bouge
+    const fixes = new Set([this.plancher, this.needle, this.steeringWheel, ...this.wheels.flatMap((w) => [w.pivot, w.spin])]);
+    this.toles = [];
+    const ramasser = (o) => {
+      for (const e of o.children) {
+        if (fixes.has(e)) continue;
+        if (e.isMesh && e.geometry?.attributes.position && e.material !== S.target && !e.material.map) this.toles.push(e);
+        ramasser(e);
+      }
+    };
+    ramasser(g);
+    this.cabosse = 0;
     scene.add(g);
     this.scene = scene;
     this.pos = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.vel = new THREE.Vector3();
@@ -263,7 +299,41 @@ export class CarMesh {
     this.plancher.visible = !oui;
   }
 
-  /** Roues, volant, feux (indestructible : ni tôle froissée, ni panne). */
+  /** La tôle froissée : `d` de 0 (neuve) à 1 (une épave). Elle se redresse quand `d` redescend. */
+  cabosser(d) {
+    d = Math.round(Math.max(0, Math.min(1, d)) * 16) / 16;
+    if (d === this.cabosse) return;
+    this.cabosse = d;
+    const g = this.group;
+    g.updateWorldMatrix(true, true);
+    const inv = g.matrixWorld.clone().invert();
+    const [p, a, b, n, u, v] = Array.from({ length: 6 }, () => new THREE.Vector3());
+    const E = 0.03;
+    for (const m of this.toles) {
+      let k = m.userData.neuve;
+      if (!k) {
+        m.geometry = m.geometry.clone();
+        const vers = inv.clone().multiply(m.matrixWorld);
+        k = m.userData.neuve = { p: m.geometry.attributes.position.array.slice(), n: m.geometry.attributes.normal.array.slice(), vers, de: vers.clone().invert() };
+      }
+      const [pos, nor] = [m.geometry.attributes.position, m.geometry.attributes.normal];
+      for (let i = 0; i < pos.count; i++) {
+        p.fromArray(k.p, 3 * i).applyMatrix4(k.vers);
+        n.fromArray(k.n, 3 * i).transformDirection(k.vers);
+        u.set(Math.abs(n.y) > 0.8 ? 1 : 0, Math.abs(n.y) > 0.8 ? 0 : 1, 0).cross(n).normalize();
+        v.crossVectors(n, u);
+        a.copy(p).addScaledVector(u, E);
+        b.copy(p).addScaledVector(v, E);
+        froisser(p, d); froisser(a, d); froisser(b, d);
+        n.copy(a.sub(p)).cross(b.sub(p)).normalize().transformDirection(k.de);
+        p.applyMatrix4(k.de).toArray(pos.array, 3 * i);
+        n.toArray(nor.array, 3 * i);
+      }
+      pos.needsUpdate = nor.needsUpdate = true;
+    }
+  }
+
+  /** Roues, volant, feux. */
   animer(roule, braque, regime, freine, recule) {
     for (const w of this.wheels) {
       if (w.front) w.pivot.rotation.y = braque;

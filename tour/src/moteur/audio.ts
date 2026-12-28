@@ -333,6 +333,43 @@ export class Sounds {
     this.jouerUn('cri', 0.6 * near, 1.55 + Math.random() * 0.3);
     if (Math.random() < 0.5) this.tone(0.1 * near, 700 + Math.random() * 300, 1300, 0.12, 'triangle', 0.15);
   }
+  /** L'arc de la synergie : un petit crépitement, jamais deux fois le même. */
+  arc(distance: number, n: number): void {
+    const near = 1 / (1 + distance / 12);
+    for (let k = 0; k < 2 + Math.random() * 3; k++) this.hiss(0.1 * near * Math.random(), 2500 + Math.random() * 3500, 0.03 + Math.random() * 0.04, k * 0.04 * (0.5 + Math.random()));
+    this.tone(0.035 * near, 90 + 25 * n + Math.random() * 40, 100 + 30 * n, 0.16, 'sawtooth');
+  }
+  /** Deux voitures se relient. */
+  lier(distance: number, n: number): void {
+    const near = 1 / (1 + distance / 14);
+    this.tone(0.12 * near, 300 + Math.random() * 60, 900 + 250 * n, 0.22, 'triangle');
+    this.hiss(0.2 * near, 3500, 0.12);
+  }
+  /** Un combo : un grand coup, puis des notes qui montent, une par voiture de plus. */
+  combo(n: number): void {
+    this.rumble(0.8, 900, 60, 0.5);
+    const base = [262, 294, 330, 349][Math.floor(Math.random() * 4)];
+    for (let k = 0; k <= n + 1; k++) this.tone(0.16, base * [1, 1.25, 1.5, 2, 2.5, 3][k], base * [1, 1.25, 1.5, 2, 2.5, 3][k] * 1.01, 0.22, 'square', 0.05 + k * 0.07);
+  }
+  /** Le dérapage charge : une étincelle de plus en plus haute ; puis le turbo part. */
+  charge(niveau: number): void {
+    this.tone(0.09, 500 * niveau + 200 + Math.random() * 60, 700 * niveau + 300, 0.12, 'triangle');
+    this.hiss(0.1, 4000, 0.08);
+  }
+  turbo(niveau: number, distance: number): void {
+    const near = 1 / (1 + distance / 16);
+    this.rumble(0.35 * near, 1600 + 500 * niveau, 200, 0.25 + 0.15 * niveau);
+    this.tone(0.13 * near, 180 + Math.random() * 50, 420 + 160 * niveau, 0.3 + 0.1 * niveau, 'sawtooth');
+  }
+  /** Le garage répare : des notes douces qui montent avec la vie (0 à 1). */
+  soin(vie: number, distance: number): void {
+    const near = 1 / (1 + distance / 14);
+    const gamme = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568];
+    const f = gamme[Math.min(8, Math.floor(vie * 8.9))] * (0.995 + Math.random() * 0.01);
+    this.tone(0.14 * near, f, f, 0.32, 'sine');
+    this.tone(0.05 * near, f * 2, f * 2, 0.24, 'triangle', 0.03);
+    if (vie >= 1) for (const [k, q] of [1, 1.25, 1.5, 2].entries()) this.tone(0.12 * near, 784 * q, 784 * q, 0.5, 'sine', 0.1 + k * 0.07);
+  }
   sabots(distance: number, n: number): void {
     const near = 1 / (1 + distance / 22);
     const g = 0.22 * near * Math.min(1.6, 0.6 + n / 12);

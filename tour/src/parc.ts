@@ -5,7 +5,9 @@ import * as THREE from 'three/webgpu';
 import { BELIER, VoitureBelier } from './belier.ts';
 import { COUP, front, NET, reglageDe, TROP_LENT } from './casse.ts';
 import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAINE, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
-import { Circuit, ELAN, JET, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
+import { auGarage, GARAGE } from './garage.ts';
+import { relier, auPlus, SYNERGIE } from './synergie.ts';
+import { Circuit, ELAN, JET, NITRO, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
 import { Bulldozer, GRAND_BULL, GRANDE, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe, Remorque } from './engins.ts';
 import { Equipement, LAME, LEURRE, PELLE } from './equipement.ts';
 import { CLEARANCE, sweep } from './moteur/car.ts';
@@ -155,7 +157,7 @@ interface Etat {
   figeY: number;
 }
 /** Les améliorations achetées au château (ailleurs : le booster est donné, le reste absent). */
-export const AMELIORATIONS = { booster: 1, air: 0, blindage: 0, chocs: 0, bull: 0, belier: 0, lame: 0, bombe: 0, charge: 0, leurre: 0, allure: 0 };
+export const AMELIORATIONS = { booster: 1, air: 0, blindage: 0, chocs: 0, bull: 0, belier: 0, lame: 0, bombe: 0, charge: 0, leurre: 0, allure: 0, synergie: 0 };
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -279,7 +281,7 @@ export class Parc {
     const e = this.etats[i];
     m.place(x, y, cap);
     m.object.visible = i < ENGINS && !absent;
-    if (m instanceof Voiture) m.roquette = DEHORS && AMELIORATIONS.booster ? ROQUETTE.duree : 0;
+    if (m instanceof Voiture) m.roquette = DEHORS && AMELIORATIONS.booster ? this.reserve()[0] : 0;
     if (m instanceof Voiture || m instanceof VoitureBelier) m.gel = 0;
     if (m instanceof Bulldozer) m.leve = 0;
     if (m instanceof Grue) Object.assign(m, { fleche: 0.6, portee: 12, crochet: 9 });
@@ -372,6 +374,8 @@ export class Parc {
     const { monde } = this;
     avancerZone(dt);
     for (const c of this.circuits) c.suivre();
+    if (CHATEAU) this.lierVoitures();
+    this.soignes = [];
     if (!monde.siege) monde.obstacles.forEach((o, k) => {
       const [x, y, vx, vy] = ou(o);
       if (this.slotsObstacles[k] >= 0 && (o.course || this.temps % 1 < dt)) monde.physics.drive(this.slotsObstacles[k], [x, y, o.taille[2] / 2], [0, 0, Math.sin(o.cap / 2), Math.cos(o.cap / 2)], [vx, vy, 0], [0, 0, 0]);
@@ -379,7 +383,14 @@ export class Parc {
     for (const [i, m] of this.tous.entries()) {
       const e = this.etats[i];
       // À l'abri un moment, il se répare
-      if (e.vie < 1 && this.temps - e.blesse > 4 && !e.feu) e.vie = Math.min(1, e.vie + dt * 0.08);
+      // (Là où il y a un garage, il ne se remet tout seul que de quoi y rentrer)
+      const seul = GARAGE.actif && i < ENGINS ? 0.35 : 1;
+      if (e.vie < seul && this.temps - e.blesse > 4 && !e.feu) e.vie = Math.min(seul, e.vie + dt * 0.08);
+      if (!e.mort && (i < ENGINS || monde.conduit(i)) && e.vie < 1 && auGarage(m.position.x, m.position.y)) this.soignes.push(i);
+      if (monde.maitre(i) && !e.mort && (e.vie < 1 || e.feu || e.gel) && auGarage(m.position.x, m.position.y)) {
+        e.vie = Math.min(1, e.vie + dt * GARAGE.soin);
+        e.feu = e.gel = 0;
+      }
       if (m instanceof Pieton && !this.present(i, m, e)) continue;
       const avant = this.boites(i).map((b) => b.au);
       const cap0 = m.heading;
@@ -478,12 +489,33 @@ export class Parc {
     return la;
   }
 
+  /** Le plein de la nitro (s), et ce qui revient par seconde. */
+  private reserve(): [number, number] {
+    if (!CHATEAU) return [ROQUETTE.duree, 0.3];
+    const plein = NITRO.duree[Math.min(2, AMELIORATIONS.booster)];
+    return [plein, plein / NITRO.recharge];
+  }
+  /** Les engins que le garage répare en ce moment. */
+  soignes: number[] = [];
+  /** La synergie : les paires de voitures reliées par l'arc, et la taille du groupe de chacune. */
+  liens: [number, number][] = [];
+  groupes = new Map<number, number>();
+  private lierVoitures(): void {
+    const l = this.voitures.flatMap((c, i) => (this.monde.conduit(i) && !this.etats[i].mort ? [{ i, x: c.position.x, y: c.position.y, z: c.position.z, cap: c.heading, vite: c.velocity.length() }] : []));
+    ({ liens: this.liens, taille: this.groupes } = l.length > 1 ? relier(l, auPlus(AMELIORATIONS.synergie)) : { liens: [], taille: new Map<number, number>() });
+  }
+
   /** Une voiture : la conduite des autres jeux (conduite.ts), et ce qu'elle percute de la tour. */
   private voiture(i: number, c: Voiture, e: Etat, dt: number, k: Commandes): void {
     const conduite = this.monde.conduit(i);
     c.allumee = k.boost && c.roquette > 0;
     // Le booster acheté au château se recharge tout seul
-    if (DEHORS && AMELIORATIONS.booster && !k.boost) c.roquette = Math.min(ROQUETTE.duree, c.roquette + dt * 0.3);
+    const [plein, recharge] = this.reserve();
+    if (DEHORS && AMELIORATIONS.booster && !k.boost) c.roquette = Math.min(plein, c.roquette + dt * recharge);
+    c.poussee = CHATEAU ? NITRO.poussee[Math.min(2, AMELIORATIONS.booster)] : ROQUETTE.poussee;
+    const lies = this.groupes.get(i) ?? 0;
+    c.synergie = lies > 1 ? SYNERGIE.pousse[lies - 2] : 0;
+    c.plafond = lies > 1 ? SYNERGIE.plafond[lies - 2] : 0;
     c.gel = e.gel;
     const vite = Math.hypot(c.velocity.length(), c.vz);
     if (RIVIERE.actif) {
@@ -747,7 +779,7 @@ export class Parc {
       return true;
     }
     const r = reglageDe(f);
-    const { nets, voisins } = front(f, nez.toArray(), Math.round(r.blocs + (c.allumee ? r.roquette : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10)));
+    const { nets, voisins } = front(f, nez.toArray(), Math.round(r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10)));
     this.monde.frapper([...nets.map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.map((s): Coup => [t, s, 0, r.autour * COUP + AMELIORATIONS.chocs, 0, 0, 6])], i);
     this.monde.heurt(i, nez, v, false, 'gris');
     return true;
@@ -1190,9 +1222,9 @@ export class Parc {
     const e = this.etats[i];
     const r = (v: number) => Math.round(v * 1000) / 1000;
     const vals = [m.position.x, m.position.y, m.position.z, m.heading, m.velocity.x, m.velocity.y, e.vol ? e.vz || 0.01 : 0, m.yawRate];
-    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, e.vie, e.feu, e.gel, e.vitre, e.jet, this.equipe[i]);
+    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, e.vie, e.feu, e.gel, e.vitre, e.jet, this.equipe[i], m.etincelle + 4 * m.niveauTurbo);
     if (m instanceof Grue) vals.push(m.fleche, m.portee, m.crochet, m.tient);
-    if (m instanceof Bulldozer) vals.push(e.effort, m.leve);
+    if (m instanceof Bulldozer) vals.push(e.effort, m.leve, e.vie);
     if (m instanceof VoitureBelier) vals.push(e.vie, e.feu, e.gel, e.vitre, m.recul);
     if (m instanceof Pieton) vals.push(...m.vise);
     return e.mort > 0 ? { i, e: vals.map(r), m: r(e.mort - this.temps) } : { i, e: vals.map(r) };
@@ -1233,9 +1265,11 @@ export class Parc {
       if (jet !== e.jet && !tout) [1, 2, 4, 8].forEach((b, s) => jet & b && this.monde.jet(p.i, s));
       e.jet = jet;
       this.equipe[p.i] = v[16] ?? 0;
+      m.etincelle = (v[17] ?? 0) % 4;
+      m.niveauTurbo = Math.floor((v[17] ?? 0) / 4);
       m.auSol = !e.vol;
     } else if (m instanceof Grue) [m.fleche, m.portee, m.crochet, m.tient] = p.e.slice(8);
-    else if (m instanceof Bulldozer) [e.effort, m.leve] = p.e.slice(8);
+    else if (m instanceof Bulldozer) [e.effort, m.leve, e.vie] = p.e.slice(8);
     else if (m instanceof VoitureBelier) {
       const recul = p.e[12];
       [e.vie, e.feu, e.gel, e.vitre] = p.e.slice(8);

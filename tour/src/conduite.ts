@@ -35,6 +35,10 @@ export const TAILLE = [4.2, 1.9, 1.35];
 export const ASSIETTE = 0.7;
 /** La poussée de la roquette (m/s²) et sa durée (s) ; l'élan donné par une plaque de boost (m/s). */
 export const ROQUETTE = { poussee: 17, duree: 3 } as const;
+/** « Le jeu du château » : la petite nitro, à chaque niveau acheté : poussée (m/s²), durée (s) ; elle se recharge en `recharge` s. */
+export const NITRO = { poussee: [0, 9, 13], duree: [0, 1.3, 2.2], recharge: 7 } as const;
+/** Le dérapage tenu charge des étincelles : après combien de temps (s) chaque niveau, combien de temps pousse le turbo (s), et sa force (m/s²). */
+export const DERAPAGE = { paliers: [0.6, 1.4, 2.5], duree: [0.55, 0.9, 1.35], poussee: [12, 14, 16] } as const;
 export const ELAN = 13;
 /** Les propulseurs d'air : ce que donne une bouffée (m/s), le temps entre deux (s), combien par saut. */
 export const JET = { cote: 2.1, haut: 1.7, repos: 0.24, combien: 10 } as const;
@@ -283,6 +287,15 @@ export class Voiture {
   /** Roquette sur le toit : le carburant qui reste (s), 0 sans roquette ; allumée ou non. */
   roquette = 0;
   allumee = false;
+  /** Ce que donne la nitro ou la roquette (m/s²) ; ce que pousse la synergie, et jusqu'à quelle allure (m/s). */
+  poussee: number = ROQUETTE.poussee;
+  synergie = 0;
+  plafond = 40;
+  /** Le dérapage : depuis quand il charge (s), les étincelles gagnées (0 à 3), le turbo qui reste (s), son niveau. */
+  private charge = 0;
+  etincelle = 0;
+  turbo = 0;
+  niveauTurbo = 0;
   /** Prise dans la glace : 0 (non) à 1 (elle se traîne). */
   gel = 0;
   /** Sur la rampe vrillée : laquelle, où (m), à quelle allure (m/s). */
@@ -426,9 +439,40 @@ export class Voiture {
       this.roquette = Math.max(0, this.roquette - dt);
       const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
       f.y = Math.max(0, f.y);
-      b.velocity.vadd(f.scale(ROQUETTE.poussee * dt), b.velocity);
+      b.velocity.vadd(f.scale(this.poussee * dt), b.velocity);
     }
+    if (this.synergie && k.gaz > 0 && this.auSol && this.velocity.length() < this.plafond) b.velocity.vadd(b.quaternion.vmult(new CANNON.Vec3(0, 0, 1)).scale(this.synergie * dt), b.velocity);
+    if (CHATEAU) this.charger(dt, k);
   }
+  /** Un vrai dérapage tenu charge des étincelles ; quand la voiture se remet droite, elles partent en turbo. */
+  private charger(dt: number, k: Pilotage): void {
+    const b = this.corps;
+    const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
+    const [vx, vz] = [b.velocity.x, b.velocity.z];
+    const v = Math.hypot(vx, vz);
+    const angle = v > 1 ? Math.abs(Math.asin(Math.max(-1, Math.min(1, (vx * f.z - vz * f.x) / v)))) : 0;
+    const glisse = this.auSol && v > 7 && angle > 0.2 && Math.abs(k.tourne) > 0.1 && k.gaz > 0;
+    if (this.turbo > 0) {
+      this.turbo = Math.max(0, this.turbo - dt);
+      f.y = Math.max(0, f.y);
+      b.velocity.vadd(f.scale(DERAPAGE.poussee[this.niveauTurbo - 1] * dt), b.velocity);
+      if (!this.turbo) this.niveauTurbo = 0;
+    }
+    if (glisse) {
+      this.charge += dt;
+      this.perdu = 0;
+      this.etincelle = DERAPAGE.paliers.filter((t) => this.charge > t).length;
+      return;
+    }
+    if (!this.charge) return;
+    this.perdu += dt;
+    // (Un petit creux ne coupe pas le dérapage)
+    if (this.auSol && this.perdu < 0.18) return;
+    if (!this.auSol && this.perdu < 0.8) return;
+    if (this.etincelle && k.gaz > 0 && v > 5) [this.niveauTurbo, this.turbo] = [this.etincelle, DERAPAGE.duree[this.etincelle - 1]];
+    this.charge = this.etincelle = 0;
+  }
+  private perdu = 0;
   /** Sur la rampe vrillée, elle suit le ruban comme sur un rail, et s'envole couchée sur le flanc. */
   private vriller(dt: number, k: Pilotage): boolean {
     if (!this.ruban) {
@@ -439,7 +483,7 @@ export class Voiture {
     if (!r) return false;
     const b = this.corps;
     const L = RAMPE.long;
-    r.vit += (k.gaz * 7 * (1 - 0.6 * this.gel) - 1.2 + (this.allumee && this.roquette > 0 ? ROQUETTE.poussee : 0)) * dt;
+    r.vit += (k.gaz * 7 * (1 - 0.6 * this.gel) - 1.2 + (this.allumee && this.roquette > 0 ? this.poussee : 0)) * dt;
     if (this.allumee) this.roquette = Math.max(0, this.roquette - dt);
     r.v = Math.max(-1.3, Math.min(1.3, r.v * Math.exp(-dt * 1.5) + k.tourne * 1.4 * dt));
     r.u += (r.vit * dt) / Math.hypot(1, r.rampe.pente);
@@ -605,7 +649,8 @@ export class Voiture {
     this.object.position.z += ASSIETTE;
     this.object.quaternion.slerpQuaternions(this.qAvant, this.q, alpha);
     this.mesh.animer(this.roll, this.steer, this.revs, this.freine, this.gear < 0);
-    this.fusee.visible = this.roquette > 0;
+    // (La petite nitro du château sort des pots : pas de fusée sur le toit)
+    this.fusee.visible = this.roquette > 0 && !CHATEAU;
   }
   point(x: number, y: number, z: number): THREE.Vector3 {
     return new THREE.Vector3(x, y, z).applyQuaternion(this.object.quaternion).add(this.object.position);
