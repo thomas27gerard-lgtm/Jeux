@@ -70,6 +70,9 @@ nature.percute = (k, x, y, vite) => {
   sons.arbre(Math.max(0, 1 - Math.hypot(view.camera.position.x - x, view.camera.position.y - y) / 110), force);
   if (k === monEngin) secousse = Math.max(secousse, 0.2 + 0.3 * force);
 };
+const proche = (x: number, y: number) => 1 / (1 + Math.hypot(view.camera.position.x - x, view.camera.position.y - y) / 12);
+nature.coupe = (_, x, y, n) => sons.faucher(proche(x, y), Math.min(1, n / 14));
+nature.patauge = (_, x, y, v) => sons.patauger(proche(x, y), Math.min(1, v / 24));
 carnage.onEcrase = (i, at, v) => {
   sons.craquer(distance(at));
   if (i === monEngin) secousse = Math.max(secousse, Math.min(0.5, 0.2 + v / 90));
@@ -287,7 +290,10 @@ function construire(n: number, p: number): void {
   if (campagne.object.visible !== !!ce.siege) {
     campagne.object.visible = !!ce.siege;
     labo.installer(!!ce.siege);
-    view.setFloor(ce.siege ? solDePlaine() : solDuLabo(), 0.5);
+    if (ce.siege) {
+      const [couleur, rugueux] = solDePlaine();
+      view.setFloor(couleur, 0.9, rugueux);
+    } else view.setFloor(solDuLabo(), 0.5);
   }
   bouclier.object.visible = !ce.siege;
   reglerPlateau(ce.tourne ?? 0);

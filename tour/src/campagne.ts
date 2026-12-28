@@ -5,12 +5,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { abs, float, fwidth, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize, positionLocal, positionWorld, smoothstep, time, uniform, vec3 } from 'three/tsl';
 import { FORT } from './batiments.ts';
 import { PLAINE } from './carte.ts';
-import { faucheEn } from './nature.ts';
+import { faucheEn, useEn } from './nature.ts';
 import { TROU } from './trou.ts';
 
 type N = ReturnType<typeof float>;
 /** L'herbe, six chemins vers le château, un grand rond de terre autour. */
-export function solDePlaine(): unknown {
+export function solDePlaine(): [unknown, unknown] {
   const p = positionWorld.xy;
   const q = p.sub(vec3(FORT.x, FORT.y, 0).xy);
   const aa = max(length(fwidth(p)), float(0.004));
@@ -37,7 +37,15 @@ export function solDePlaine(): unknown {
   chemin = max(chemin, smoothstep(float(TROU.demi + 13), float(TROU.demi + 8), length(p.sub(vec3(tx, ty, 0).xy)).add(flou))) as unknown as N;
   chemin = max(chemin, smoothstep(float(27), float(20), length(p.sub(vec3(304, FORT.y - 2, 0).xy)).add(flou))) as unknown as N;
   c = mix(c, mix(terre, vec3(0.46, 0.4, 0.32), cailloux.mul(0.55)), chemin);
-  return c;
+  // À force de passages : la terre à nu, puis la boue, sombre et mouillée
+  const use = (useEn(p) as N).add(moyen.sub(0.5).mul(0.16)).add(fin.mul(0.1));
+  const vrai = smoothstep(float(0.02), float(0.12), useEn(p) as N);
+  c = mix(c, terre.mul(0.8), smoothstep(float(0.2), float(0.38), use).mul(vrai));
+  const boue = smoothstep(float(0.48), float(0.78), use).mul(vrai) as unknown as N;
+  const flaque = smoothstep(float(0.52), float(0.68), mx_noise_float(vec3(p.mul(0.9), 21)).mul(0.5).add(0.5)).mul(boue);
+  c = mix(c, mix(vec3(0.085, 0.052, 0.028), vec3(0.13, 0.085, 0.048), moyen).mul(fin.mul(0.5).add(1)), boue);
+  c = mix(c, vec3(0.045, 0.036, 0.03), flaque.mul(0.8));
+  return [c, mix(mix(float(0.92), float(0.42), boue), float(0.08), flaque)];
 }
 
 export class Campagne {

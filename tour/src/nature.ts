@@ -111,12 +111,18 @@ const FORMES = () => [
 // ------------------------------------------------------------------ l'herbe
 /** Le carré d'herbe autour de l'œil (m), sa hauteur (m), les touffes selon la qualité. */
 const CARRE = 104;
-const HAUT = 0.54;
+const HAUT = 0.8;
+/** Les fleurs, selon la qualité. */
+const FLEURS = { high: 15000, medium: 8000, low: 3000 } as Record<string, number>;
+/** Coquelicot, marguerite, bleuet, bouton d'or : leurs pétales. */
+const PETALES = [0xe0220f, 0xf6f1e4, 0x3f5fe0, 0xffc713];
 const TOUFFES = { high: 90000, medium: 42000, low: 16000 } as Record<string, number>;
 /** La carte de ce qui est fauché : tant de points pour tant de mètres. */
 const POINTS = 2048;
 const ETENDUE = 700;
 const ENGINS_MAX = 8;
+/** Les brins, les pétales et les mottes en l'air. */
+const VOLANTS = 1500;
 
 /** Le bruit qui ourle les chemins, et la terre : comme `solDePlaine`, sans le grain fin (on est dans les sommets). */
 function terreNoeud(p: N): N {
@@ -137,6 +143,22 @@ const carte = new Uint8Array(POINTS * POINTS);
 const carteTex = new THREE.DataTexture(carte, POINTS, POINTS, THREE.RedFormat, THREE.UnsignedByteType);
 carteTex.minFilter = carteTex.magFilter = THREE.LinearFilter;
 carteTex.needsUpdate = true;
+/** Le sol usé par les passages : 0 l'herbe, puis la terre, 1 la boue. Une carte plus grosse, renvoyée moins souvent. */
+const CASES = 1024;
+const usure = new Uint8Array(CASES * CASES);
+const usureTex = new THREE.DataTexture(usure, CASES, CASES, THREE.RedFormat, THREE.UnsignedByteType);
+usureTex.minFilter = usureTex.magFilter = THREE.LinearFilter;
+usureTex.needsUpdate = true;
+export const useEn = (p: N): N => (texture(usureTex, p.div(ETENDUE).add(0.5)) as N).level(0).r;
+/** La boue sous une roue (0 à 1), pour la conduite. */
+export function boueEn(x: number, y: number): number {
+  const [i, j] = [Math.floor((x / ETENDUE + 0.5) * CASES), Math.floor((y / ETENDUE + 0.5) * CASES)];
+  if (i < 0 || j < 0 || i >= CASES || j >= CASES) return 0;
+  return Math.max(0, Math.min(1, (usure[j * CASES + i] / 255 - 0.45) / 0.4));
+}
+/** Où poussent les fleurs, par grandes taches (-1 à 1), et lesquelles : pareil sur la carte graphique et ici. */
+const champ = (x: number, y: number) => Math.sin(x * 0.061 + 1.3 * Math.sin(y * 0.047)) * Math.sin(y * 0.073 + 1.7 * Math.sin(x * 0.039));
+const coquelicots = (x: number, y: number) => Math.sin(x * 0.031 + y * 0.043 + 2);
 /** Ce qui est fauché en `p` (0 à 1). */
 export const faucheEn = (p: N): N => (texture(carteTex, p.div(ETENDUE).add(0.5)) as N).level(0).r;
 
@@ -169,6 +191,12 @@ export class Nature {
   readonly soleil = uniform(new THREE.Vector3(0.5, 0.8, 0.3).normalize());
   readonly lueur = uniform(new THREE.Color(1, 0.8, 0.5));
   private readonly herbe: THREE.Mesh<THREE.InstancedBufferGeometry>;
+  private readonly fleurs: THREE.Mesh<THREE.InstancedBufferGeometry>;
+  private useSale = false;
+  private quandUse = 0;
+  /** Un engin fauche (combien d'herbe d'un coup), ou patauge dans la boue. */
+  coupe: (k: number, x: number, y: number, combien: number) => void = () => {};
+  patauge: (k: number, x: number, y: number, vite: number) => void = () => {};
   private readonly rect = uniformArray(Array.from({ length: ENGINS_MAX }, () => new THREE.Vector4(0, 0, 1, 0)));
   private readonly demi = uniformArray(Array.from({ length: ENGINS_MAX }, () => new THREE.Vector4(-1, -1, 0, 0)));
   private sale = false;
@@ -183,13 +211,14 @@ export class Nature {
   private readonly foule: { i: THREE.InstancedMesh; k: number; m: THREE.Matrix4; t: number; ux: number; uy: number }[] = [];
   /** Un engin vient de percuter un arbre (m/s). */
   percute: (k: number, x: number, y: number, vite: number) => void = () => {};
-  private readonly brins: { p: THREE.Vector3; v: THREE.Vector3; t: number; r: number; motte: boolean }[] = [];
+  private readonly brins: { p: THREE.Vector3; v: THREE.Vector3; t: number; r: number; motte: boolean; petale: boolean }[] = [];
   private readonly volants: THREE.InstancedMesh;
   private brin = 0;
 
   constructor() {
     this.planter();
     this.herbe = this.pousser();
+    this.fleurs = this.fleurir();
     // ---- les traces
     const g = new THREE.PlaneGeometry(1, 1);
     this.infos = new THREE.InstancedBufferAttribute(new Float32Array(TRACES * 4), 4);
@@ -203,14 +232,14 @@ export class Nature {
     this.traces.receiveShadow = true;
     this.traces.renderOrder = 1;
     // ---- les brins et les mottes qui volent
-    this.volants = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.05, 0.24), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), 420);
+    this.volants = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.05, 0.24), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), VOLANTS);
     this.volants.frustumCulled = false;
-    for (let k = 0; k < 420; k++) {
-      this.brins.push({ p: new THREE.Vector3(0, 0, -9), v: new THREE.Vector3(), t: 0, r: k, motte: false });
+    for (let k = 0; k < VOLANTS; k++) {
+      this.brins.push({ p: new THREE.Vector3(0, 0, -9), v: new THREE.Vector3(), t: 0, r: k, motte: false, petale: false });
       this.volants.setColorAt(k, new THREE.Color(0x5f8f2c));
       this.volants.setMatrixAt(k, new THREE.Matrix4().makeTranslation(0, 0, -9));
     }
-    this.object.add(this.herbe, this.traces, this.volants);
+    this.object.add(this.herbe, this.fleurs, this.traces, this.volants);
     this.object.visible = false;
   }
 
@@ -233,6 +262,89 @@ export class Nature {
     });
   }
 
+  /** Ce qui est couché ou fauché en `p` (0 à 1) : sous un engin (et juste derrière), tout de suite ; la carte suit. */
+  private couche(p: N): N {
+    let couche: N = max(faucheEn(p), smoothstep(float(0.1), float(0.3), useEn(p)));
+    for (let k = 0; k < ENGINS_MAX; k++) {
+      const r: N = this.rect.element(k);
+      const d: N = p.sub(r.xy);
+      const u: N = d.x.mul(r.z).add(d.y.mul(r.w));
+      const v: N = d.y.mul(r.z).sub(d.x.mul(r.w));
+      const h: N = this.demi.element(k);
+      couche = max(couche, smoothstep(float(0), float(-0.25), max(abs(u.add(h.z)).sub(h.x), abs(v).sub(h.y))));
+    }
+    return couche;
+  }
+  /** Les fleurs : une tige, cinq pétales en coupe plus ou moins ouverte, un cœur. Par taches, coquelicots en tête. */
+  private fleurir(): THREE.Mesh<THREE.InstancedBufferGeometry> {
+    // [x, y, z, quoi : 0 la tige, 1 un pétale, 2 le cœur]
+    const pts: number[] = [];
+    const w = 0.014;
+    for (const [c, s] of [[1, 0], [0, 1]]) for (const [u, z] of [[-w, 0], [w, 0], [w, 1], [-w, 0], [w, 1], [-w, 1]]) pts.push(u * c, u * s, z, 0);
+    for (let k = 0; k < 5; k++) {
+      const pt = (a: number, r: number) => {
+        const t = (k / 5) * Math.PI * 2 + a;
+        pts.push(Math.cos(t) * r, Math.sin(t) * r, r * r, 1);
+      };
+      for (const [a, r] of [[0, 0.08], [-0.6, 0.72], [0, 1], [0, 0.08], [0, 1], [0.6, 0.72]]) pt(a, r);
+    }
+    for (let k = 0; k < 5; k++) for (const j of [0, 1, 2]) {
+      const t = ((k + (j === 2 ? 1 : 0)) / 5) * Math.PI * 2;
+      pts.push(j ? Math.cos(t) * 0.27 : 0, j ? Math.sin(t) * 0.27 : 0, j ? 0.1 : 0.26, 2);
+    }
+    const nb = pts.length / 4;
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nb * 3).map((_, k) => pts[Math.floor(k / 3) * 4 + (k % 3)]), 3));
+    g.setAttribute('quoi', new THREE.BufferAttribute(new Float32Array(nb).map((_, k) => pts[4 * k + 3]), 1));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nb * 3).map((_, k) => (k % 3 === 2 ? 1 : 0)), 3));
+    const n = FLEURS.high;
+    const semis = new Float32Array(n * 4).map(() => Math.random());
+    g.setAttribute('semis', new THREE.InstancedBufferAttribute(semis, 4));
+    g.instanceCount = n;
+    const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.75 });
+    const s: N = attribute('semis', 'vec4');
+    const quoi: N = attribute('quoi', 'float');
+    const l: N = positionGeometry;
+    const oeil: N = (cameraPosition as N).xy;
+    const rel: N = fract(s.xy.sub(oeil.div(CARRE)).add(0.5)).sub(0.5).mul(CARRE);
+    const p: N = oeil.add(rel);
+    const loin: N = length(rel);
+    const tache: N = sin(p.x.mul(0.061).add(sin(p.y.mul(0.047)).mul(1.3))).mul(sin(p.y.mul(0.073).add(sin(p.x.mul(0.039)).mul(1.7))));
+    const rouge: N = sin(p.x.mul(0.031).add(p.y.mul(0.043)).add(2)).mul(0.35).add(0.5);
+    // Une touffe de la même sorte : un tirage par carré de 1,6 m, un peu mélangé
+    const tirage: N = fract(sin(dot(p.div(1.6).floor(), vec2(12.99, 78.23))).mul(4375.85)).mul(0.8).add(s.w.mul(0.2));
+    const sorte: N = varying(select(tirage.lessThan(rouge), float(0), select(s.w.lessThan(0.4), float(1), select(s.w.lessThan(0.7), float(2), float(3)))));
+    const la: N = smoothstep(float(-0.25), float(0.55), tache.add(s.z.sub(0.5).mul(0.7)))
+      .mul(float(1).sub(terreNoeud(p)))
+      .mul(smoothstep(float(CARRE / 2), float(CARRE * 0.4), loin))
+      .mul(float(1).sub(this.couche(p)));
+    const haut: N = s.w.mul(0.32).add(0.66).mul(smoothstep(float(0.35), float(0.6), la));
+    const vague: N = sin(p.x.mul(0.11).add(p.y.mul(0.07)).add(time.mul(1.5))).mul(0.5).add(0.5);
+    const balance: N = vec2(0.8, 0.45).mul(vague.mul(vague).mul(0.3).add(sin(time.mul(2.3).add(s.z.mul(40))).mul(0.07)).add(0.06));
+    // Le coquelicot est grand et en coupe ; la marguerite, à plat
+    const taille: N = select(sorte.lessThan(0.5), float(0.17), select(sorte.lessThan(1.5), float(0.13), float(0.105))).mul(s.z.mul(0.4).add(0.8)).mul(loin.mul(0.012).add(1));
+    const coupe: N = select(sorte.lessThan(0.5), float(0.75), select(sorte.lessThan(1.5), float(0.08), float(0.45)));
+    const a: N = s.z.mul(37);
+    const xy: N = vec2(l.x.mul(cos(a)).sub(l.y.mul(sin(a))), l.x.mul(sin(a)).add(l.y.mul(cos(a))));
+    const tige: N = vec3(p.add(xy.mul(loin.mul(0.03).add(1))).add(balance.mul(l.z.mul(l.z)).mul(haut)), l.z.mul(haut));
+    // (La tête penche un peu vers l'œil : on voit ses couleurs de loin)
+    const vers: N = rel.div(loin.max(0.5)).negate();
+    const bas: N = dot(xy, vers).mul(-0.5);
+    const tete: N = vec3(p.add(balance.mul(haut)).add(xy.mul(taille)), haut.add(select(quoi.lessThan(1.5), l.z.mul(coupe), l.z).add(bas).mul(taille)));
+    m.positionNode = mix(vec3(0, 0, -50), select(quoi.lessThan(0.5), tige, tete), step(float(0.05), haut)) as N;
+    m.normalNode = normalize((cameraViewMatrix as N).mul(vec4(normalize(vec3(xy.mul(0.35).add(vers.mul(0.4)), 1)), 0)).xyz) as N;
+    const ton = (h: number): N => vec3(...new THREE.Color(h).toArray());
+    const petale: N = select(sorte.lessThan(0.5), ton(PETALES[0]), select(sorte.lessThan(1.5), ton(PETALES[1]), select(sorte.lessThan(2.5), ton(PETALES[2]), ton(PETALES[3])))).mul(l.z.mul(0.35).add(0.75));
+    const coeur: N = select(sorte.lessThan(0.5), ton(0x1a1210), select(sorte.lessThan(1.5), ton(0xf2b010), ton(0x4a3208)));
+    const teinte: N = varying(select(quoi.lessThan(0.5), vec3(0.09, 0.2, 0.04), select(quoi.lessThan(1.5), petale, coeur)));
+    m.colorNode = teinte as N;
+    // Le soleil au travers des pétales
+    m.emissiveNode = teinte.mul(vec3(this.lueur as N)).mul(varying(select(quoi.lessThan(0.5), float(0.02), float(0.16)))) as N;
+    const o = new THREE.Mesh(g, m);
+    o.frustumCulled = false;
+    o.receiveShadow = true;
+    return o;
+  }
   private pousser(): THREE.Mesh<THREE.InstancedBufferGeometry> {
     // Une touffe : cinq brins en éventail, trois triangles chacun
     const [pos, brin]: number[][] = [[], []];
@@ -266,20 +378,11 @@ export class Nature {
     const rel: N = fract(s.xy.sub(oeil.div(CARRE)).add(0.5)).sub(0.5).mul(CARRE);
     const p: N = oeil.add(rel);
     const loin: N = length(rel);
-    // Sous un engin (et juste derrière), l'herbe est couchée tout de suite : la carte suit un peu après
-    let couche: N = faucheEn(p);
-    for (let k = 0; k < ENGINS_MAX; k++) {
-      const r: N = this.rect.element(k);
-      const d: N = p.sub(r.xy);
-      const u: N = d.x.mul(r.z).add(d.y.mul(r.w));
-      const v: N = d.y.mul(r.z).sub(d.x.mul(r.w));
-      const h: N = this.demi.element(k);
-      couche = max(couche, smoothstep(float(0), float(-0.25), max(abs(u.add(h.z)).sub(h.x), abs(v).sub(h.y))));
-    }
+    const couche: N = this.couche(p);
     const gros: N = mx_noise_float(vec3(p.mul(0.021), 1)).mul(0.5).add(0.5);
     const touffu: N = mx_noise_float(vec3(p.mul(0.33), 9)).mul(0.5).add(0.5);
     const reste: N = float(1).sub(terreNoeud(p)).mul(smoothstep(float(CARRE / 2), float(CARRE * 0.36), loin));
-    const haut: N = b.z.mul(s.z.mul(0.5).add(0.65)).mul(touffu.mul(0.75).add(0.5)).mul(HAUT).mul(smoothstep(float(0.02), float(0.4), reste)).mul(float(1).sub(couche.mul(0.86)));
+    const haut: N = b.z.mul(s.z.mul(0.5).add(0.65)).mul(touffu.mul(0.75).add(0.5)).mul(HAUT).mul(smoothstep(float(0.02), float(0.4), reste)).mul(float(1).sub(couche.mul(0.985)));
     // Le vent : de grandes vagues qui traversent le champ, et un frisson par touffe
     const vague: N = sin(p.x.mul(0.11).add(p.y.mul(0.07)).add(time.mul(1.5))).mul(0.5).add(0.5);
     const frisson: N = sin(time.mul(3.1).add(s.w.mul(40)).add(p.x)).mul(0.12);
@@ -354,17 +457,18 @@ export class Nature {
     const creux: N = smoothstep(float(0.0), fond.mul(-0.8), h);
     const terre: N = mix(vec3(0.3, 0.215, 0.125), vec3(0.085, 0.055, 0.032), creux);
     m.colorNode = terre as N;
-    m.roughnessNode = mix(float(0.95), float(0.42), creux.mul(force)) as N;
+    m.roughnessNode = mix(float(0.95), float(0.42), creux.mul(force.min(1))) as N;
     const bout: N = smoothstep(large.mul(0.5), large.mul(0.5).sub(0.16), abs(a0));
     const grain: N = mx_noise_float(vec3(positionWorld.xy.mul(5), 2)).mul(0.5).add(0.5);
-    m.opacityNode = bout.mul(mix(max(creux, smoothstep(float(0.01), float(0.05), h).mul(0.75)), float(1), creux)).mul(mix(grain.mul(0.5).add(0.35), float(0.96), force)) as N;
+    m.opacityNode = bout.mul(mix(max(creux, smoothstep(float(0.01), float(0.05), h).mul(0.75)), float(1), creux)).mul(mix(grain.mul(0.5).add(0.35), float(0.96), force.min(1))) as N;
     return m;
   }
 
   /** Un champ tout neuf. */
   neuve(): void {
     carte.fill(0);
-    carteTex.needsUpdate = true;
+    usure.fill(0);
+    carteTex.needsUpdate = usureTex.needsUpdate = true;
     this.avant.length = this.bouts.length = 0;
     this.suivante = 0;
     this.traces.count = 1;
@@ -373,6 +477,7 @@ export class Nature {
   }
   regler(qualite: string): void {
     this.herbe.geometry.instanceCount = TOUFFES[qualite] ?? TOUFFES.medium;
+    this.fleurs.geometry.instanceCount = FLEURS[qualite] ?? FLEURS.medium;
   }
 
   image(dt: number, temps: number, engins: Roulant[]): void {
@@ -393,10 +498,20 @@ export class Nature {
         return;
       }
       if (d > 0.2) {
-        this.faucher(e, d, c, s);
+        this.faucher(e, d, c, s, k);
+        this.user(e, d, c, s);
         [a.x, a.y] = [e.x, e.y];
       }
-      const terre = terreEn(e.x, e.y);
+      const boue = boueEn(e.x, e.y);
+      const terre = Math.max(terreEn(e.x, e.y), boue);
+      if (boue > 0.25 && e.vite > 3) {
+        this.patauge(k, e.x, e.y, e.vite);
+        // La boue gicle des deux côtés
+        for (let n = Math.random() * dt * e.vite * (e.genre ? 14 : 7) * boue; n > Math.random(); n--) {
+          const cote = Math.random() < 0.5 ? 1 : -1;
+          this.jeter(e.x - c * e.long * 0.3 - s * e.voie * cote, e.y - s * e.long * 0.3 + c * e.voie * cote, c - s * cote * 0.8, s + c * cote * 0.8, e.vite, true, 0.2, 0x2a1a0e);
+        }
+      }
       for (const j of [0, 1]) this.creuser(2 * k + j, e.x - c * e.long * 0.3 - s * e.voie * (j ? 1 : -1), e.y - s * e.long * 0.3 + c * e.voie * (j ? 1 : -1), e.roue, e.genre);
       // Les roues arrachent des mottes dans la terre
       if (terre > 0.4 && e.vite > (e.genre ? 1.5 : 9) && Math.random() < dt * e.vite * (e.genre ? 3 : 0.9)) this.jeter(e.x - c * 1.6 - s * e.voie * (Math.random() < 0.5 ? 1 : -1), e.y - s * 1.6 + c * e.voie, c, s, e.vite, true);
@@ -406,6 +521,11 @@ export class Nature {
       this.sale = false;
       this.quandCarte = temps;
       carteTex.needsUpdate = true;
+    }
+    if (this.useSale && temps - this.quandUse > 0.2) {
+      this.useSale = false;
+      this.quandUse = temps;
+      usureTex.needsUpdate = true;
     }
     this.voler(dt);
     this.trembler(dt);
@@ -439,7 +559,7 @@ export class Nature {
       f.i.instanceMatrix.needsUpdate = true;
     }
   }
-  private faucher(e: Roulant, d: number, c: number, s: number): void {
+  private faucher(e: Roulant, d: number, c: number, s: number, k: number): void {
     const pas = ETENDUE / POINTS;
     let coupe = 0;
     for (let u = -e.long / 2; u < -e.long / 2 + d + pas; u += pas * 0.7)
@@ -453,10 +573,36 @@ export class Nature {
       }
     if (!coupe) return;
     this.sale = true;
-    if (terreEn(e.x, e.y) < 0.4) for (let n = Math.min(5, coupe * 0.5); n > 0; n--) {
+    if (terreEn(e.x, e.y) > 0.4) return;
+    this.coupe(k, e.x, e.y, coupe);
+    // Les brins et les pétales s'envolent en gerbe, de l'avant et sur les côtés
+    const fleuri = Math.max(0, champ(e.x, e.y) + 0.25);
+    const rouge = 0.5 + 0.35 * coquelicots(e.x, e.y);
+    for (let n = Math.min(14, coupe * 0.9); n > 0; n--) {
       const v = (Math.random() - 0.5) * e.large;
-      this.jeter(e.x + c * e.long * 0.4 - s * v, e.y + s * e.long * 0.4 + c * v, c, s, e.vite, false);
+      const cote = (2 * v) / e.large;
+      const fleur = Math.random() < fleuri * 0.9;
+      const u = e.long * (0.45 - 0.5 * Math.random());
+      this.jeter(e.x + c * u - s * v, e.y + s * u + c * v, c * 0.7 - s * cote * 0.5, s * 0.7 + c * cote * 0.5, e.vite, false, 0.5, fleur ? PETALES[Math.random() < rouge ? 0 : 1 + Math.floor(Math.random() * 3)] : undefined);
     }
+  }
+  /** Chaque passage use le sol : beaucoup sous les roues, un peu sous la caisse, bien plus avec les gros engins. */
+  private user(e: Roulant, d: number, c: number, s: number): void {
+    const pas = ETENDUE / CASES;
+    const demi = Math.max(e.roue, pas * 0.55);
+    for (let v = -e.large / 2; v <= e.large / 2; v += pas * 0.6) {
+      const dose = (Math.abs(Math.abs(v) - e.voie) < demi ? [46, 95, 70][e.genre] : [9, 26, 14][e.genre]) * (0.75 + 0.5 * Math.random());
+      const n = Math.max(1, Math.ceil(d / (pas * 0.6)));
+      for (let k = 0; k < n; k++) {
+        const u = -e.long * 0.3 + (d * k) / n;
+        const [i, j] = [Math.floor((e.x + c * u - s * v) / pas + CASES / 2), Math.floor((e.y + s * u + c * v) / pas + CASES / 2)];
+        if (i < 0 || j < 0 || i >= CASES || j >= CASES) continue;
+        // (Une case reçoit la dose d'un passage quand l'engin l'a parcourue en entier ; elle sert à deux files voisines)
+        const plus = dose * 0.6 * (d / n / pas);
+        usure[j * CASES + i] = Math.min(255, usure[j * CASES + i] + Math.floor(plus + Math.random()));
+      }
+    }
+    this.useSale = true;
   }
   private creuser(k: number, x: number, y: number, roue: number, genre: number): void {
     const de = this.bouts[k];
@@ -477,7 +623,7 @@ export class Nature {
       const m = new THREE.Matrix4().makeRotationZ(cap).scale(new THREE.Vector3(PAS * 1.02, LARGE[genre], 1));
       m.setPosition(mx, my, 0.014);
       this.traces.setMatrixAt(i, m);
-      this.infos.setXYZW(i, this.longs[k] % 1000, cap, roue, 2 * genre + (genre ? 0.7 + 0.3 * terreEn(mx, my) : 0.4 + 0.6 * terreEn(mx, my)));
+      this.infos.setXYZW(i, this.longs[k] % 1000, cap, roue, 2 * genre + Math.min(1.9, (genre ? 0.7 + 0.3 * terreEn(mx, my) : 0.4 + 0.6 * terreEn(mx, my)) + 0.8 * boueEn(mx, my)));
       this.traces.instanceMatrix.addUpdateRange(i * 16, 16);
       this.infos.addUpdateRange(i * 4, 4);
       this.traces.count = Math.max(this.traces.count, i + 1);
@@ -488,28 +634,30 @@ export class Nature {
     this.traces.instanceMatrix.needsUpdate = this.infos.needsUpdate = true;
   }
   private readonly teinte = new THREE.Color();
-  private jeter(x: number, y: number, c: number, s: number, vite: number, terre: boolean, haut = 0.25): void {
+  private jeter(x: number, y: number, c: number, s: number, vite: number, terre: boolean, haut = 0.25, teinte?: number): void {
     const i = (this.brin = (this.brin + 1) % this.brins.length);
     const b = this.brins[i];
     b.p.set(x, y, haut);
     const arriere = terre ? -0.25 : 0.35;
     b.v.set(c * vite * arriere + (Math.random() - 0.5) * 5, s * vite * arriere + (Math.random() - 0.5) * 5, 2 + Math.random() * (2 + vite * 0.09));
     b.motte = terre;
-    b.t = haut > 1 ? 2.2 : 1.1;
-    this.volants.setColorAt(i, terre ? this.teinte.setHex(0x5b4027) : this.teinte.setHSL(0.24 + Math.random() * 0.05, 0.55, 0.3 + Math.random() * 0.15));
+    b.petale = !terre && teinte !== undefined;
+    b.t = b.petale ? 2.4 + Math.random() : haut > 1 ? 2.2 : 1.3;
+    this.volants.setColorAt(i, teinte !== undefined ? this.teinte.setHex(teinte) : terre ? this.teinte.setHex(0x5b4027) : this.teinte.setHSL(0.24 + Math.random() * 0.05, 0.55, 0.3 + Math.random() * 0.15));
     this.volants.instanceColor!.needsUpdate = true;
   }
   private voler(dt: number): void {
     const [m, q, e] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Euler()];
-    const [un, motte] = [new THREE.Vector3(1, 1, 1), new THREE.Vector3(2, 0.4, 1)];
+    const [un, motte, petale] = [new THREE.Vector3(1.1, 1.5, 1), new THREE.Vector3(3, 0.6, 1), new THREE.Vector3(2.6, 0.55, 1)];
     this.brins.forEach((b, k) => {
       if (b.t <= 0) return;
       b.t -= dt;
-      b.v.z -= 9.8 * dt;
-      b.v.multiplyScalar(Math.exp(-dt * 1.2));
+      // (Un pétale retombe en voletant)
+      b.v.z -= (b.petale ? 3.6 : 9.8) * dt;
+      b.v.multiplyScalar(Math.exp(-dt * (b.petale ? 1.9 : 1.2)));
       b.p.addScaledVector(b.v, dt);
       if (b.t <= 0 || b.p.z < 0) [b.t, b.p.z] = [0, -9];
-      this.volants.setMatrixAt(k, m.compose(b.p, q.setFromEuler(e.set(b.r + b.t * 9, b.r * 2 + b.t * 7, b.r)), b.motte ? motte : un));
+      this.volants.setMatrixAt(k, m.compose(b.p, q.setFromEuler(e.set(b.r + b.t * 9, b.r * 2 + b.t * 7, b.r)), b.motte ? motte : b.petale ? petale : un));
     });
     this.volants.instanceMatrix.needsUpdate = true;
   }

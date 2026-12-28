@@ -872,10 +872,11 @@ export class CityRenderer {
   }
 
   /** (Démolition à 6) The ground painted by `colour` (a node of the world position), as rough as `rough`. */
-  setFloor(colour: unknown, rough: number): void {
+  setFloor(colour: unknown, rough: number, roughNode: unknown = null): void {
     const material = this.groundMaterial!;
     material.colorNode = colour as THREE.Node<'color'>;
     material.roughness = rough;
+    material.roughnessNode = roughNode as THREE.Node<'float'> | null;
     material.needsUpdate = true;
   }
 

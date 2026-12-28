@@ -9,7 +9,7 @@ import * as THREE from 'three/webgpu';
 import { Vehicle } from '../../cascade/src/vehicle.js';
 import { DEHORS, HALL } from './carte.ts';
 import { PENTE, RAMPE, type Rampe, torsion } from './engins.ts';
-import { terreEn } from './nature.ts';
+import { boueEn, terreEn } from './nature.ts';
 import { Dummy } from './mannequin.ts';
 import { REDRESSE } from './modeles.ts';
 import { type City, raycast, VOXEL } from './moteur/world.ts';
@@ -370,8 +370,8 @@ export class Voiture {
     this.circuit.dedans = profondeur(this.position.x, this.position.y) > 0 || (this.position.z > ZONE.bas + ZONE.haut - 0.4 && profondeur(this.position.x, this.position.y, 4) > 0);
     b.collisionFilterMask = (this.engagee ? G_FIXE : G_FIXE | G_RAMPE) | (this.circuit.dedans ? 0 : G_BOUCLIER);
     const glace = this.glisse;
-    // (La terre du château glisse un peu plus que l'herbe)
-    this.controle.surface = glace ? 0.36 : (1 - 0.5 * this.derive) * (DEHORS ? 1 - 0.2 * terreEn(this.position.x, this.position.y) : 1);
+    // (La terre du château glisse un peu plus que l'herbe, et la boue bien plus)
+    this.controle.surface = glace ? 0.36 : (1 - 0.5 * this.derive) * (DEHORS ? 1 - Math.max(0.2 * terreEn(this.position.x, this.position.y), 0.42 * boueEn(this.position.x, this.position.y)) : 1);
     this.controle.simulate({ th: k.gaz * (1 - 0.6 * this.gel), brake: 0, hand: k.frein ? (k.gaz > 0 && conduite ? 0 : 1) : 0, steer: k.tourne, idleBrake: k.gaz === 0 && !k.frein ? (conduite ? 70 : 900) : 0, neutral: !conduite }, dt);
     this.tenir(dt, k);
     // La glace colle aux roues : elle n'avance presque plus

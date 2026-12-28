@@ -329,6 +329,24 @@ export class Sounds {
     this.tone(0.22 * near * fort, 150 + 60 * Math.random(), 70 + 30 * Math.random(), 0.7 + 0.5 * Math.random(), 'sawtooth');
     this.rumble(0.35 * near * fort, 900, 90, 0.5, 0.05);
   }
+  private coupeA = 0;
+  private boueA = 0;
+  /** L'herbe fauchée : des froissements serrés, chacun à sa hauteur et de sa longueur, un « fouich » de temps en temps. */
+  faucher(near: number, force: number): void {
+    const t = this.ctx?.currentTime ?? 0;
+    if (t < this.coupeA || near < 0.08) return;
+    this.coupeA = t + 0.045 + Math.random() * 0.075;
+    const grand = Math.random() < 0.16;
+    this.hiss((grand ? 0.17 : 0.1) * near * (0.45 + 0.55 * force), grand ? 1100 + 900 * Math.random() : 2600 + 3600 * Math.random(), grand ? 0.22 + 0.16 * Math.random() : 0.05 + 0.09 * Math.random(), grand ? 0.05 : 0.008);
+  }
+  /** La boue : des « splotch » graves et mouillés, jamais les mêmes. */
+  patauger(near: number, force: number): void {
+    const t = this.ctx?.currentTime ?? 0;
+    if (t < this.boueA || near < 0.08) return;
+    this.boueA = t + 0.07 + Math.random() * 0.13;
+    this.hiss(0.13 * near * (0.4 + 0.6 * force), 380 + 700 * Math.random(), 0.08 + 0.12 * Math.random(), 0.015);
+    if (Math.random() < 0.45) this.tone(0.1 * near * (0.4 + force), 210 + 190 * Math.random(), 70 + 50 * Math.random(), 0.07 + 0.07 * Math.random(), 'sine');
+  }
   /** Une voiture dans un arbre : le bois, et les feuilles qui tombent. */
   arbre(near: number, force: number): void {
     if (near < 0.03) return;
