@@ -219,9 +219,9 @@ export class MoteurSon {
     if (s.rapport > this.rapport && this.rapport > 0 && s.gaz > 0.2 && v8) {
       this.coupe = 0.11;
       this.coup(0.5, 'lowpass', 2600, 160, 0.13, 0.03);
-      if (this.pression > 0.35) this.coup(0.22 * this.pression, 'bandpass', 3800, 1500, 0.24, 0.02);
+      if (this.pression > 0.35) this.coup(0.16 * this.pression, 'lowpass', 1300, 350, 0.24, 0.02);
     } else if (this.gaz > 0.6 && s.gaz < 0.2 && v8) {
-      if (this.pression > 0.35) this.coup(0.26 * this.pression, 'bandpass', 4200, 1300, 0.34);
+      if (this.pression > 0.35) this.coup(0.18 * this.pression, 'lowpass', 1400, 300, 0.34);
       if (s.tours > 3200) this.claque = 0.9;
     }
     this.rapport = s.rapport;
@@ -249,8 +249,8 @@ export class MoteurSon {
     this.voile.frequency.setTargetAtTime((v8 ? 1500 + 2200 * haut + gaz * (3200 + 6000 * haut) : 380 + 900 * gaz + 500 * haut) * sourd * (s.dedans ? (v8 ? 0.8 : 0.55) : 1), t, 0.045);
     this.admission.f.frequency.setTargetAtTime(420 + 1500 * haut, t, 0.05);
     this.admission.g.gain.setTargetAtTime(gaz * (0.05 + 0.17 * haut) * (v8 ? 0.45 : 1), t, 0.05);
-    this.turbo.o.frequency.setTargetAtTime(v8 ? 2600 + 5200 * this.pression : 1700 + 1400 * this.pression, t, 0.08);
-    this.turbo.g.gain.setTargetAtTime((v8 ? 0.006 : 0.018) * this.pression ** 2, t, 0.06);
+    this.turbo.o.frequency.setTargetAtTime(v8 ? 700 + 900 * this.pression : 1700 + 1400 * this.pression, t, 0.08);
+    this.turbo.g.gain.setTargetAtTime((v8 ? 0.004 : 0.018) * this.pression ** 2, t, 0.06);
     const vent = lisse(s.vitesse, 8, 55);
     this.vent.f.frequency.setTargetAtTime(300 + 900 * vent, t, 0.1);
     this.vent.g.gain.setTargetAtTime(0.3 * vent ** 1.6 * (s.dedans ? 0.7 : 1), t, 0.1);

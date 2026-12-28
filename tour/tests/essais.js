@@ -139,3 +139,39 @@ window.pret = async () => {
   await new Promise((r) => setTimeout(r, 800));
   jeu.siege.recharges.fill(1e9);
 };
+/** Répète des sauts sur la rampe `k` (décalés de côté) jusqu'à ce que la tour `t` tombe : ce qui est creusé après chacun. */
+window.siegeDe = async (t, k, max = 8, sec = 5.5) => {
+  const l = [];
+  for (let n = 0; n < max && !jeu.abattues().includes(t); n++) {
+    await saut(k, 50, sec);
+    l.push(Math.round(100 * jeu.creuse(t)));
+    if (jeu.creuse(t) >= 1) await va(6);
+  }
+  return [l.join(' '), jeu.abattues().join(), jeu.ARBRE.phase, jeu.mesures().gravats];
+};
+/** Un saut sur la petite rampe mobile, posée à `d` m de (x, y), en arrivant du cap `cap` avec `recul` m d'élan : hauteurs vues en chemin. */
+window.mini = async (x, y, d, cap = Math.PI, recul = 45, sec = 8, i = 0) => {
+  const r = jeu.parc.remorques[0], [c, s] = [Math.cos(cap), Math.sin(cap)];
+  r.place(x - c * d, y - s * d, cap);
+  jeu.placer(i, x - c * (d + recul), y - s * (d + recul), cap, 0);
+  const l = [];
+  let suivant = -2;
+  await va(sec, () => {
+    const m = jeu.parc.tous[i], av = (m.position.x - x) * c + (m.position.y - y) * s + d;
+    if (av > suivant && av > -3) l.push([Math.round(av), +m.position.z.toFixed(1)]), (suivant = av + 3);
+    const e = Math.atan2(Math.sin(cap - m.heading), Math.cos(cap - m.heading)), k = (m.position.x - x) * -s + (m.position.y - y) * c;
+    jeu.force.set(i, { tourne: Math.max(-1, Math.min(1, e * 3 - k * 0.25)), frein: av > d + 8, boost: false, a: 0, b: 0, cap: 0, gaz: av > d ? 0 : 1 });
+  });
+  jeu.force.delete(i);
+  const m = jeu.parc.tous[i].position;
+  return [l.join(' '), m.x | 0, m.y | 0, +m.z.toFixed(1), jeu.abattues().join(), jeu.ARBRE.phase];
+};
+/** « Le jeu du château » : droit au niveau 2, jusqu'à l'étape `p`, sans rien jouer. */
+window.etape = async (p) => {
+  jeu.aller(1); await new Promise((r) => setTimeout(r, 5000)); jeu.place(0); await va(0.5); jeu.siege.recharges.fill(1e9);
+  jeu.crediter(3000);
+  for (let k = 2; k <= p; k++) jeu.passerPhase(k, true);
+  jeu.acheter(15); jeu.acheter(8); await va(1);
+  return jeu.ARBRE.phase;
+};
+window.cr = () => [...jeu.city.fragiles].filter(([, f]) => f.tour).map(([i]) => Math.round(100 * jeu.creuse(i))).join('/');

@@ -5,12 +5,6 @@ import { type Genre, MoteurSon, preparerV8 } from '../moteurson.ts';
 // low-pass with a sub-bass thump; the hammer a short knock; the blaster a falling chirp; a
 // collapse a long low rumble. Quieter and duller with distance.
 
-/** A tyre's squeal: its oscillators (their pitch as a share of the squeal's, their wave, and how loud). */
-const SQUEAL: [number, OscillatorType, number][] = [
-  [1, 'sawtooth', 0.5],
-  [1.012, 'square', 0.3],
-  [1.5, 'sawtooth', 0.2],
-];
 
 export class Sounds {
   private ctx: AudioContext | null = null;
@@ -21,12 +15,14 @@ export class Sounds {
   /** Your own suit's sounds, beside the master (its own volume), muffled less: heard through the suit, not the hull. */
   private suit: GainNode | null = null;
   private suitFilter: BiquadFilterNode | null = null;
-  /** The tyres' screech: its tone's oscillators, the hiss and the scrub, their levels set each frame they slide. */
-  private screech: {
+  /** The recorded slide playing now (one of three, never the same twice running), and when it was last asked for. */
+  private glisse: {
+    k: number;
     out: GainNode;
-    oscillators: { o: OscillatorNode; ratio: number }[];
-    hissLevel: GainNode;
-    scrubLevel: GainNode;
+    lp: BiquadFilterNode;
+    src: AudioBufferSourceNode;
+    ton: number;
+    vu: number;
   } | null = null;
   /** The jets' rush: one looping noise, its level and band set each frame they fire. */
   private jets: { band: BiquadFilterNode; gain: GainNode } | null = null;
@@ -330,7 +326,7 @@ export class Sounds {
   private charger(): void {
     const { ctx } = this;
     if (!ctx) return;
-    for (const [nom, n] of [['choc', 2], ['os', 2], ['chair', 4], ['cri', 7], ['cheval', 4], ['corde', 3], ['siffle', 5], ['toc', 4], ['verre', 3], ['embrase', 3], ['glace', 4], ['degel', 2], ['cor', 3], ['cloche', 1], ['piece', 3], ['bois', 3]] as const) {
+    for (const [nom, n] of [['choc', 2], ['os', 2], ['chair', 4], ['cri', 7], ['cheval', 4], ['corde', 3], ['siffle', 5], ['toc', 4], ['verre', 3], ['embrase', 3], ['glace', 4], ['degel', 2], ['cor', 3], ['cloche', 1], ['piece', 3], ['bois', 3], ['glisse', 3]] as const) {
       const l: AudioBuffer[] = [];
       this.banque.set(nom, l);
       for (let k = 1; k <= n; k++) fetch(`./sons/${nom}${k}.wav`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((b) => l.push(b)).catch(() => {});
@@ -469,78 +465,38 @@ export class Sounds {
   }
 
   /**
-   * Tyres screeching (`amount` 0..1; call each frame they slide). Rubber stick-slipping on tarmac sings: a buzzy,
-   * harmonic tone (a few detuned oscillators, their pitch jittering at random, not a smooth wobble), chattering in
-   * level as the tread grips and lets go, roughened by a little distortion, brightest round 2.6 kHz; under it the
-   * hiss of the rubber and the low scrub. Harder slides are higher, louder and rougher. Unless called again it dies
-   * away by itself.
+   * Tyres sliding (`amount` 0..1; call each frame they do): a recording of a car sliding on dirt, soft and low, a
+   * different one each time; duller on grass (`herbe`). Unless called again it dies away by itself.
    */
-  skid(amount: number): void {
+  skid(amount: number, herbe = false): void {
     const { ctx } = this;
-    if (!ctx || !this.master || !this.noise) return;
-    if (!this.screech) {
+    if (!ctx || !this.master) return;
+    const t = ctx.currentTime;
+    const boucles = this.banque.get('glisse') ?? [];
+    if (!this.glisse || t - this.glisse.vu > 0.5) {
+      if (!boucles.length) return;
+      this.glisse?.src.stop(t + 0.1);
+      let k = Math.floor(Math.random() * boucles.length);
+      if (k === this.glisse?.k) k = (k + 1) % boucles.length;
+      const src = ctx.createBufferSource();
+      src.buffer = boucles[k];
+      src.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 0.4;
       const out = ctx.createGain();
       out.gain.value = 0;
-      out.connect(this.master);
-      const noise = (lowpass: number) => {
-        const n = ctx.createBufferSource();
-        n.buffer = this.noise;
-        n.loop = true;
-        n.start(0, Math.random() * 2);
-        const f = ctx.createBiquadFilter();
-        f.type = 'lowpass';
-        f.frequency.value = lowpass;
-        n.connect(f);
-        return f;
-      };
-      // The tone: detuned oscillators whose pitch jitters (slow noise into their frequency)
-      const tone = ctx.createGain();
-      const jitter = noise(30);
-      const oscillators = SQUEAL.map(([ratio, type, level]) => {
-        const o = ctx.createOscillator();
-        o.type = type;
-        const g = ctx.createGain();
-        g.gain.value = level;
-        o.connect(g).connect(tone);
-        const depth = ctx.createGain();
-        depth.gain.value = 900 * ratio;
-        jitter.connect(depth).connect(o.frequency);
-        o.start();
-        return { o, ratio };
-      });
-      // The chatter: its level fluttering fast and at random as the tread grips and lets go
-      const chatter = ctx.createGain();
-      chatter.gain.value = 0.55;
-      const flutter = ctx.createGain();
-      flutter.gain.value = 6;
-      noise(120).connect(flutter).connect(chatter.gain);
-      // Rough, then brightest round 2.6 kHz (no rumble in the tone, no fizz above it)
-      const rough = ctx.createWaveShaper();
-      rough.curve = Float32Array.from({ length: 1024 }, (_, i) => Math.tanh(((i / 1023) * 2 - 1) * 2.5));
-      const body = ctx.createBiquadFilter();
-      body.type = 'bandpass';
-      body.frequency.value = 2600;
-      body.Q.value = 0.8;
-      tone.connect(chatter).connect(rough).connect(body).connect(out);
-      // The rubber's hiss and the scrub
-      const hiss = ctx.createBiquadFilter();
-      hiss.type = 'bandpass';
-      hiss.frequency.value = 3000;
-      hiss.Q.value = 0.7;
-      const hissLevel = ctx.createGain();
-      noise(20000).connect(hiss).connect(hissLevel).connect(out);
-      const scrubLevel = ctx.createGain();
-      noise(240).connect(scrubLevel).connect(out);
-      this.screech = { out, oscillators, hissLevel, scrubLevel };
+      src.connect(lp).connect(out).connect(this.master);
+      src.start(t, Math.random() * boucles[k].duration);
+      this.glisse = { k, out, lp, src, ton: 0.86 + 0.2 * Math.random(), vu: t };
     }
-    const t = ctx.currentTime;
-    const { out, oscillators, hissLevel, scrubLevel } = this.screech;
-    out.gain.cancelScheduledValues(t);
-    out.gain.setTargetAtTime(0.06 + 0.07 * amount, t, 0.05);
-    out.gain.setTargetAtTime(0, t + 0.06, 0.1);
-    for (const { o, ratio } of oscillators) o.frequency.setTargetAtTime((1400 + 400 * amount) * ratio, t, 0.08);
-    hissLevel.gain.setTargetAtTime(0.15 + 0.3 * amount, t, 0.05);
-    scrubLevel.gain.setTargetAtTime(0.5 + 0.5 * amount, t, 0.05);
+    const g = this.glisse;
+    g.vu = t;
+    g.src.playbackRate.setTargetAtTime(g.ton * (herbe ? 0.72 : 0.88) * (0.92 + 0.14 * amount), t, 0.12);
+    g.lp.frequency.setTargetAtTime((herbe ? 700 : 1100) + (herbe ? 700 : 1100) * amount, t, 0.1);
+    g.out.gain.cancelScheduledValues(t);
+    g.out.gain.setTargetAtTime(0.15 + 0.5 * amount, t, 0.07);
+    g.out.gain.setTargetAtTime(0, t + 0.08, 0.14);
   }
 
   /**

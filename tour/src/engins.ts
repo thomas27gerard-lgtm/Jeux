@@ -2,6 +2,7 @@
 // s'allonge, crochet), les rampes de saut et le mannequin de crash test (le joueur à pied). Le bulldozer et la grue
 // sont les modèles 3D des autres jeux (modeles.ts) ; sans eux, ceux en cubes prennent leur place.
 import * as THREE from 'three/webgpu';
+import { CHATEAU } from './jeu.ts';
 import { uniform } from 'three/tsl';
 import { hazardTex, textTex } from './textures.ts';
 import { Dummy } from './mannequin.ts';
@@ -608,7 +609,7 @@ export class Rampe {
 }
 
 /** La remorque mini-rampe : la barre d'attelage devant (m), et jusqu'où elle envoie une voiture (m). */
-export const REMORQUE = { long: 5.5, large: 3, haut: 1.4, barre: 1.1, saut: 3.8 } as const;
+export const REMORQUE = { long: 5.5, large: 3, haut: 1.4, barre: 1.1, saut: CHATEAU ? 4.8 : 3.8 } as const;
 /** De l'essieu de la voiture au milieu de la remorque : le crochet, puis la barre et la moitié du plateau. */
 const CROCHET = 2.15;
 const BARRE = REMORQUE.barre + REMORQUE.long / 2;

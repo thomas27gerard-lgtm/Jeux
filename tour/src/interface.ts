@@ -35,7 +35,7 @@ export class Interface {
     if (code) $<HTMLInputElement>('code').value = code.toUpperCase();
     this.niveau = Math.min(NIVEAUX.length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
     if (CHATEAU) {
-      document.querySelector('#boutique small')!.innerHTML = '<kbd>1</kbd> ou <kbd>2</kbd> acheter &nbsp;<kbd>B</kbd> fermer';
+      document.querySelector('#boutique small')!.innerHTML = '<kbd>1</kbd> à <kbd>3</kbd> acheter &nbsp;<kbd>B</kbd> fermer';
       document.title = 'Le jeu du château';
       document.body.classList.add('chateau');
       for (const h of document.querySelectorAll('#menu h1, #loader h1')) h.textContent = 'Le jeu du château';
@@ -210,6 +210,7 @@ export class Interface {
   }
   ouvrirBoutique(or: number, ouvre = !this.boutique): void {
     $('boutique').classList.toggle('cache', !ouvre);
+    if (!ouvre) this.apercu(null);
     if (ouvre) document.exitPointerLock?.(), this.etal(or);
   }
   /** L'arbre : une colonne par phase, les cases reliées ; fermée tant que sa phase n'est pas atteinte. */
@@ -229,12 +230,35 @@ export class Interface {
               const n = touches.indexOf(k) + 1;
               const genre = [a.apres !== undefined ? 'suite' : '', achats[k] ? 'prise' : '', non === 'plein' ? 'plein' : non ? 'fermee' : q! <= or ? 'peut' : ''].join(' ');
               const pas = a.sansFin ? '' : `<em>${a.prix.map((_, j) => `<u class="${j < achats[k] ? 'oui' : ''}"></u>`).join('')}</em>`;
-              return `<button type="button" data-k="${k}" class="${genre}"><i>${non === 'phase' ? '🔒' : a.signe}</i><span><b>${a.nom}</b><small>${a.dit}</small>${pas}</span><strong>${n && !non ? `<kbd>${n}</kbd>` : ''}${non === 'plein' ? '✓' : non === 'phase' ? '' : q}</strong></button>`;
+              return `<button type="button" data-k="${k}" class="${genre}"><i>${non === 'phase' ? '🔒' : a.signe}</i><span><b>${a.nom}</b><small>${a.dit}</small>${pas}</span><strong>${n && !non ? `<kbd>${n}</kbd>` : ''}${non === 'plein' ? '✓' : non === 'phase' ? '' : q || 'gratuit'}</strong></button>`;
             })
             .join('')}</section>`;
         })
         .join('') + (CHATEAU ? '' : `<div class="roi ${ARBRE.phase === 5 ? 'ici' : ''}">👑 Phase 5 : le roi</div>`);
     [...$('articles').querySelectorAll<HTMLElement>('button')].forEach((b) => (b.onclick = () => (b.blur(), this.acheter(+b.dataset.k!))));
+    for (const b of $('articles').querySelectorAll<HTMLElement>('button')) {
+      const a = ARTICLES[+b.dataset.k!];
+      if (a.apercu) (b.onpointerenter = () => this.apercu(b, a)), (b.onpointerleave = () => this.apercu(null));
+    }
+    this.apercu(null);
+  }
+  /** À côté de la case survolée : une scène en boucle qui montre à quoi ça sert, et une phrase. */
+  private apercu(b: HTMLElement | null, a?: (typeof ARTICLES)[number]): void {
+    const p = $('apercu');
+    const film = p.querySelector('video')!;
+    p.classList.toggle('cache', !b);
+    if (!b || !a?.apercu) return film.pause();
+    if (!film.src.endsWith(`/${a.apercu.film}.webm`)) film.src = `./apercus/${a.apercu.film}.webm`;
+    film.currentTime = 0;
+    void film.play().catch(() => {});
+    p.querySelector('b')!.textContent = a.nom;
+    p.querySelector('span')!.textContent = a.apercu.dit;
+    const [r, w, h] = [b.getBoundingClientRect(), p.offsetWidth, p.offsetHeight];
+    const droite = r.right + 14 + w < innerWidth;
+    const cote = droite || r.left - 14 - w > 0;
+    const x = droite ? r.right + 14 : cote ? r.left - 14 - w : (innerWidth - w) / 2;
+    const y = cote ? r.top + r.height / 2 - h / 2 : r.bottom + 10 + h < innerHeight ? r.bottom + 10 : r.top - 10 - h;
+    p.style.transform = `translate(${x}px,${Math.max(10, Math.min(innerHeight - h - 10, y))}px)`;
   }
   /** Les bandes noires, le temps d'une grosse cascade : on garde le volant. */
   cine(oui: boolean): void {

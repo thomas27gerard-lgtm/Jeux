@@ -1,6 +1,6 @@
 // Les autres bâtiments à démolir : la maison de briques, le château de glace, les tours jumelles. En cubes de 25 cm ;
-// Mat.Rouge : le métal, très solide ; Mat.Jaune : le point faible (carte.ts et casse.ts y peignent les croix).
-import { BLANC as CROIX, type Croix, PANNEAU, surCroix } from './casse.ts';
+// Mat.Rouge : le métal, très solide ; Mat.Jaune : le point faible (casse.ts le peint déjà abîmé).
+import type { Faible } from './casse.ts';
 import { CHATEAU, type Plan, PLANS } from './jeu.ts';
 import { Mat, type WorldBuilder } from './moteur/world.ts';
 
@@ -219,7 +219,8 @@ export function manege(w: WorldBuilder): void {
 }
 
 /** Le château : son milieu et sa demi-largeur (m), qui change d'un niveau à l'autre dans « Le jeu du château ». */
-export const FORT = { x: 0, y: 14, demi: 26 };
+/** (Au « Jeu du château », tout au fond de la carte : de quoi prendre de l'élan.) */
+export const FORT = { x: CHATEAU ? -80 : 0, y: 14, demi: 26 };
 /** Les deux avant-postes en bois, entre le campement et le château, et les cinq tours de guet autour (m). */
 export const AVANT = [[178, FORT.y + 16], [178, FORT.y - 16]] as const;
 export const RONDE = [30, 90, 150, 210, 330].map((a) => [Math.round(FORT.x + Math.cos((a * Math.PI) / 180) * 64), Math.round(FORT.y + Math.sin((a * Math.PI) / 180) * 64)] as const);
@@ -249,8 +250,8 @@ export const PORTE_I = 7;
 export const DONJON_I = 16;
 /** Ce qui penche avant de tomber, dans l'ordre de penche.ts (0 : rien) : les tours en bois, en pierre, du château, puis le donjon. */
 export const rangDe = (i: number): number => [...TOURS_PHASES.flat(), DONJON_I].indexOf(i) + 1;
-/** La croix blanche de chaque tour en pierre : elle regarde vers dehors, au-dessus de l'obsidienne ; celle du donjon, vers la porte, au ras du sol. */
-export function croixDe(i: number): Croix {
+/** Le point faible de chaque tour en pierre : il regarde vers dehors, au-dessus de l'obsidienne ; celui du donjon, vers la porte, au ras du sol. */
+export function faibleDe(i: number): Faible {
   if (i === DONJON_I) return { face: 0.25, z: 12, demi: 10, rayon: DONJON[0][2] };
   const [x, y] = i < 7 ? [TOURS[i].x, TOURS[i].y] : [RONDE[i - 19][0] - FORT.x, RONDE[i - 19][1] - FORT.y];
   return { face: Math.atan2(y, x), z: SOCLE + 9, demi: 8, rayon: i < 7 ? TOURS[i].r : 9 };
@@ -260,32 +261,40 @@ export const LA_PORTE = [29, 14] as const;
 /** Les tours en bois du niveau, et celles à abattre à chaque étape : `reglerPlan` les remplit. */
 export const BOIS: TourBois[] = [];
 export const TOURS_PHASES: number[][] = [];
-/** Le petit château d'un plan : ses morceaux [x, y (m), rayon, hauteur (cubes), vers où regarde sa croix (rad)], le donjon en dernier. */
-export const PETIT: { i: number; x: number; y: number; r: number; h: number; face: number; croix: Croix }[] = [];
+/** Le petit château d'un plan : ses morceaux [x, y (m), rayon, hauteur (cubes), vers où il regarde (rad)], le donjon en dernier. */
+export const PETIT: { i: number; x: number; y: number; r: number; h: number; face: number }[] = [];
 /** Les archers : [x, y, hauteur du sol où ils se tiennent] (m) ; et de quel bâtiment (city.buildings) chacun dépend. */
 export const ARCHERS: [number, number, number][] = [];
+/** (-1 : à pied, par terre.) */
 export const POSTE: number[] = [];
 /** Le genre de flèches de chaque archer. */
 export const TRAITS: Trait[] = [];
+/** La muraille fermée d'un petit château : à combien de cubes de ses tours, et sa hauteur (cubes) : une voiture au sol ne passe pas, un saut de rampe si. */
+const [ENCEINTE, MURAILLE] = [30, 12];
 /** Les tours et les archers du niveau : ceux d'un plan du « Jeu du château », ou ceux de « Spécial château ». */
 export function reglerPlan(plan?: Plan): void {
   for (const l of [BOIS, TOURS_PHASES, PETIT, ARCHERS, POSTE, TRAITS] as unknown[][]) l.length = 0;
   if (plan) {
     BOIS.push(...plan.tours.map(([x, y], i): TourBois => ({ x, y, i, archers: [0, 0] })));
     const [n, loin] = [plan.tours.length, 16 * plan.chateau.echelle];
-    FORT.demi = Math.round(loin + 2.5);
+    FORT.demi = Math.round(loin + ENCEINTE / 4);
     plan.chateau.tours.forEach((d, k) => {
       const a = (d * Math.PI) / 180;
       const face = Math.abs(d) > 120 ? a : 0.6 * a;
-      PETIT.push({ i: n + k, x: Math.round(4 * (FORT.x + Math.cos(a) * loin)) / 4, y: Math.round(4 * (FORT.y + Math.sin(a) * loin)) / 4, r: 10, h: 42, face, croix: { face, z: 26, demi: 8, rayon: 10 } });
+      PETIT.push({ i: n + k, x: Math.round(4 * (FORT.x + Math.cos(a) * loin)) / 4, y: Math.round(4 * (FORT.y + Math.sin(a) * loin)) / 4, r: 10, h: 42, face });
     });
-    PETIT.push({ i: n + PETIT.length, x: FORT.x, y: FORT.y, r: 12, h: 54, face: 0, croix: { face: 0, z: 9, demi: 8, rayon: 12 } });
+    PETIT.push({ i: n + PETIT.length, x: FORT.x, y: FORT.y, r: 12, h: 54, face: 0 });
     TOURS_PHASES.push(...plan.tours.map((_, i) => [i]), PETIT.map((t) => t.i));
     for (const [k, trait] of plan.archers) {
       const t = PETIT[k];
       ARCHERS.push([t.x + 1.7 * Math.cos(t.face), t.y + 1.7 * Math.sin(t.face), (t.h + 1) / 4]);
       POSTE.push(t.i);
       TRAITS.push(trait);
+    }
+    for (const [x, y] of plan.gardes) {
+      ARCHERS.push([x, y, 0]);
+      POSTE.push(-1);
+      TRAITS.push('normal');
     }
     return;
   }
@@ -467,7 +476,7 @@ const faiblesse = (m: number): readonly [number, number] => (PETIT.length ? [14,
 export const SOCLE_BOIS = 9;
 /** Quel modèle, et tourné de combien (rad), pour la tour `k` : ça change d'une partie à l'autre. */
 export function modeleDe(k: number, graine: number): [number, number] {
-  // (Au « Jeu du château », la plus simple : une grande croix côté camp, à la hauteur d'un saut lancé)
+  // (Au « Jeu du château », la plus simple, sans point faible : on la creuse où on veut)
   if (PETIT.length) return [1, 0];
   // Les deux du campement se prennent de face, avec les rampes déjà posées
   if (k < 2) return [(k + graine) % 2 ? 2 : 1, 0];
@@ -488,7 +497,7 @@ export function modeleDe(k: number, graine: number): [number, number] {
 }
 /**
  * Une tour de guet en bois. Un socle de pierre noire que rien ne casse, des morceaux de cette pierre plus haut, jamais aux
- * mêmes endroits, et un seul point faible, sous une croix blanche. Cinq modèles : 0, une brèche dans le socle ; 1, un flanc sous
+ * mêmes endroits, et un seul point faible, au bois déjà jaune. Cinq modèles : 0, une brèche dans le socle ; 1, un flanc sous
  * le premier étage ; 2, le gros mât du milieu, entre les pieds ; 3, le dos, côté château ; 4, tout en haut.
  */
 export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
@@ -519,13 +528,11 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
           continue;
         }
         const bande = z >= z0 && z <= z1;
-        // La croix blanche, étirée pour remplir le point faible
-        const croix = (u: number, demi: number) => (surCroix((u / demi) * 6, ((2 * (z - z0)) / (z1 - z0) - 1) * 6, 6) ? CROIX : PANNEAU);
         // La brèche traverse tout le socle : la voiture ressort de l'autre côté
         if (modele === 0 && bande && rond > 1.6 && ecartFace > Math.PI / 2 && Math.abs(Math.sin(a - face)) * rond < 7) continue;
         // Le mât du milieu tient les planchers ; au modèle 2, c'est lui le point faible
         if (rond < (modele === 2 && z < E1 ? 3.6 : 1.6)) {
-          if ((modele === 2 || modele === 0) && bande) put(x, y, z, Mat.Jaune, modele ? croix(Math.abs(x) > Math.abs(y) ? y : x, 3) : PANNEAU);
+          if ((modele === 2 || modele === 0) && bande) put(x, y, z, Mat.Jaune, CLAIR);
           else if (z < SOCLE_BOIS) put(x, y, z, Mat.Obsidienne, roche(a * 3, z));
           else put(x, y, z, Mat.Wood, SOMBRE);
           continue;
@@ -533,8 +540,8 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
         const e = z < SOCLE_BOIS ? 1.4 * (1 - z / SOCLE_BOIS) : 0;
         if (rond > R + 1 + e || rond < R - 1.4) continue;
         // Le point faible : un pan jaune, d'un seul côté
-        if (modele !== 2 && bande && ecartFace * R < 7) {
-          put(x, y, z, Mat.Jaune, croix(ecartFace * R, 6.5));
+        if (modele !== 2 && !PETIT.length && bande && ecartFace * R < 7) {
+          put(x, y, z, Mat.Jaune, tour % 3 ? CLAIR : BRUN);
           continue;
         }
         if (z < SOCLE_BOIS) {
@@ -546,7 +553,7 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
         const pierreIci = !PETIT.length && z > SOCLE_BOIS + 3 && !(z > z0 - 4 && z < z1 + 4 && ecartFace * R < 11) && alea(Math.floor(secteur + 0.5) % pieds, Math.floor(z / 7)) < 0.42;
         if (poteau) put(x, y, z, pierreIci ? Mat.Obsidienne : Mat.Wood, pierreIci ? roche(a * R, z) : SOMBRE);
         else if (rond > R + 0.4 || rond < R - 0.6) continue;
-        else if (modele === 1 || modele === 3 ? z < E1 : modele === 4 && z > E1) {
+        else if (modele === 1 || modele === 3 ? z < E1 || PETIT.length : modele === 4 && z > E1) {
           // Des planches serrées, une meurtrière ici et là
           if (z % 9 > 4 && z % 9 < 8 && tour % 6 === 0) continue;
           put(x, y, z, Mat.Wood, tour % 3 ? BRUN : z % 7 ? 0x6b4526 : SOMBRE);
@@ -576,7 +583,7 @@ export function tourDeGuet(w: WorldBuilder, x0: number, y0: number): void {
 
 /**
  * Le petit château d'un plan : des tours rondes et un donjon reliés par un mur bas, tout en pierre grise, sans obsidienne
- * ni porte ferrée (un passage ouvert vers le camp). Puis les murets du terrain.
+ * ni porte ferrée, derrière une muraille fermée que rien ne casse. Puis les murets du terrain.
  */
 export function petitChateau(w: WorldBuilder, plan: Plan): void {
   const [CX, CY] = [FORT.x * 4, FORT.y * 4];
@@ -586,32 +593,23 @@ export function petitChateau(w: WorldBuilder, plan: Plan): void {
     centre(w, Math.round(x0 * 4), Math.round(y0 * 4), R + 6, h + 46, (put, chaque) =>
       chaque(R + 6, R + 6, (x, y) => {
         fut(put, x, y, 0, 0, R, h, { nu: true, toit: donjon ? 20 : 14, graine: 2 + k * 1.7, teinte: TOITS[garde] });
-        // Une bannière rouge au-dessus de la croix
+        // Une bannière rouge
         const u = Math.atan2(Math.sin(Math.atan2(y, x) - face), Math.cos(Math.atan2(y, x) - face)) * R;
         if (Math.abs(Math.hypot(x, y) - R - 0.8) < 0.7 && Math.abs(u) < 3) for (let z = donjon ? 28 : 9; z < (donjon ? h - 6 : 16); z++) put(x, y, z, Mat.Plaster, Math.abs(u) < 0.9 ? DORE : DRAP);
       }),
     );
   });
-  // Le mur bas, d'une tour à la suivante : un arc par pan ; vers le camp, on passe
-  const loin = Math.round(64 * plan.chateau.echelle);
-  const angles = [...plan.chateau.tours].map((d) => (d + 360) % 360).sort((a, b) => a - b);
-  angles.forEach((de, k) => {
-    const a = angles[(k + 1) % angles.length] + (k + 1 === angles.length ? 360 : 0);
-    const porte = de < 360 && a > 360;
-    centre(w, CX, CY, loin + 4, 14, (put, chaque) =>
-      chaque(loin + 4, loin + 4, (x, y) => {
-        const r = Math.hypot(x, y);
-        if (Math.abs(r - loin) > 2.4) return;
-        let t = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-        if (t < de) t += 360;
-        const bord = ((9.5 / loin) * 180) / Math.PI;
-        if (t < de + bord || t > a - bord || (porte && Math.abs(y) < 11 && x > 0)) return;
-        const cran = Math.floor((t * loin * Math.PI) / 180 / 3) % 2;
-        for (let z = 0; z < 9; z++) if (Math.abs(r - loin) < (z < 3 ? 2.2 : 1.6)) put(x, y, z, Mat.Plaster, pierre(x, y, z));
-        if (Math.abs(r - loin) < 1.1) for (let z = 9; z < (cran ? 12 : 10); z++) put(x, y, z, Mat.Plaster, pierre(x, y, z));
-      }),
-    );
-  });
+  // La muraille : un anneau fermé tout autour du donjon et de ses tours, sans aucune ouverture
+  const loin = Math.round(64 * plan.chateau.echelle) + ENCEINTE;
+  centre(w, CX, CY, loin + 4, MURAILLE + 3, (put, chaque) =>
+    chaque(loin + 4, loin + 4, (x, y) => {
+      const r = Math.abs(Math.hypot(x, y) - loin);
+      if (r > 2.4) return;
+      const cran = Math.floor((Math.atan2(y, x) * loin) / 4 + 400) % 2;
+      for (let z = 0; z < MURAILLE; z++) if (r < (z < 4 ? 2.4 : 1.7)) put(x, y, z, Mat.Plaster, pierre(x, y, z));
+      if (r < 1.7 && cran) for (let z = MURAILLE; z < MURAILLE + 2; z++) put(x, y, z, Mat.Plaster, pierre(x, y, z));
+    }),
+  );
   for (const l of plan.murs) muret(w, l.map(([x, y]) => [x * 4, y * 4]));
 }
 /** Un muret de pierre à créneaux qui suit une ligne de points (cubes). */

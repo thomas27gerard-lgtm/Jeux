@@ -1,18 +1,18 @@
 // La règle de casse, la même partout au château : la matière dit combien c'est solide, la couleur dit combien c'est
-// abîmé (jaune, orange, rouge, puis ça casse, avec des fissures), et une grande croix blanche marque le point faible.
+// abîmé (jaune, orange, rouge, puis ça casse, avec des fissures). Un point faible est déjà jaune ou rouge. On creuse bloc par
+// bloc, du dehors vers le dedans : un choc n'abîme que ce qu'il touche.
 import { type City, type Fragile, Mat, type Solide, State } from './moteur/world.ts';
 
-/** Un coup normal vaut 3 points ; trop lent, 0 ; lancé par le booster ou un saut, le double. Le pare-chocs en ajoute. */
+/** Un choc casse net les blocs pris de plein fouet (`NET` ; `front`), et use leurs voisins de 3 points : une couleur pour le bois, une demie pour la pierre. Le pare-chocs en ajoute ; trop lent, rien. */
 export const COUP = 3;
+export const NET = 99;
 /** Sous cette vitesse (m/s), un choc n'abîme rien. */
 export const TROP_LENT = 9;
-/** Ce que chaque matière encaisse : le bois 3 coups, la pierre grise 6 (2, celle des petits châteaux : un bon saut) ; la pierre cerclée de métal, seulement la bombe, et la porte, le bélier. */
-export const SOLIDE: Record<Solide, number> = { bois: 3 * COUP, muret: 2 * COUP, pierre: 6 * COUP, metal: 3 * COUP, porte: 4 * COUP };
+/** Ce que chaque matière encaisse : le bois 3 coups, la pierre grise 6 (3, celle des petits châteaux) ; la pierre cerclée de métal, seulement la bombe, et la porte, le bélier. */
+export const SOLIDE: Record<Solide, number> = { bois: 3 * COUP, muret: 3 * COUP, pierre: 6 * COUP, metal: 3 * COUP, porte: 4 * COUP };
 /** Un morceau cassé pour de bon. */
 export const CASSE = 255;
 export const part = (f: Fragile, s: number): number => Math.min(1, f.niveaux[s] / SOLIDE[f.matieres[s]]);
-/** Combien de coups normaux il tient encore. */
-export const encore = (f: Fragile, s: number): number => Math.max(0, Math.ceil((SOLIDE[f.matieres[s]] - f.niveaux[s]) / COUP));
 /** Ce qu'abîme chaque genre de coup (parc.ts Coup) : 1 une voiture qui explose, 2 des débris qui tombent, 3 le bélier, 7 la voiture piégée. */
 export function force(genre: number, m: Solide, belier = 0): number {
   if (genre === 7) return m === 'porte' ? 0 : 99;
@@ -22,10 +22,6 @@ export function force(genre: number, m: Solide, belier = 0): number {
 }
 
 const [JAUNE, ORANGE, ROUGE] = [0xffcf1a, 0xf5760f, 0xd81a14];
-/** La croix, et le panneau sombre où elle est peinte. */
-export const [BLANC, PANNEAU] = [0xffffff, 0x33363d];
-/** Ce que la croix peint à (u, w) cubes de son milieu, `demi` étant la moitié de sa hauteur. */
-export const surCroix = (u: number, w: number, demi: number): boolean => Math.max(Math.abs(u), Math.abs(w)) <= demi && Math.abs(Math.abs(u) - Math.abs(w)) < 1.35;
 
 const alea = (x: number, y: number, z: number) => (Math.imul((x * 73856093) ^ (y * 19349663) ^ (z * 83492791), 2654435761) >>> 0) / 2 ** 32;
 /** Un bruit lisse, dont les lignes de niveau font les fissures. */
@@ -40,82 +36,150 @@ function bruit(x: number, y: number, z: number): number {
 export function abime(city: City, v: number, p: number): number {
   const base = city.base![v];
   if (p <= 0) return base;
-  // (La croix reste blanche : c'est son panneau qui change de couleur)
   const [x, y, z] = [0, 1, 2].map((a) => city.position[3 * v + a]);
   if (Math.abs(bruit(x * 1.1 + 40, y * 1.1 + 40, z * 1.1) - 0.5) < 0.012 + 0.055 * p) return 0x140d0a;
-  if (base === BLANC) return base;
   const teinte = p < 0.34 ? JAUNE : p < 0.67 ? ORANGE : ROUGE;
   const clair = (((base >> 16) & 255) * 0.3 + ((base >> 8) & 255) * 0.6 + (base & 255) * 0.1) / 255;
   const f = 0.62 + 0.42 * clair;
   return [16, 8, 0].reduce((n, d) => n | (Math.min(255, Math.round(((teinte >> d) & 255) * f)) << d), 0);
 }
 
-/** Où est la croix d'une tour en pierre : de quel côté (rad), à quelle distance de l'axe et à quelle hauteur est son milieu, sa demi-taille (cubes). */
-export interface Croix {
+/** Où est le point faible d'une tour en pierre : de quel côté (rad), à quelle distance de l'axe et à quelle hauteur est son milieu, sa demi-taille (cubes). */
+export interface Faible {
   face: number;
   z: number;
   demi: number;
   rayon: number;
 }
-/** Un bâtiment en pierre, découpé en morceaux de 3 m ; le premier est sa croix, ou sa grande porte. */
-export function decouperPierre(city: City, i: number, matiere: Solide, rang: number, coupe: number, croix?: Croix): Fragile {
-  const sections: number[][] = [[]];
-  const matieres: Solide[] = [croix ? matiere : 'porte'];
+/** Un bloc : sa hauteur et sa largeur, et l'épaisseur d'une couche (cubes). */
+const [BLOC, COUCHE] = [6, 4];
+interface Decoupe {
+  matiere: Solide;
+  rang: number;
+  coupe: number;
+  /** Une tour : son rayon (cubes), et la part d'une rangée à creuser pour qu'elle tombe. */
+  tour?: { rayon: number; seuil: number };
+  /** Ce qui est déjà abîmé, et de combien de points. */
+  faible?: (v: number, x: number, y: number, z: number) => boolean;
+  deja?: number;
+  /** De quel côté elle tombe, si rien ne le dit. */
+  face?: number;
+}
+/** Un bâtiment découpé en blocs de 1,5 m : en couches et en secteurs pour une tour, en cubes pour un mur. La grande porte est d'un seul tenant (le bloc 0). */
+export function decouper(city: City, i: number, { matiere, rang, coupe, tour, faible, deja = COUP, face = 0 }: Decoupe): Fragile {
+  const sections: number[][] = [];
+  const matieres: Solide[] = [];
+  const rangees: number[] = [];
+  const pleines: number[] = [];
+  const faibles: number[] = [];
   const de = new Map<number, number>();
   const numeros = new Map<string, number>();
   const b = city.buildings[i];
   const [x, y] = [(b.x0 + b.w / 2) / 4, (b.y0 + b.d / 2) / 4];
+  if (!tour && b.cells.some((v) => v >= 0 && city.material[v] === Mat.Porte)) {
+    numeros.set('porte', 0);
+    sections.push([]);
+    matieres.push('porte');
+    rangees.push(0);
+  }
   let rayon = 0;
   for (const v of b.cells) {
     if (v < 0) continue;
     const [dx, dy, z] = [(city.position[3 * v] - x) * 4, (city.position[3 * v + 1] - y) * 4, Math.floor(city.position[3 * v + 2] * 4)];
     const r = Math.hypot(dx, dy);
     rayon = Math.max(rayon, r / 4);
+    const rangee = Math.floor(z / BLOC);
+    pleines[rangee] = (pleines[rangee] ?? 0) + 1;
     if (city.material[v] === Mat.Obsidienne) continue;
+    const mou = !!faible?.(v, dx, dy, z);
+    if (mou && city.material[v] === Mat.Porte) city.material[v] = Mat.Plaster;
     const chene = city.material[v] === Mat.Porte;
-    let s = 0;
-    if (croix || !chene) {
-      const u = croix ? Math.atan2(Math.sin(Math.atan2(dy, dx) - croix.face), Math.cos(Math.atan2(dy, dx) - croix.face)) * r : 99;
-      const w = croix ? z - croix.z : 99;
-      if (croix && r > croix.rayon - 3.5 && r < croix.rayon + 6 && Math.abs(u) <= croix.demi + 0.5 && Math.abs(w) <= croix.demi) {
-        // (Peinte à même la pierre, et même sur les cercles de métal)
-        city.color[v] = surCroix(u, w, croix.demi) ? BLANC : PANNEAU;
-        city.material[v] = Mat.Plaster;
-      } else {
-        const cle = `${chene}${Math.floor((dx + 6) / 12)},${Math.floor((dy + 6) / 12)},${Math.floor((z - 2) / 12)}`;
-        s = numeros.get(cle) ?? 0;
-        if (!s) {
-          numeros.set(cle, (s = sections.length));
-          sections.push([]);
-          matieres.push(chene ? 'porte' : matiere);
-        }
-      }
+    let cle: string;
+    if (chene && !tour) cle = 'porte';
+    else if (tour) {
+      const couche = Math.max(0, Math.floor((tour.rayon + 1.5 - r) / COUCHE));
+      const n = r < 4 ? 1 : Math.max(4, Math.round((2 * Math.PI * (tour.rayon - COUCHE * couche)) / BLOC));
+      cle = `${mou}${chene}${couche},${Math.floor(((Math.atan2(dy, dx) - face) / (2 * Math.PI)) * n + 2 * n + 0.5) % n},${rangee}`;
+    } else cle = `${Math.floor((dx + 300) / BLOC)},${Math.floor((dy + 300) / BLOC)},${rangee}`;
+    let s = numeros.get(cle);
+    if (s === undefined) {
+      numeros.set(cle, (s = sections.length));
+      sections.push([]);
+      matieres.push(chene ? 'porte' : matiere);
+      rangees.push(rangee);
+      if (mou) faibles.push(s);
     }
     sections[s].push(v);
     de.set(v, s);
   }
-  const dir: [number, number] = croix ? [Math.cos(croix.face), Math.sin(croix.face)] : [1, 0];
-  return { sections, de, niveaux: new Uint8Array(sections.length), x, y, dir, coupe, rang, matieres, rayon, croix: !!croix };
+  const milieux = new Float32Array(3 * sections.length);
+  sections.forEach((l, s) => l.forEach((v) => [0, 1, 2].forEach((a) => (milieux[3 * s + a] += city.position[3 * v + a] / l.length))));
+  const niveaux = new Uint8Array(sections.length);
+  for (const s of faibles) niveaux[s] = deja;
+  return { sections, de, niveaux, x, y, dir: [Math.cos(face), Math.sin(face)], coupe, rang, matieres, rayon, tour: !!tour, faibles, rangees: Uint8Array.from(rangees), pleines, milieux, seuil: tour?.seuil ?? 1 };
+}
+/** Un mur que rien ne casse. */
+export const eternel = (city: City, i: number): Fragile => ({ ...decouper(city, i, { matiere: 'metal', rang: 0, coupe: 0 }), sections: [], de: new Map(), matieres: [], niveaux: new Uint8Array(0), rangees: new Uint8Array(0) });
+/** Les points faibles d'un château se voient dès le début : leurs blocs sont peints comme s'ils avaient déjà pris des coups. */
+export function peindreFaibles(city: City): void {
+  for (const f of city.fragiles!.values()) for (const s of f.faibles) for (const v of f.sections[s]) city.color[v] = abime(city, v, part(f, s));
+}
+/** (Moins on est nombreux, moins il faut creuser : une voiture par joueur.) */
+const EQUIPE = [0.7, 0.7, 0.85, 1, 1.15, 1.3, 1.4];
+/** À quel point une tour est creusée (à 1, elle tombe) : sa pire rangée, ou son point faible. */
+export function sape(f: Fragile, joueurs: number): number {
+  const perdu = f.pleines.map(() => 0);
+  let [mou, mous] = [0, 0];
+  for (const s of f.faibles) mous += f.sections[s].length;
+  f.niveaux.forEach((n, s) => {
+    if (n !== CASSE) return;
+    const l = f.sections[s].length;
+    perdu[f.rangees[s]] += l;
+    if (f.faibles.includes(s)) mou += l;
+  });
+  // (Les rangées maigres, au-dessus du toit, ne portent rien)
+  const gros = 0.25 * Math.max(...f.pleines.map((n) => n ?? 0));
+  return Math.max(mous ? mou / (0.95 * mous) : 0, ...perdu.map((n, r) => ((f.pleines[r] ?? 0) > gros ? n / f.pleines[r] / (f.seuil * EQUIPE[Math.min(6, joueurs)]) : 0)));
+}
+/**
+ * Ce qu'une voiture touche de plein fouet (`compte` : bloc, combien de cubes) en arrivant en (x, y, z) vers (dx, dy) : `n`
+ * blocs qui cassent net, puis leurs voisins sur la même face. Jamais ce qui est derrière.
+ */
+export function front(f: Fragile, compte: Map<number, number>, [x, y, z]: number[], [dx, dy]: number[], n: number): { nets: number[]; voisins: number[] } {
+  const la = (s: number) => [f.milieux[3 * s] - x, f.milieux[3 * s + 1] - y, f.milieux[3 * s + 2] - z];
+  const profond = (s: number) => la(s)[0] * dx + la(s)[1] * dy;
+  const loin = (s: number) => Math.hypot(la(s)[0] * -dy + la(s)[1] * dx, la(s)[2]);
+  const vus = [...compte.keys()];
+  const devant = Math.min(...vus.map(profond));
+  const nets = vus.filter((s) => profond(s) < devant + 1).sort((a, b) => loin(a) - loin(b)).slice(0, n);
+  const voisins: number[] = [];
+  const fond = Math.max(...nets.map(profond)) + 1;
+  for (let s = 0; s < f.niveaux.length; s++) {
+    if (f.niveaux[s] >= SOLIDE[f.matieres[s]] || nets.includes(s) || profond(s) > fond) continue;
+    if (nets.some((o) => Math.hypot(f.milieux[3 * s] - f.milieux[3 * o], f.milieux[3 * s + 1] - f.milieux[3 * o + 1], f.milieux[3 * s + 2] - f.milieux[3 * o + 2]) < 2)) voisins.push(s);
+  }
+  return { nets, voisins };
+}
+/** Elle tombera du côté où on l'a creusée. */
+export function verser(city: City, f: Fragile): void {
+  let [dx, dy] = [0, 0];
+  f.niveaux.forEach((n, s) => {
+    if (n !== CASSE) return;
+    for (const v of f.sections[s]) {
+      dx += city.position[3 * v] - f.x;
+      dy += city.position[3 * v + 1] - f.y;
+    }
+  });
+  const l = Math.hypot(dx, dy);
+  if (l > 1) f.dir = [dx / l, dy / l];
 }
 
-/** Les autres niveaux : le point faible y porte les mêmes croix blanches, sur des planches. */
-export function peindreCroix(city: City): void {
-  for (const b of city.buildings) {
-    const jaune = (c: number) => c >= 0 && c < b.cells.length && b.cells[c] >= 0 && city.material[b.cells[c]] === Mat.Jaune;
-    const etage = b.w * b.d;
-    b.cells.forEach((v, c) => {
-      // (Certaines sont déjà peintes par leur plan)
-      if (!jaune(c) || city.state[v] !== State.Fixed || city.color[v] === BLANC || city.color[v] === PANNEAU) return;
-      let [bas, haut] = [0, 0];
-      while (jaune(c - (bas + 1) * etage)) bas++;
-      while (jaune(c + (haut + 1) * etage)) haut++;
-      const h = bas + haut + 1;
-      const [x, y] = [c % b.w, Math.floor((c % etage) / b.w)];
-      const u = city.exposed[v] & 3 ? y + b.y0 : x + b.x0;
-      const P = Math.max(h, 6);
-      // (Trop bas pour une croix : des rayures, qui se voient sur un mur clair)
-      const blanc = h < 5 ? (((u + bas) % 4) + 4) % 4 < 2 : surCroix(((u % P) + P) % P - (P - 1) / 2, bas - (h - 1) / 2, P);
-      city.color[v] = blanc ? BLANC : PANNEAU;
-    });
-  }
+/** Les autres niveaux : le point faible est déjà jaune et fissuré, sans dessin. */
+export function peindreJaune(city: City): void {
+  for (const b of city.buildings)
+    for (const v of b.cells) {
+      if (v < 0 || city.material[v] !== Mat.Jaune || city.state[v] !== State.Fixed) continue;
+      const [x, y, z] = [0, 1, 2].map((a) => city.position[3 * v + a]);
+      city.color[v] = Math.abs(bruit(x * 1.1 + 40, y * 1.1 + 40, z * 1.1) - 0.5) < 0.03 ? 0x140d0a : JAUNE;
+    }
 }

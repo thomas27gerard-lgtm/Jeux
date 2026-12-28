@@ -31,3 +31,6 @@ Le siège du château (Freesound, tous CC0), recoupés :
 - cloche1 : bassimat, https://freesound.org/s/857937/
 - piece1 : HoseNoseSounds, https://freesound.org/s/510735/ ; piece2 : OutbreakProtocol, https://freesound.org/s/746472/ ; piece3 : Valenspire, https://freesound.org/s/699523/
 - bois1 : Saladsounds, https://freesound.org/s/723974/ ; bois2 : craigsmith, https://freesound.org/s/483214/ ; bois3 : egomassive, https://freesound.org/s/536777/
+
+Les pneus qui glissent (Freesound, CC0), découpés en boucles et adoucis :
+- glisse1 à glisse3 : craigsmith, « S36-15 Car skids; dirt », https://freesound.org/s/675282/

@@ -15,6 +15,8 @@ export interface Article {
   /** La phase qui l'ouvre, et la case qu'il faut avoir avant. */
   palier: number;
   apres?: number;
+  /** Une petite scène en boucle (public/apercus/<film>.webm), montrée quand la souris passe dessus. */
+  apercu?: { film: string; dit: string };
 }
 export const ARTICLES: Article[] = [
   { nom: 'Booster', signe: '🚀', dit: 'Maj : une fusée au dos de toutes les voitures', prix: [250], cle: 'booster', palier: 2 },
@@ -25,18 +27,20 @@ export const ARTICLES: Article[] = [
   { nom: 'Pare-chocs lourds', signe: '💥', dit: 'Chaque choc abîme un tiers de plus', prix: [500, 900, 1400], cle: 'chocs', palier: 2 },
   { nom: 'Moteur de bulldozer', signe: '🚜', dit: 'Les bulldozers vont plus vite', prix: [300, 600], cle: 'bull', palier: 1, apres: 9 },
   { nom: 'Bélier renforcé', signe: '🪵', dit: 'Il résiste mieux et frappe plus fort', prix: [500, 1000], cle: 'belier', palier: 4 },
-  { nom: CHATEAU ? 'Petite rampe mobile' : 'Remorque-rampe', signe: '🛞', dit: CHATEAU ? 'F : l’accrocher à ta voiture ou la lâcher là où il faut sauter' : 'F : l’accrocher ; un ami saute dessus', prix: [150, 500], palier: 1 },
+  { nom: CHATEAU ? 'Petite rampe mobile' : 'Remorque-rampe', signe: '🛞', dit: CHATEAU ? 'F : l’accrocher à ta voiture ou la lâcher là où il faut sauter' : 'F : l’accrocher ; un ami saute dessus', prix: CHATEAU ? [400, 500] : [150, 500], palier: 1, apercu: { film: 'rampe', dit: 'Elle se joue à deux : une voiture tire la rampe vers la cible, une autre arrive derrière à fond, monte dessus et saute. Seul, lâche-la (F) à quatre voitures du mur, recule, et fonce.' } },
   { nom: 'Chasse-neige', signe: '🧹', dit: 'X : une lame devant ta voiture', prix: [150, 450, 900], cle: 'lame', palier: 1 },
   { nom: 'Voiture piégée', signe: '🧨', dit: 'X : l’un fonce, son passager fait tout sauter', prix: [200], cle: 'bombe', palier: 3 },
   { nom: 'Grosse charge', signe: '☢️', dit: 'La voiture piégée explose plus loin', prix: [500, 1000], cle: 'charge', palier: 3, apres: 10 },
   { nom: 'Leurre', signe: '🎯', dit: 'X : ta voiture attire toutes les flèches', prix: [150], cle: 'leurre', palier: 4 },
   { nom: 'Moteur du bélier', signe: '⚙️', dit: 'Il avance plus vite', prix: [350, 700], cle: 'allure', palier: 4, apres: 7 },
-  { nom: 'Rampe améliorée', signe: '📐', dit: 'La grande rampe, plus haute et plus longue, posée face à la deuxième tour', prix: [200], palier: 1 },
+  { nom: 'Rampe améliorée', signe: '📐', dit: 'La grande rampe, plus haute et plus longue, posée face à la deuxième tour', prix: [400], palier: 1 },
+  { nom: 'Bulldozer', signe: '🚜', dit: 'Gratuit ! Un avion le largue au camp : il pousse les débris dans le trou', prix: [0], palier: 1 },
 ];
-/** Ce que vend « Le jeu du château » : la petite rampe au milieu, puis la rampe améliorée. */
-const PETIT_MAGASIN = [8, 14];
+/** Ce que vend « Le jeu du château » : le bulldozer d'abord, puis la petite rampe et la rampe améliorée. */
+const PETIT_MAGASIN = [15, 8, 14];
+export const BULLDOZER = 15;
 export const GRANDE_RAMPE = 14;
-const vendu = (k: number) => (CHATEAU ? PETIT_MAGASIN.includes(k) : k !== GRANDE_RAMPE);
+const vendu = (k: number) => (CHATEAU ? PETIT_MAGASIN.includes(k) : k < GRANDE_RAMPE);
 /** Les cinq phases de l'assaut. */
 export const PHASES = ['Les tourelles', 'Les tours en pierre', 'Les tours du château', 'L’escorte du bélier', 'Le roi'];
 /** L'article des remorques ; de quoi s'offrir une première case dès le départ. */
@@ -50,7 +54,7 @@ export const prix = (k: number): number | null => ARTICLES[k].prix[ARTICLES[k].s
 /** Ce qui empêche de l'acheter : sa phase, la case d'avant, ou il est au maximum. */
 export function bloque(k: number): 'phase' | 'avant' | 'plein' | null {
   const { palier, apres } = ARTICLES[k];
-  return !vendu(k) || !ARBRE.magasin || palier > ARBRE.phase ? 'phase' : apres !== undefined && !achats[apres] ? 'avant' : prix(k) === null ? 'plein' : null;
+  return !vendu(k) || !ARBRE.magasin || palier > ARBRE.phase ? 'phase' : CHATEAU && k !== BULLDOZER && !achats[BULLDOZER] ? 'avant' : apres !== undefined && !achats[apres] ? 'avant' : prix(k) === null ? 'plein' : null;
 }
 /** Les cases qu'on peut viser, dans l'ordre des touches 1 à 9. */
 export const ouvertes = (): number[] => rangees().flat().filter((k) => !bloque(k)).slice(0, 9);

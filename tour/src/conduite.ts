@@ -9,6 +9,7 @@ import * as THREE from 'three/webgpu';
 import { Vehicle } from '../../cascade/src/vehicle.js';
 import { DEHORS, HALL } from './carte.ts';
 import { RAMPE, type Rampe, Remorque, REMORQUE, torsion } from './engins.ts';
+import { CHATEAU } from './jeu.ts';
 import { boueEn, terreEn } from './nature.ts';
 import { Dummy } from './mannequin.ts';
 import { REDRESSE } from './modeles.ts';
@@ -386,7 +387,7 @@ export class Voiture {
       const v = this.velocity.x * Math.cos(r.heading) + this.velocity.y * Math.sin(r.heading);
       const plus = Math.sqrt(2 * 9.82 * Math.max(0.1, REMORQUE.saut - this.position.z));
       if (v > 4) {
-        b.velocity.y = Math.min(plus, v * r.pente);
+        b.velocity.y = Math.min(plus, v * r.pente * (CHATEAU ? 1.45 : 1));
         // En l'air, le nez redescend juste ce qu'il faut pour retomber sur ses roues
         b.angularVelocity.copy(b.quaternion.vmult(new CANNON.Vec3(1, 0, 0)).scale((0.32 * 9.82) / (2 * b.velocity.y + 1)));
       }
@@ -550,6 +551,16 @@ export class Voiture {
     b.position.copy(versCannon({ x: p.x, y: p.y, z: p.z + ASSIETTE }));
     b.velocity.scale(-rebond, b.velocity);
     b.angularVelocity.scale(0.3, b.angularVelocity);
+    this.lire();
+  }
+  /** Elle a tapé dans du dur : renvoyée en arrière, le nez qui se lève un peu, puis elle retombe. */
+  rebondir(p: THREE.Vector3): void {
+    const b = this.corps;
+    b.position.copy(versCannon({ x: p.x, y: p.y, z: p.z + ASSIETTE }));
+    const v = Math.hypot(b.velocity.x, b.velocity.z);
+    const k = v > 0.5 ? -Math.min(9, 1.2 + 0.36 * v) / v : 0;
+    b.velocity.set(b.velocity.x * k, Math.max(0.09 * v, -0.2 * b.velocity.y), b.velocity.z * k);
+    b.angularVelocity.scale(0.25, b.angularVelocity);
     this.lire();
   }
   /** Garde cette part de son élan. */

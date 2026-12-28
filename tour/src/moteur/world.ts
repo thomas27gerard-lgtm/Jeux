@@ -44,14 +44,23 @@ export interface Building {
 
 /** (Démolition à 6, casse.ts) What a section is made of, which says how much it takes. */
 export type Solide = 'bois' | 'muret' | 'pierre' | 'metal' | 'porte';
-/** A building only broken blow after blow on one of its sections; section 0 (the white cross) holds a tower up. */
+/** A building only broken blow after blow, block by block from the outside in. */
 export interface Fragile {
   sections: number[][];
   /** Each voxel's section. */
   de: Map<number, number>;
   matieres: Solide[];
-  /** Has the white cross. */
-  croix: boolean;
+  /** A tower: it falls once it is dug out enough (casse.ts `sape`). */
+  tour: boolean;
+  /** Its weak blocks, already damaged (yellow or red) from the start. */
+  faibles: number[];
+  /** Each block's row, and how many voxels each row had. */
+  rangees: Uint8Array;
+  pleines: number[];
+  /** Each block's middle (x, y, z, m). */
+  milieux: Float32Array;
+  /** The share of a row dug out that brings it down. */
+  seuil: number;
   /** How far it reaches from its middle (m). */
   rayon: number;
   /** How worn each is, in points: 0 whole, 255 broken. */

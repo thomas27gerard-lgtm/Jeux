@@ -6,10 +6,10 @@
 import * as THREE from 'three/webgpu';
 import { Ambiance, QUALITES } from './ambiance.ts';
 import { Bouclier } from './bouclier.ts';
-import { FORT, LA_PORTE, PORTE_I, reglerPlan, TOURS_PHASES, type Trait } from './batiments.ts';
+import { FORT, LA_PORTE, PETIT, PORTE_I, reglerPlan, TOURS_PHASES, type Trait } from './batiments.ts';
 import { DUREE, Film } from './film.ts';
 import { CHATEAU, type Etape, type Plan } from './jeu.ts';
-import { achats, acheter, ARBRE, ARTICLES, bloque, DEPART, depense, ouvertes, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
+import { achats, acheter, ARBRE, ARTICLES, bloque, BULLDOZER, DEPART, depense, ouvertes, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
 import { BOULET, Boulets } from './boulet.ts';
 import { BOMBE, LAME, LEURRE, NOMS_EQUIPEMENT } from './equipement.ts';
 import { Banniere } from './banniere.ts';
@@ -42,7 +42,7 @@ import { Panne } from './panne.ts';
 import { Carnage } from './carnage.ts';
 import { chargerArchers, chargerCavaliers } from './cavalier.ts';
 import { Roi } from './roi.ts';
-import { abime, CASSE, COUP, encore, force as forceDe, part, SOLIDE } from './casse.ts';
+import { abime, CASSE, COUP, force as forceDe, NET, part, sape, SOLIDE, verser } from './casse.ts';
 import { PENCHES } from './penche.ts';
 import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
 import { assoupir } from './regrouper.ts';
@@ -337,8 +337,10 @@ let [quandEtape, quandFilm] = [0, -1];
 const etapeEnCours = (): Etape | undefined => NIVEAUX[niveau].plan?.etapes[ARBRE.phase - 1];
 /** Les tours en bois à casser avant ou pendant l'étape `p` (la première : 1). */
 const toursVues = (p: number): number => NIVEAUX[niveau].plan!.etapes.slice(0, p).filter((e) => e === 'tour').length;
-/** Combien de débris (cubes) dans le trou ouvrent le magasin. */
-const DEBRIS = 1000;
+/** Au niveau des deux tours, le château ne craint rien tant qu'elles sont debout. */
+const gardee = (t: number): boolean => !!NIVEAUX[niveau].plan?.trou && etapeEnCours() !== 'chateau' && PETIT.some((p) => p.i === t);
+/** Combien de débris (cubes) dans le trou paient la petite rampe mobile, qui ouvre la suite. */
+const DEBRIS = 400;
 /** Les bâtiments que l'étape `p` demande de casser. */
 const ciblesDe = (p: number): number[] => {
   const e = NIVEAUX[niveau].plan!.etapes[p - 1];
@@ -460,6 +462,8 @@ function construire(n: number, p: number): void {
   abattues.clear();
   porte = ce.siege && !ce.plan ? Array.from(city.buildings[PORTE_I].cells).filter((v) => v >= 0 && city.material[v] === Mat.Porte) : [];
   blessures.clear();
+  tries.clear();
+  eclairs = [];
   usees.clear();
   cedent.length = 0;
   for (const v of PENCHES) v.set(0, 0, 0, 0);
@@ -503,6 +507,10 @@ function construire(n: number, p: number): void {
       sons.mat(distance(at));
       ambiance.fumee.dust([at.x, at.y, at.z], 0.3, BETON);
       if (i === monEngin) ui.annoncer('Trop lent ! Prends de l’élan', 1500);
+    },
+    garde: gardee,
+    gardee: (i) => {
+      if (i === monEngin) conseil('Le château ne craint rien pour l’instant : casse d’abord les deux tours en bois');
     },
     blindee: (i, at, v) => {
       const d = distance(at);
@@ -551,6 +559,9 @@ function construire(n: number, p: number): void {
       frapper([[la[0], la[1], la[2], 1.7, 11, 0.4, 1]], i);
       if (i === monEngin) ui.annoncer('Voiture coincée ! Elle explose, une neuve t’attend au départ');
     },
+    sortir: (i) => {
+      if (i === monEngin) ui.annoncer('Bien joué ! Ta voiture revient au départ pour le saut suivant', 2600);
+    },
     avale: (i) => {
       if (i === monEngin) ui.annoncer('Tombé dans le trou !');
     },
@@ -587,7 +598,7 @@ function phaseAtteinte(): number {
   if (plan) {
     const [p, depuis] = [ARBRE.phase, parc.temps - quandEtape];
     const e = etapeEnCours();
-    const finie = e === 'trou' ? depuis > ATTENTE + DUREE.trou + 0.4 : e === 'colis' ? depuis > DUREE.colis + 0.4 : e === 'debris' ? avales >= DEBRIS : ciblesDe(p).every((t) => abattues.has(t));
+    const finie = e === 'trou' ? depuis > ATTENTE + DUREE.trou + 0.4 : e === 'colis' ? depuis > DUREE.colis + 0.4 : e === 'magasin' ? achats[BULLDOZER] > 0 && depuis > 1 : e === 'debris' ? achats[REMORQUES] > 0 : ciblesDe(p).every((t) => abattues.has(t));
     return finie && p < plan.etapes.length ? p + 1 : p;
   }
   let p = ARBRE.phase;
@@ -595,16 +606,18 @@ function phaseAtteinte(): number {
   return p === 4 && resteDePorte() < 0.45 ? 5 : p;
 }
 /** Le temps (s) de voir la tour s'écrouler avant que le trou s'ouvre. */
-const ATTENTE = 3;
+const ATTENTE = 6;
 /** « Le jeu du château » : l'étape `p` commence. `muet` : on rattrape une partie en cours, sans les scènes. */
 function passerEtape(p: number, muet: boolean): void {
   const { etapes } = NIVEAUX[niveau].plan!;
   for (let k = ARBRE.phase + 1; k <= p; k++) {
     const [avant, e] = [etapes[k - 2], etapes[k - 1]];
     // Ce que l'étape d'avant laisse derrière elle, scène vue ou pas
-    if (avant === 'trou') ouvrirTrou();
+    if (avant === 'trou') {
+      ouvrirTrou();
+      ARBRE.magasin = true;
+    }
     if (avant === 'colis') parc.ouvrir(BULL_I);
-    if (avant === 'debris') ARBRE.magasin = true;
     ARBRE.phase = k;
     quandEtape = parc.temps;
     quandFilm = muet || k < p ? -1 : e === 'trou' ? parc.temps + ATTENTE : e === 'colis' ? parc.temps : -1;
@@ -612,21 +625,27 @@ function passerEtape(p: number, muet: boolean): void {
   placesChangees();
   if (muet || quandFilm >= 0) return;
   const e = etapes[p - 1];
-  if (e === 'debris') return ui.annoncer('Monte dans le bulldozer et pousse les débris de la tour dans le trou', 6000);
+  if (e === 'magasin') {
+    sons.fanfare(true);
+    ui.touche('or');
+    ui.gros('MAGASIN DÉBLOQUÉ');
+    return ui.annoncer('Le trou a débloqué le magasin ! Appuie sur B et prends le bulldozer : il est gratuit', 12000);
+  }
+  if (e === 'debris') return ui.annoncer('Monte dans le bulldozer et pousse les débris dans le trou : ils paient la petite rampe mobile (touche B)', 9000);
   sons.fanfare(true);
   ui.confettis();
   if (etapes[p - 2] === 'debris') {
-    ui.gros('MAGASIN OUVERT');
-    ui.touche('or');
-    ui.annoncer('Touche B : prends la petite rampe mobile, puis va casser l’autre tour !', 7000);
+    ui.gros('RAMPE DÉBLOQUÉE');
+    ui.annoncer('Une voiture la tire (F), une autre saute dessus : va casser l’autre tour !', 8000);
   } else setTimeout(() => ui.annoncer(MISSIONS[e], 6000), 1800);
 }
 const MISSIONS: Record<Etape, string> = {
-  tour: 'Prends la rampe et saute dans la croix blanche de la tour',
+  tour: 'Prends la rampe et creuse la tour, saut après saut',
   trou: 'La terre tremble…',
+  magasin: 'Appuie sur B : prends le bulldozer au magasin, il est gratuit',
   colis: 'Une livraison spéciale arrive par avion',
-  debris: 'Pousse les débris dans le trou avec le bulldozer',
-  chateau: 'Fonce dans les croix blanches du petit château',
+  debris: 'Pousse les débris dans le trou, puis prends la petite rampe mobile (B)',
+  chateau: 'Saute par-dessus les murailles et abats les tours du château',
 };
 /** Chez tous : une phase s'ouvre, avec ses engins et son palier de l'arbre. */
 function passerPhase(p: number, muet = false): void {
@@ -653,7 +672,9 @@ const ABATTUE = 0.6;
 /** Le mode triche de l'hôte, pour toute l'équipe : intuable, camp compris, et des points sans fin. `offert` : ce qu'il a payé. */
 let triche = false;
 let offert = 0;
-const monOr = () => (triche ? Infinity : avales + DEPART + offert - depense());
+/** Ce que vaut un cube dans le trou : à « Spécial château », le double, puisque la moitié des débris disparaît. */
+const VALEUR = CHATEAU ? 1 : 2;
+const monOr = () => (triche ? Infinity : avales * VALEUR + DEPART + offert - depense());
 function tricher(oui: boolean, muet = false): void {
   if (triche === oui) return;
   triche = oui;
@@ -719,7 +740,9 @@ function progres(muet = false): void {
   if (donjonTombe && ARBRE.phase === 5 && !roi.actif) roi.ejecter();
 }
 /** Chaque tour en bois : depuis quand elle est condamnée (s), de combien elle penche. */
-const blessures = new Map<number, { fin: number; angle: number; grince: number; tombee: boolean }>();
+const blessures = new Map<number, { fin: number; angle: number; grince: number; tombee: boolean; choc: number }>();
+/** Les blocs qui viennent de prendre un coup : blancs un instant, puis leur nouvelle couleur. */
+let eclairs: { t: number; l: number[] }[] = [];
 /** (Hôte) Les sections au bout de leur vie : [quand, bâtiment, section] ; et quand un choc en a abîmé une pour la dernière fois (4096 × bâtiment + section). */
 const cedent: [number, number, number][] = [];
 const usees = new Map<number, number>();
@@ -733,6 +756,7 @@ function teindre(i: number, s: number, niveau: number): void {
   const hex = l.map((v) => abime(city, v, p));
   l.forEach((v, k) => (city.color[v] = hex[k]));
   view.repaintEach(l.map((v) => physics.body[v]), hex);
+  if (niveau === CASSE && f.tour) verser(city, f);
 }
 /** (Hôte) La règle de casse (casse.ts) : ce que chaque choc abîme, section par section. */
 function abimer(coups: Coup[]): Coup[] {
@@ -740,14 +764,14 @@ function abimer(coups: Coup[]): Coup[] {
   if (!fragiles) return coups;
   const out: Coup[] = [];
   const faits = new Map<number, Coup>();
-  const user = (i: number, s: number, points: number) => {
+  const user = (i: number, s: number, points: number, delai = ROUGE_VU) => {
     const f = fragiles.get(i);
     if (!f || !points || !(s < f.sections.length)) return;
     const plein = SOLIDE[f.matieres[s]];
     if (f.niveaux[s] >= plein) return;
     const deja = faits.get(4096 * i + s);
     const n = Math.min(plein, (deja?.[2] ?? f.niveaux[s]) + points);
-    if (n === plein && deja?.[2] !== plein) cedent.push([parc.temps + ROUGE_VU, i, s]);
+    if (n === plein && deja?.[2] !== plein) cedent.push([parc.temps + delai, i, s]);
     if (deja) deja[2] = n;
     else {
       const c: Coup = [i, s, n, 0, 0, 0, 6];
@@ -759,19 +783,20 @@ function abimer(coups: Coup[]): Coup[] {
     if (c[6] === 6) {
       // (Une voiture : seulement ce qu'une voiture peut casser)
       const m = fragiles.get(c[0])?.matieres[c[1]];
-      if (!c[2] && (m === 'bois' || m === 'pierre' || m === 'muret')) user(c[0], c[1], Math.max(0, Math.min(4 * COUP, Math.round(c[3]))));
+      if (!c[2] && !gardee(c[0]) && (m === 'bois' || m === 'pierre' || m === 'muret')) user(c[0], c[1], c[3] >= NET ? NET : Math.max(0, Math.min(3 * COUP, Math.round(c[3]))), c[3] >= NET ? 0.07 : ROUGE_VU);
       continue;
     }
     out.push(c);
     const genre = c[6];
     if (genre < 1 || (genre > 3 && genre !== 7) || c[3] < 0.85) continue;
     for (const [i, f] of fragiles) {
+      if (gardee(i)) continue;
       if (Math.hypot(f.x - c[0], f.y - c[1]) > f.rayon + 1 + c[3] * 1.5) continue;
       if (genre === 3 || genre === 7) {
-        // Le bélier et la voiture piégée abîment tout ce qui est dans leur souffle ; une tour cerclée y perd aussi sa croix
+        // Le bélier et la voiture piégée abîment tout ce qui est dans leur souffle ; une tour cerclée y perd aussi son point faible
         const la = new Set(within(city, c, c[3], true).filter((v) => city.building[v] === i).map((v) => f.de.get(v) ?? -1));
         la.delete(-1);
-        if (genre === 7 && la.size && f.croix && f.matieres[0] === 'metal') la.add(0);
+        if (genre === 7 && la.size && f.tour && f.matieres[0] === 'metal') f.faibles.forEach((s) => la.add(s));
         for (const s of la) user(i, s, forceDe(genre, f.matieres[s], AMELIORATIONS.belier));
         continue;
       }
@@ -797,9 +822,16 @@ function degatsDe(coups: Coup[]): void {
       const c = new THREE.Vector3();
       for (const v of f.sections[s]) c.add(new THREE.Vector3().fromArray(city.position, 3 * v));
       c.divideScalar(Math.max(1, f.sections[s].length));
-      const double = niveau !== CASSE && niveau - f.niveaux[s] >= 2 * COUP;
       teindre(i, s, niveau);
-      return { s, f, c, niveau, double, d: distance(c) };
+      if (niveau !== CASSE) {
+        // Un éclair blanc sur les blocs touchés, et tout le bâtiment tremble
+        const l = f.sections[s].filter((v) => city.state[v] === State.Fixed);
+        view.repaintEach(l.map((v) => physics.body[v]), l.map(() => 0xfff6dc));
+        eclairs.push({ t: parc.temps + 0.09, l });
+        const b = blessures.get(i);
+        if (b) b.choc = 1;
+      }
+      return { i, s, f, c, niveau, d: distance(c) };
     })
     .filter((x) => x !== null)
     .sort((a, b) => a.d - b.d);
@@ -812,24 +844,30 @@ function degatsDe(coups: Coup[]): void {
     ambiance.fumee.impact([c.x, c.y, c.z], 8 + 10 * p, bois ? BOIS : BETON);
     if (p === 1) impacts.hit([c.x, c.y, c.z], [0, 0, 1], 4, 0.5, new THREE.Color(2.2, 0.5, 0.2), 0.8);
   }
-  const dit = vus.find((x) => x.s === 0 && (x.f.croix || x.f.matieres[0] === 'porte')) ?? vus[0];
+  const dit = vus.find((x) => x.f.matieres[x.s] === 'porte') ?? vus[0];
   if (!dit || dit.d > 110) return;
-  const { f, s, niveau, double } = dit;
-  const fort = double ? 'Coup double ! ' : '';
-  const reste = encore(f, s);
-  const fois = `${reste} coup${reste > 1 ? 's' : ''}`;
-  if (f.matieres[s] === 'porte') return ui.annoncer(niveau === CASSE ? 'La porte cède !' : reste ? `Encore ${fois} de bélier` : 'La porte craque !', 2400);
-  if (s === 0 && f.croix) return ui.annoncer(niveau === CASSE ? 'Elle va tomber, écarte-toi !' : reste ? `${fort || 'Croix touchée ! '}Encore ${fois}` : 'La croix lâche !', 2400);
-  if (fort) ui.annoncer(reste ? `${fort}Encore ${fois}` : 'Coup double ! Ça casse', 1600);
-  else if (f.croix && niveau !== CASSE && f.niveaux[0] !== CASSE) conseil('Vise la croix blanche : c’est le point faible');
+  const { f, s, niveau } = dit;
+  if (f.matieres[s] === 'porte') {
+    const reste = Math.max(0, Math.ceil((SOLIDE.porte - niveau) / COUP));
+    return ui.annoncer(niveau === CASSE ? 'La porte cède !' : reste ? `Encore ${reste} coup${reste > 1 ? 's' : ''} de bélier` : 'La porte craque !', 2400);
+  }
+  if (!f.tour || !vus.some((x) => x.niveau === CASSE) || blessures.get(dit.i)?.tombee) return;
+  const p = sape(f, enLigne().length);
+  ui.annoncer(p >= 1 ? 'Elle va tomber, écarte-toi !' : `${vus.some((x) => x.niveau === CASSE && f.faibles.includes(x.s)) ? 'Point faible touché ! ' : ''}Tour creusée à ${Math.round(100 * p)} %`, 2400);
 }
 function fragilites(dt: number): void {
   if (!city.fragiles) return;
   const t = parc.temps;
+  for (const e of eclairs) if (e.t <= t) {
+    const l = e.l.filter((v) => city.state[v] === State.Fixed);
+    view.repaintEach(l.map((v) => physics.body[v]), l.map((v) => city.color[v]));
+  }
+  eclairs = eclairs.filter((e) => e.t > t);
   if (reseau.estHote)
 {
     // (Tout ce qui cède en même temps part en une fois)
     const l: Coup[] = [];
+    cedent.sort((a, b) => a[0] - b[0]);
     while (cedent.length && cedent[0][0] < t) {
       const [, i, s] = cedent.shift()!;
       l.push([i, s, CASSE, 0, 0, 0, 6]);
@@ -837,15 +875,17 @@ function fragilites(dt: number): void {
     if (l.length) valider(l, reseau.id);
   }
   for (const [i, f] of city.fragiles) {
-    if (!f.croix) continue;
+    if (!f.tour) continue;
     let b = blessures.get(i);
-    if (!b) blessures.set(i, (b = { fin: -1, angle: 0, grince: 0, tombee: false }));
-    const casse = f.niveaux[0] === CASSE;
-    if (!f.niveaux[0] && !b.angle) continue;
+    if (!b) blessures.set(i, (b = { fin: -1, angle: 0, grince: 0, tombee: false, choc: 0 }));
+    const creusee = b.tombee ? 0 : sape(f, enLigne().length);
+    const casse = creusee >= 1;
+    if (!creusee && !b.angle && !b.choc) continue;
+    b.choc = b.choc < 1e-3 ? 0 : b.choc * Math.exp(-dt * 7);
     if (!b.tombee) {
       if (casse && b.fin < 0) b.fin = t;
       const attend = b.fin < 0 ? 0 : t - b.fin;
-      const vise = b.fin < 0 ? 0.048 * part(f, 0) : 0.06 + 0.1 * Math.min(1, attend / VACILLE) ** 2;
+      const vise = b.fin < 0 ? 0.045 * creusee : 0.06 + 0.1 * Math.min(1, attend / VACILLE) ** 2;
       b.angle += (vise + 0.006 * Math.sin(t * (b.fin < 0 ? 2.1 : 9)) - b.angle) * (1 - Math.exp(-dt * 5));
       if (b.fin >= 0 && (b.grince -= dt) < 0) {
         b.grince = 0.45 + Math.random() * 0.35;
@@ -857,7 +897,9 @@ function fragilites(dt: number): void {
       const l = city.buildings[i];
       b.tombee = l.cells.subarray(f.coupe * l.w * l.d, (f.coupe + 1) * l.w * l.d).every((v) => v < 0 || city.state[v] !== State.Fixed);
     } else b.angle = b.angle < 1e-4 ? 0 : b.angle * Math.exp(-dt * 3);
-    PENCHES[f.rang].set(f.dir[0] * b.angle, f.dir[1] * b.angle, f.x, f.y);
+    // (Un choc la fait trembler)
+    const tremble = b.angle + 0.014 * b.choc * Math.sin(t * 55);
+    PENCHES[f.rang].set(f.dir[0] * tremble, f.dir[1] * tremble, f.x, f.y);
   }
 }
 /** La lumière choisie, sur les néons du labo ou dans le ciel. */
@@ -1083,7 +1125,7 @@ function heurt(i: number, at: THREE.Vector3, v: number, passe: boolean, quoi: Ma
     if (i === monEngin) {
       secousse = Math.max(secousse, Math.min(1.2, v / 24));
       const bois = [...(city.fragiles?.values() ?? [])].some((f) => Math.hypot(f.x - at.x, f.y - at.y) < 7);
-      conseil(bois ? 'La pierre noire ne casse jamais : cherche la croix blanche' : 'L’obsidienne ne casse jamais : vise la croix blanche, avec une rampe');
+      conseil(bois ? 'La pierre noire ne casse jamais : tape plus haut, dans le bois' : CHATEAU ? 'Cette muraille ne casse jamais : saute par-dessus, avec la rampe à quatre voitures du mur' : 'L’obsidienne ne casse jamais : tape plus haut, avec une rampe');
     }
     return;
   }
@@ -1101,7 +1143,7 @@ function heurt(i: number, at: THREE.Vector3, v: number, passe: boolean, quoi: Ma
     return;
   }
   if (i === BELIER_I) sons.porte(d);
-  if (quoi === 'rouge' && !passe && i === monEngin) conseil('Le métal est très solide : vise les croix blanches');
+  if (quoi === 'rouge' && !passe && i === monEngin) conseil('Le métal est très solide : vise les blocs jaunes');
   ambiance.fumee.sparks(at.toArray(), passe ? 14 : 7, 4 + v * 0.2);
   if (v > 6) {
     ambiance.fumee.impact(at.toArray(), Math.min(20, v), BETON);
@@ -1223,6 +1265,7 @@ async function lire(): Promise<void> {
     if (hote) {
       const l = chutes.splice(0).filter((c) => voxelAt(city, ...versMonde(c)) >= 0);
       if (l.length) ordonner(l, -1, reseau.id);
+      trier();
       alleger();
     } else rattraper(t);
     if (derange) surveiller = t + 2.5;
@@ -1279,6 +1322,28 @@ function pans(slots: number[], data: Float32Array, hote: boolean, t: number): vo
   void t;
   const l = ecrase.filter((c) => c[2] > 0.1);
   if (l.length) ordonner(l.slice(0, 40), -1, reseau.id);
+}
+/** Les gravats déjà triés. */
+const tries = new Set<number>();
+/** Au-delà (m) de toutes les tours, un débris qui se pose disparaît. */
+const TROP_LOIN = CHATEAU ? 20 : 26;
+/** (Hôte, aux châteaux) Un débris sur deux part en poussière en se posant, et tous ceux tombés trop loin des tours. */
+function trier(): void {
+  if (!city.fragiles) return;
+  const partent: number[] = [];
+  const la = [...city.fragiles.values()].filter((f) => f.tour);
+  for (const v of physics.rubble) {
+    if (tries.has(v)) continue;
+    tries.add(v);
+    const [x, y] = [physics.rest[7 * v], physics.rest[7 * v + 1]];
+    if ((Math.imul(v + 11, 2654435761) >>> 0) / 2 ** 32 < 0.5 || !la.some((f) => Math.hypot(f.x - x, f.y - y) < TROP_LOIN)) partent.push(v);
+  }
+  if (!partent.length) return;
+  const poudre = new Float32Array(Math.min(120, partent.length) * 3);
+  for (let k = 0; k < poudre.length / 3; k++) poudre.set(physics.rest.subarray(7 * partent[k], 7 * partent[k] + 3), 3 * k);
+  if (partent.length > 40) ambiance.fumee.dust(poudre, 0.7, BETON);
+  physics.remove(partent);
+  derange = true;
 }
 /** (Hôte) Trop de gravats posés : une partie, prise au hasard, part en poussière. */
 function alleger(): void {
@@ -1569,7 +1634,7 @@ ui.acheter = (k) => {
   const non = bloque(k);
   if (non === 'phase' || non === 'avant') {
     sons.non();
-    return ui.annoncer(CHATEAU ? 'Le magasin est encore fermé : pousse les débris dans le trou' : non === 'phase' ? `S’ouvre à la phase ${ARTICLES[k].palier} : ${PHASES[ARTICLES[k].palier - 1].toLowerCase()}` : `Débloque d’abord : ${ARTICLES[ARTICLES[k].apres!].nom}`, 2200);
+    return ui.annoncer(CHATEAU ? (non === 'avant' ? 'Prends d’abord le bulldozer : il est gratuit' : 'Le magasin est encore fermé') : non === 'phase' ? `S’ouvre à la phase ${ARTICLES[k].palier} : ${PHASES[ARTICLES[k].palier - 1].toLowerCase()}` : `Débloque d’abord : ${ARTICLES[ARTICLES[k].apres!].nom}`, 2200);
   }
   if (p === null || p > monOr()) {
     sons.non();
@@ -1795,7 +1860,7 @@ addEventListener('keydown', (e) => {
   if (chiffre && rangsDesEngins()[+chiffre[1] - 1] !== undefined) demanderPlace(rangsDesEngins()[+chiffre[1] - 1]);
   if (e.code === 'KeyB' && siege.actif && !fini) {
     if (ARBRE.magasin) ui.ouvrirBoutique(monOr());
-    else ui.annoncer(NIVEAUX[niveau].plan?.trou ? 'Le magasin est encore fermé : pousse d’abord les débris de la tour dans le trou' : 'Pas de magasin dans ce niveau : la rampe suffit !', 2600);
+    else ui.annoncer(NIVEAUX[niveau].plan?.trou ? 'Le magasin est encore fermé : casse d’abord la première tour' : 'Pas de magasin dans ce niveau : la rampe suffit !', 2600);
   }
   if (e.code === 'KeyE') descendreOuMonter();
   if (e.code === 'KeyT') {
@@ -2123,9 +2188,9 @@ function affichage(): void {
       phase: ARBRE.phase,
       etapes: plan.etapes,
       mission: e === 'tour' && toursVues(ARBRE.phase) > 1 ? 'Casse l’autre tour avec la petite rampe mobile (B)' : MISSIONS[e],
-      nom: debris ? 'Débris' : e === 'chateau' ? 'Château' : 'Tour',
+      nom: e === 'magasin' || e === 'colis' ? 'Magasin' : e === 'trou' ? 'Tour' : debris ? 'Débris' : e === 'chateau' ? 'Château' : 'Tour',
       part: debris ? Math.min(1, avales / DEBRIS) : l.length ? reste / l.length : 1,
-      dit: debris ? `${Math.min(DEBRIS, avales)} sur ${DEBRIS}` : l.length ? (e === 'chateau' ? `${reste} sur ${l.length}` : 'debout') : '',
+      dit: debris ? (avales < DEBRIS ? `${avales} sur ${DEBRIS}` : 'touche B') : l.length ? (e === 'chateau' ? `${reste} sur ${l.length}` : 'debout') : e === 'trou' ? 'tombée' : 'ouvert',
       camp: null,
       or: TROU.ouvert ? monOr() : null,
       bouton: null,
@@ -2193,7 +2258,7 @@ function effetsVoitures(dt: number): void {
     parc.feux[i].update(dt, c.tuyere(), back);
     if (!e.vol && e.mort === 0) parc.traces[i].update(c.pneus(), siege.actif ? 0 : c.skid, parc.temps);
     if (e.mort > 0) return void moteurs[i]?.taire();
-    if (i === monEngin && c.skid > 0.05) sons.skid(c.skid);
+    if (i === monEngin && c.skid > 0.05) sons.skid(c.skid, siege.actif);
     fumees[i] -= dt;
     if (fumees[i] <= 0) {
       fumees[i] = 0.06;
@@ -2336,6 +2401,7 @@ if (essai || import.meta.env.DEV)
     jeu: {
       parc, view, reseau, siege, boulets, ARBRE, passerPhase, appuyer, carnage, roi, effets, banniere, nature, ui, film, ouvrirTrou, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
       image: (dt: number) => image(dernier + dt * 1000),
+      creuse: (i: number) => sape(city.fragiles!.get(i)!, enLigne().length),
       mesures: () => ({ debout: +debout().toFixed(3), avales, objectif, libres: physics.loose, gravats: physics.rubble.size, pans: physics.sections.size, coupsVus, empreinte: empreinte(city), decalages, attente: attente.size, enVol, ips: Math.round(ips), imageMs: +ambiance.imageMs.toFixed(1), hote: reseau.estHote, monEngin, conducteurs, profil: ambiance.profil, octets: reseau.octets, fini, t: parc.temps }),
       marge: (x: number) => (structure.margin = x), refaire: () => { construire(niveau, partie + 1); revoirPlaces(); },
       get physics() { return physics; },

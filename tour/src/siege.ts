@@ -11,7 +11,7 @@ import { CIBLES, type Flammes } from './effets.ts';
 import { RAMPE, Remorque, type Rampe } from './engins.ts';
 import { LEURRE } from './equipement.ts';
 import { type City, voxelAt } from './moteur/world.ts';
-import { BELIER_I, ENGINS, GENRES, GRUE_I, type Parc, VOITURES } from './parc.ts';
+import { BELIER_I, BULL_I, ENGINS, GENRES, GRUE_I, type Parc, VOITURES } from './parc.ts';
 import type { Message } from './reseau.ts';
 import { PLANTES } from './nature.ts';
 import { pencher } from './penche.ts';
@@ -326,11 +326,13 @@ export class Siege {
     const city = this.monde.city();
     ARCHERS.forEach(([x, y, z], k) => {
       if (!this.vivants[k]) return;
+      const apied = POSTE[k] < 0;
+      if (apied && Math.hypot(parc.tous[BULL_I].position.x - x, parc.tous[BULL_I].position.y - y) < 5) return this.tuer(k, [parc.tous[BULL_I].velocity.x, parc.tous[BULL_I].velocity.y, 2], BULL_I);
       for (const [i, c] of parc.voitures.entries()) {
         if (parc.etats[i].garee > 1 || parc.etats[i].mort || Math.abs(c.position.z - z) > 2.6 || Math.hypot(c.position.x - x, c.position.y - y) > 2.7) continue;
         return this.tuer(k, [c.velocity.x, c.velocity.y, 2.5], i);
       }
-      if (voxelAt(city, x, y, z - 0.12) < 0 && voxelAt(city, x, y, z - 0.37) < 0) this.tuer(k, [(x - FORT.x) * 0.08, (y - FORT.y) * 0.08, 2], -1);
+      if (!apied && voxelAt(city, x, y, z - 0.12) < 0 && voxelAt(city, x, y, z - 0.37) < 0) this.tuer(k, [(x - FORT.x) * 0.08, (y - FORT.y) * 0.08, 2], -1);
     });
   }
   private tuer(k: number, v: number[], i: number): void {

@@ -203,6 +203,10 @@
       .piece { position: fixed; top: 0; left: 0; z-index: 6; width: 16px; height: 16px; border-radius: 50%; pointer-events: none; background: radial-gradient(circle at 35% 30%, #fff3b0, #ffc72e 45%, #a86a08); box-shadow: 0 0 8px rgba(255,200,60,.8); }
       .confetti { position: fixed; top: 0; left: 0; z-index: 7; width: 11px; height: 17px; pointer-events: none; }
       #boutique { position: fixed; z-index: 7; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(1120px, 96vw); box-sizing: border-box; background: radial-gradient(ellipse at 50% 0, rgba(74,48,20,.96), rgba(17,15,18,.96) 65%); border: 1px solid rgba(255,199,90,.4); border-radius: 18px; padding: 18px 20px; max-height: 94vh; overflow-y: auto; }
+      #apercu { position: fixed; z-index: 9; left: 0; top: 0; width: 400px; box-sizing: border-box; padding: 10px; border-radius: 14px; background: #17140f; border: 1px solid #e0b040; box-shadow: 0 12px 40px rgba(0,0,0,.6); color: #fff; pointer-events: none; }
+      #apercu video { display: block; width: 100%; aspect-ratio: 16/9; border-radius: 8px; background: #000; }
+      #apercu b { display: block; margin: 9px 2px 3px; font-size: 16px; color: #ffd98a; }
+      #apercu span { display: block; margin: 0 2px 2px; font-size: 14px; line-height: 1.4; }
       #boutique h2 { margin: 0; font-size: 24px; color: #ffd98a; }
       #boutique p { margin: 3px 0 14px; font-size: 14px; opacity: .85; }
       #articles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 20px; }
@@ -301,7 +305,7 @@
     <div id="menu" class="cache">
       <div class="carte">
         <h1>Démolition à 6</h1>
-        <p>Sautez le bouclier bleu en voiture, visez les croix blanches, évitez les colonnes de métal, et poussez tout dans le trou.</p>
+        <p>Sautez le bouclier bleu en voiture, visez les blocs jaunes, évitez les colonnes de métal, et poussez tout dans le trou.</p>
         <label for="nom">Ton nom</label>
         <input id="nom" maxlength="16" autocomplete="off" />
         <div id="niveaux"></div>
@@ -313,6 +317,7 @@
       </div>
     </div>
     <div id="choix" class="cache"><div><h2>Changer de niveau</h2><div id="niveaux2"></div><button id="fermer" class="doux">Continuer celui-ci</button></div></div>
+    <div id="apercu" class="cache"><video muted loop playsinline preload="none"></video><b></b><span></span></div>
     <div id="boutique" class="cache"><h2>Arbre de compétences</h2><p>Casse une tour, pousse ses débris dans le trou : un cube, un point. Chaque phase réussie ouvre la colonne suivante.</p><div id="articles"></div><small><kbd>1</kbd> à <kbd>9</kbd> débloquer &nbsp;<kbd>B</kbd> fermer</small></div>
     <div id="fin" class="cache"><h2 id="titrefin">Niveau réussi !</h2><p id="bilan"></p><button id="suivant">Niveau suivant</button></div>
     <script type="module" src="/src/main.ts"></script>
