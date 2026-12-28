@@ -156,7 +156,6 @@ header .seg button{padding:7px 11px}
 @media(max-width:900px){.magasin{grid-template-columns:1fr}.article{grid-template-columns:34px 1fr 110px}.rang,.entre{grid-template-columns:1fr;gap:4px}#tplan{grid-template:auto minmax(280px,1fr) auto/1fr}}
 .fichiers{display:flex;justify-content:space-between;font-size:14px}
 #etat{font-size:14px;min-width:150px;text-align:right}#etat.souci{background:#fff;color:var(--rouge);font-weight:800;border-radius:7px;padding:6px 10px}
-#lecture{background:#ffd23f;padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}#lecture input{width:220px!important}
 .publie{width:min(860px,92vw);padding:22px;display:flex;flex-direction:column;gap:12px}.publie h2{font-size:28px}.publie p{margin:0}
 .publie textarea{height:min(46vh,460px);font:14px/1.5 ui-monospace,Consolas,monospace}.publie .bas{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.publie .bas label{margin-right:auto;display:flex;gap:8px;align-items:center}.publie select{width:auto}
 </style></head><body>
@@ -169,7 +168,6 @@ header .seg button{padding:7px 11px}
 <button id="enreg" title="Ctrl+S">Enregistrer</button><button id="publier" class="fort">Publier</button>
 <input id="fichier" type="file" accept=".json" hidden>
 </header>
-<div id="lecture" hidden><span>Tu peux regarder la planche, mais rien ne sera enregistré. Pour la modifier, ouvre ton lien personnel ou colle ta clé ici.</span><input id="cle" type="password" aria-label="Clé de la planche" placeholder="Clé de la planche"><button id="okcle" class="fort">Valider</button></div>
 <main>
 <aside><div class="haut"><h2 style="font-size:24px">La réserve</h2><p>Glisse une carte dans un niveau. Clique dessus pour la lire ou la changer.</p>
 <input id="cherche" type="search" placeholder="Chercher une carte" aria-label="Chercher une carte">
@@ -604,89 +602,31 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase(),t=/INPUT|TEXTAREA|SEL
  if((e.ctrlKey||e.metaKey)&&(k=='z'||k=='y')){e.preventDefault();return k=='y'||e.shiftKey?va(futur,passe):va(passe,futur)}
  if($('dplan').open&&edit.sel&&edit.onglet=='plan'){if(k=='delete'||k=='backspace'){e.preventDefault();supprime()}const m={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}[k],o=choisi();if(m&&o&&!o.pts&&e.target.type!='range'){e.preventDefault();o.x=Math.min(100,Math.max(0,o.x+m[0]));o.y=Math.min(115,Math.max(0,o.y+m[1]));fait(false);rendPlan()}}});
 
-/* ---------- La planche vit sur le site ----------
-   Chaque changement part tout seul sur le site (et reste aussi dans ce navigateur, au cas où le site ne répond pas).
-   site.v = version du site sur laquelle on travaille ; sale = des changements ne sont pas encore partis. */
-const API='/api/planche',LOCAL='planche-chateau-site',site={v:0,date:null,publications:[],ecriture:false,sale:false,souci:''};
-let envoiPrevu,envoiEnCours=null;
-const cle=()=>{try{return localStorage.getItem('planche-cle')||''}catch{return''}};
-const poserCle=c=>{try{localStorage.setItem('planche-cle',c.trim())}catch{}};
-const quand=d=>{const D=new Date(d);return D.toDateString()==new Date().toDateString()?`à ${D.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})}`:`le ${D.toLocaleDateString('fr')} à ${D.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})}`};
-async function demander(chemin='',options={}){
-  const r=await fetch(API+chemin,{...options,headers:{'Content-Type':'application/json','x-cle':encodeURIComponent(cle())},signal:AbortSignal.timeout(20000)});
-  const contenu=await r.json().catch(()=>({}));
-  if(!r.ok)throw Object.assign(new Error(contenu.erreur||'Le site a répondu une erreur.'),{code:r.status,contenu});
-  return contenu;
-}
+/* ---------- Enregistrer dans ce navigateur ----------
+   La planche est gardée sur l'appareil de Thomas (localStorage) : { date, planning }. Le site ne fait que donner la page
+   et le planning de départ (depart.json). « Copie sur mon PC » sert de secours. */
+const LOCAL='planche-chateau-site',PUBLICATIONS='planche-chateau-publications',PUBLICATIONS_MAX=15;
+let date=null,publications=[],souci='';
+const quand=d=>{const D=new Date(d),h=D.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'});return D.toDateString()==new Date().toDateString()?`à ${h}`:`le ${D.toLocaleDateString('fr')} à ${h}`};
+const lireIci=nom=>{try{return JSON.parse(localStorage.getItem(nom))}catch{return null}};
 function afficherEtat(){
-  $('etat').className=site.souci?'souci':'';
-  $('etat').textContent=site.souci||(!site.ecriture?'Lecture seule':site.sale||envoiEnCours?'Enregistrement…':site.date?`Enregistré ${quand(site.date)}`:'');
-  $('lecture').hidden=site.ecriture||!S;
-  $('enreg').disabled=$('publier').disabled=!S||!site.ecriture;
+  $('etat').className=souci?'souci':'';
+  $('etat').textContent=souci||(date?`Enregistré ${quand(date)}`:'');
 }
-function garderIci(){try{localStorage.setItem(LOCAL,JSON.stringify({v:site.v,sale:site.sale,planning:S}))}catch{}}
-/* Appelé à chaque changement */
+/* Appelé à chaque changement. Renvoie false si le navigateur refuse de garder la planche. */
 function noter(){
-  if(!site.ecriture)return afficherEtat();
-  site.sale=true;garderIci();afficherEtat();
-  clearTimeout(envoiPrevu);envoiPrevu=setTimeout(envoyer,1500);
+  const maintenant=new Date().toISOString();
+  try{localStorage.setItem(LOCAL,JSON.stringify({date:maintenant,planning:S}));date=maintenant;souci=''}
+  catch{souci='Pas enregistré : fais une copie sur ton PC'}
+  afficherEtat();return!souci;
 }
-/* Envoie ce qui n'est pas encore parti. Renvoie true quand le site a tout. */
-async function envoyer(){
-  clearTimeout(envoiPrevu);
-  if(envoiEnCours)await envoiEnCours;
-  if(!site.sale)return true;
-  if(!site.ecriture)return false;
-  envoiEnCours=(async()=>{
-    const parti=JSON.stringify(S);
-    try{
-      const r=await demander('',{method:'PUT',body:JSON.stringify({v:site.v,planning:S})});
-      Object.assign(site,{v:r.v,date:r.date,sale:JSON.stringify(S)!=parti,souci:''});garderIci();
-      return true;
-    }catch(e){
-      if(e.code==409){site.souci='La planche a changé ailleurs';choisirVersion(e.contenu)}
-      else if(e.code==403){site.ecriture=false;site.souci='';mot('La clé n’est plus bonne. Tes changements restent dans ce navigateur.')}
-      else{site.souci='Pas encore sur le site, je réessaie';clearTimeout(envoiPrevu);envoiPrevu=setTimeout(envoyer,15000)}
-      return false;
-    }
-  })();
-  afficherEtat();
-  const ok=await envoiEnCours;envoiEnCours=null;afficherEtat();
-  return ok&&site.sale?envoyer():ok;
-}
-async function enregistrer(){
-  if(!S||!site.ecriture)return;
+function enregistrer(){
+  if(!S)return;
   document.activeElement?.blur();
   if(JSON.stringify(S)!=avant)fait(false);
-  if(await envoyer())mot('C’est enregistré sur le site.');
+  if(noter())mot('C’est enregistré dans ce navigateur, sur cet appareil.');
 }
-/* Deux pages ouvertes ont changé la planche : c'est à Thomas de choisir laquelle garder */
-async function choisirVersion(autre){
-  if($('dcarte').open)await new Promise(ok=>{$('dcarte').addEventListener('close',ok,{once:true});$('dcarte').close()});
-  modale(`<form class="publie" method="dialog"><h2>La planche a changé ailleurs</h2><p>Une autre page ou un autre ordinateur l’a enregistrée ${E(quand(autre.date))}, et tu as aussi des changements ici. Laquelle veux-tu garder ?</p><div class="bas"><button value="site">Celle du site</button><button value="ici" class="fort">Celle que je vois ici</button></div></form>`);
-  $('dcarte').addEventListener('close',async()=>{
-    const choix=$('dcarte').returnValue;$('dcarte').returnValue='';
-    if(choix=='site'){site.sale=false;await charger(true)}
-    else if(choix=='ici'){site.v=autre.v;site.souci='';envoyer()}
-    else mot('Rien n’est enregistré tant que tu n’as pas choisi. Clique sur Enregistrer pour choisir.');
-  },{once:true});
-}
-function montrer(planning){S=valide(planning);avant=JSON.stringify(S);passe=[];futur=[];document.body.inert=false;tout();boutons()}
-/* Prend la planche du site ; garde celle du navigateur si elle a des changements qui ne sont pas partis */
-async function charger(forcer=false){
-  let ici=null;try{ici=JSON.parse(localStorage.getItem(LOCAL))}catch{}
-  try{
-    const r=await demander(S&&!forcer?`?v=${site.v}`:'');
-    Object.assign(site,{date:r.date,publications:r.publications,ecriture:r.ecriture,souci:''});
-    if(!S&&ici?.sale&&r.ecriture){site.v=ici.v;site.sale=true;montrer(ici.planning);envoyer()}
-    else if(r.planning){site.v=r.v;site.sale=false;montrer(r.planning);garderIci()}
-  }catch{
-    if(!S&&ici?.planning){Object.assign(site,{v:ici.v,sale:ici.sale,ecriture:!!cle()});montrer(ici.planning)}
-    site.souci=S?'Site injoignable, je réessaie':'Site injoignable, recharge la page';
-    if(S)setTimeout(()=>site.sale?envoyer():charger(),15000);
-  }
-  afficherEtat();
-}
+function montrer(planning){S=valide(planning);avant=JSON.stringify(S);passe=[];futur=[];document.body.inert=false;tout();boutons();afficherEtat()}
 
 /* ---------- Publier : le texte des changements, à coller à Claude ---------- */
 const avecPlanning=(planning,f)=>{const memoire=S;S=planning;try{return f()}finally{S=memoire}};
@@ -698,7 +638,7 @@ const lieu=o=>o.pts?`qui passe par ${allege(o.metres).map(q=>`(${q.join(' ; ')})
 /* Un trait dessiné à la main a des dizaines de points : une douzaine suffit pour le refaire */
 function allege(pts,max=12){if(pts.length<=max)return pts;return Array.from({length:max},(_,k)=>pts[Math.round(k*(pts.length-1)/(max-1))])}
 function comparer(titre,a,b,champs){return champs.filter(([k])=>!pareil(a[k]??'',b[k]??'')).map(([k,nom])=>`- ${titre}${nom} : ${cite(b[k])} (avant : ${cite(a[k])})`)}
-function direPhase(p){return`« ${plat(p.nom)} » : ${p.min} min de jeu${p.cubes?`, ${p.cubes} cubes à pousser`:''}${p.fin?`, se termine quand : ${plat(p.fin)}`:''}${p.note?`. COMMENTAIRE : ${cite(p.note)}`:''}`}
+function direPhase(p){return`« ${plat(p.nom)} » : ${p.min} min de jeu${p.cubes?`, ${p.cubes} cubes à pousser`:''}${p.fin?`, se termine quand : ${plat(p.fin).replace(/\.$/,'')}`:''}${p.note?`. COMMENTAIRE : ${cite(p.note)}`:''}`}
 const direEvt=e=>`${EV[e.t][0]} : ${cite(e.txt)}${e.sec?` (${e.sec} s)`:''}`;
 function changementsPhases(a,b){
   const l=[],place=(L,id)=>L.findIndex(p=>p.id==id);
@@ -745,6 +685,7 @@ function changementsNiveau(a,b,cartes){
   return l;
 }
 const VIERGE={nom:'',but:'',perdu:'',notes:'',dur:'',terrain:'',prop:false,ajouts:[],sans:[],ici:{},prix:{},mag:{ouvert:'',quand:'',garde:'',note:''},phases:[],apres:{txt:'',sec:0},plan:{pieces:[],traits:[]}};
+const decrire=(n,cartes)=>changementsNiveau(VIERGE,n,cartes).map(l=>l.replace(/ \(avant : (\(vide\)|[\d /]+)\)$/,''));
 /* Les changements entre deux plannings, un bloc par niveau. Vide si rien n'a changé. */
 function changements(avantP,apresP){
   const a=avecPlanning(avantP,exporte),b=avecPlanning(apresP,exporte),blocs=[],bloc=(titre,l)=>l.length&&blocs.push(`## ${titre}\n${l.join('\n')}`);
@@ -758,11 +699,17 @@ function changements(avantP,apresP){
   const communs=b.niveaux.map(n=>n.id).filter(x=>a.niveaux.some(n=>n.id==x));
   if(!pareil(communs,a.niveaux.map(n=>n.id).filter(x=>communs.includes(x))))bloc('Nouvel ordre des niveaux',b.niveaux.map(n=>`${n.numero}. ${plat(n.nom)}`));
   for(const n of b.niveaux){const q=a.niveaux.find(x=>x.id==n.id);
-    bloc(`Niveau ${n.numero} « ${plat(n.nom)} »${q?'':' (NOUVEAU)'}`,q?changementsNiveau(q,n,b.cartes):changementsNiveau(VIERGE,n,b.cartes).map(l=>l.replace(/ \(avant : \(vide\)\)$/,'')))}
+    bloc(`Niveau ${n.numero} « ${plat(n.nom)} »${q?'':' (NOUVEAU)'}`,q?changementsNiveau(q,n,b.cartes):decrire(n,b.cartes))}
   bloc('Niveaux supprimés',a.niveaux.filter(q=>!b.niveaux.some(n=>n.id==q.id)).map(q=>`- « ${plat(q.nom)} »`));
   return blocs;
 }
-function textePourClaude(blocs,publication,depuis){
+/* Les niveaux changés, décrits en entier : Claude n'a rien d'autre à aller chercher */
+function niveauxEntiers(avantP,apresP){
+  const a=avecPlanning(avantP,exporte),b=avecPlanning(apresP,exporte);
+  return b.niveaux.filter(n=>{const q=a.niveaux.find(x=>x.id==n.id);return q&&changementsNiveau(q,n,b.cartes).length}).map(n=>`## Niveau ${n.numero} « ${plat(n.nom)} »\n${decrire(n,b.cartes).map(l=>l.replace('- Nouvelle phase','- Phase').replace('- Nouvelle carte','- Carte').replace('- Plan, ajouté :','- Plan :')).join('\n')}\n- Cartes gardées des niveaux précédents : ${n.presentes.filter(c=>!n.ajouts.some(x=>x.c==c)).map(c=>plat(b.cartes[c].n)).join(', ')||'aucune'}`);
+}
+function textePourClaude(avantP,apresP,publication,depuis){
+  const blocs=changements(avantP,apresP),entiers=niveauxEntiers(avantP,apresP);
   return`J’ai publié la planche des niveaux du « Jeu du château » (publication ${publication.n}, ${quand(publication.date).replace(/^à/,`le ${new Date(publication.date).toLocaleDateString('fr')} à`)}). Lis ce que j’ai changé ${depuis.n?`depuis la publication ${depuis.n}`:'depuis la version que Claude m’avait donnée'} et ajuste les niveaux du jeu en conséquence.
 
 Comment faire :
@@ -770,51 +717,59 @@ Comment faire :
 - Change seulement ce qui est écrit ci-dessous. Lis en premier les lignes COMMENTAIRE.
 - Si un niveau n’existe pas encore dans le jeu, garde mes changements pour plus tard et ne le construis pas sans me le demander.
 - Les positions du plan sont en mètres depuis le centre du château : (vers la droite ; vers le camp). Dans carte.ts : x = le deuxième nombre, y = le premier + 14. Les tailles dessinées sont exagérées.
-- Le planning complet de cette publication est ici : ${location.origin}${API}/publiee/${publication.n}. Si tu ne peux pas l’ouvrir, la liste ci-dessous suffit.
+- Tout ce qu’il te faut est dans ce texte : d’abord ce que j’ai changé, puis chaque niveau changé en entier.
 - À la fin, dis-moi avec des mots simples ce que tu as changé et ce que tu n’as pas pu faire.
 
 # Ce que j’ai changé
 
 ${blocs.join('\n\n')}
-`;
+${entiers.length?`\n# Les niveaux changés, en entier\n\n${entiers.join('\n\n')}\n`:''}`;
 }
-const publiee=async n=>valide(await demander(`/publiee/${n}`));
-async function publier(){
-  if(!S||!site.ecriture)return;
+function publier(){
+  if(!S)return;
   document.activeElement?.blur();
   if(JSON.stringify(S)!=avant)fait(false);
-  $('publier').disabled=true;
-  try{
-    if(!await envoyer())return;
-    let derniere=site.publications.at(-1);const base=await publiee(derniere.n),nouveau=changements(base,S).length>0;
-    if(nouveau){site.publications=(await demander('/publier',{method:'POST',body:JSON.stringify({v:site.v})})).publications;derniere=site.publications.at(-1)}
-    else if(!derniere.n)return mot('Tu n’as encore rien changé, il n’y a rien à publier.');
-    await montrerTexte(derniere,nouveau);
-  }catch(e){if(e.code==409)choisirVersion(e.contenu);else mot('La publication n’a pas marché. Réessaie dans un instant.')}
-  finally{afficherEtat()}
+  noter();
+  let derniere=publications.at(-1);
+  const nouveau=changements(valide(derniere.planning),S).length>0;
+  if(nouveau){
+    derniere={n:derniere.n+1,date:new Date().toISOString(),planning:structuredClone(S)};
+    publications=[publications[0],...publications.slice(1).slice(1-PUBLICATIONS_MAX),derniere]; // le point de départ reste toujours
+    try{localStorage.setItem(PUBLICATIONS,JSON.stringify(publications))}catch{mot('Copie bien ce texte : le navigateur n’a pas pu garder cette publication.')}
+  }else if(!derniere.n)return mot('Tu n’as encore rien changé, il n’y a rien à publier.');
+  montrerTexte(derniere,nouveau);
 }
-async function montrerTexte(derniere,nouveau){
-  const anciennes=site.publications.filter(p=>p.n<derniere.n).slice(-15).reverse();
+function montrerTexte(derniere,nouveau){
+  const anciennes=publications.filter(p=>p.n<derniere.n).reverse();
   modale(`<div class="publie"><h2>${nouveau?`Publication ${derniere.n}`:'Rien de nouveau à publier'}</h2><p>${nouveau?'Copie ce texte et colle-le dans une conversation avec Claude.':`Voici de nouveau le texte de ta dernière publication, faite ${E(quand(derniere.date))}.`}</p><textarea id="texte" readonly aria-label="Texte pour Claude"></textarea><div class="bas"><label>Changements depuis <select id="depuis">${anciennes.map(p=>`<option value="${p.n}">${p.n?`la publication ${p.n}, ${E(quand(p.date))}`:'le tout début'}</option>`).join('')}</select></label><button id="fermer">Fermer</button><button id="copier" class="fort">Copier le texte</button></div></div>`);
+  const remplir=()=>{const depuis=anciennes.find(p=>p.n==$('depuis').value);$('texte').value=textePourClaude(valide(depuis.planning),valide(derniere.planning),derniere,depuis);$('copier').textContent='Copier le texte'};
   $('fermer').onclick=()=>$('dcarte').close();
+  $('depuis').onchange=remplir;
   $('copier').onclick=async()=>{try{await navigator.clipboard.writeText($('texte').value)}catch{$('texte').select();document.execCommand('copy')}$('copier').textContent='Copié';mot('Texte copié. Colle-le à Claude avec Ctrl+V.')};
-  const cible=await publiee(derniere.n);
-  const remplir=async()=>{const depuis=anciennes.find(p=>p.n==$('depuis').value);$('texte').value=textePourClaude(changements(await publiee(depuis.n),cible),derniere,depuis);$('copier').textContent='Copier le texte'};
-  $('depuis').onchange=()=>remplir().catch(()=>mot('Je n’arrive pas à lire cette publication.'));
-  await remplir();
+  remplir();
 }
 
 /* ---------- Démarrage ---------- */
-const cleDuLien=new URLSearchParams(location.hash.slice(1)).get('cle');
-if(cleDuLien){poserCle(cleDuLien);history.replaceState(null,'',location.pathname)}
-$('okcle').onclick=async()=>{poserCle($('cle').value);await charger();mot(site.ecriture?'C’est bon, tu peux changer la planche.':'Ce n’est pas la bonne clé.')};
-$('cle').onkeydown=e=>{if(e.key=='Enter')$('okcle').click()};
-addEventListener('pagehide',()=>{if(S&&JSON.stringify(S)!=avant)range()});
-document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){if(site.sale)envoyer()}
-  else if(S&&!site.sale&&!envoiEnCours&&!document.querySelector('dialog[open]')&&JSON.stringify(S)==avant)charger();
-});
 document.body.inert=true; // rien à toucher tant que la planche n'est pas arrivée
-afficherEtat();charger();
+addEventListener('pagehide',()=>{if(S&&JSON.stringify(S)!=avant)range()});
+/* La planche ouverte dans un autre onglet a changé : on suit */
+addEventListener('storage',e=>{
+  if(e.key==PUBLICATIONS)publications=lireIci(PUBLICATIONS)||publications;
+  if(e.key!=LOCAL||!e.newValue||document.querySelector('dialog[open]')||S&&JSON.stringify(S)!=avant)return;
+  const d=lireIci(LOCAL);date=d.date;montrer(d.planning);
+});
+(async()=>{
+  const ici=lireIci(LOCAL);publications=lireIci(PUBLICATIONS)||[];
+  try{
+    if(!ici||!publications.length){
+      const r=await fetch('depart.json');if(!r.ok)throw 0;
+      const depart=await r.json();
+      if(!publications.length)publications=[{n:0,date:depart.date,planning:depart.publiee}];
+      if(!ici)return montrer(depart.planning);
+    }
+    date=ici.date;montrer(ici.planning);
+  }catch{souci='La planche ne s’ouvre pas, recharge la page';afficherEtat()}
+  navigator.storage?.persist?.();
+})();
 }
 </script></body></html>

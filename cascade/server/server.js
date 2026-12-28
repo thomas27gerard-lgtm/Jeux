@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { planche } from './planche.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
@@ -24,7 +23,6 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/sante') { res.end('ok'); return; }
-  if (planche(req, res, url)) return;
   if (url.pathname === '/planche') { res.writeHead(302, { Location: '/planche/' + url.search }); res.end(); return; }
   let p = path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
   let file = path.join(DIST, p), accueil = path.join(DIST, url.pathname.startsWith('/planche/') ? 'planche' : '', 'index.html');
