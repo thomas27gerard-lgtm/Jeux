@@ -289,6 +289,19 @@ export function reglerPlan(plan?: Plan): void {
     });
     PETIT.push(SIMULATEUR ? { i: n, x: ESSAI.pierre[0], y: ESSAI.pierre[1], r: 10, h: 42, face: 0 } : { i: n + PETIT.length, x: FORT.x, y: FORT.y, r: 12, h: 54, face: 0 });
     TOURS_PHASES.push(...plan.tours.map((_, i) => [i]), PETIT.map((t) => t.i));
+    if (plan.garnison) {
+      const rond = (i: number, x: number, y: number, z: number, n: number, r: number) => {
+        for (let k = 0; k < n; k++) {
+          const a = (k * 2 * Math.PI) / n + 0.4;
+          ARCHERS.push([x + Math.cos(a) * r, y + Math.sin(a) * r, (z + 1) / 4]);
+          POSTE.push(i);
+          TRAITS.push('normal');
+        }
+      };
+      const { bois, chateau } = plan.garnison;
+      for (const b of BOIS) (rond(b.i, b.x, b.y, ETAGES_AVANT[1], bois[0], 2.1), rond(b.i, b.x, b.y, ETAGES_AVANT[0], bois[1], 1.9));
+      for (const t of PETIT) rond(t.i, t.x, t.y, t.h, chateau, 1.7);
+    }
     for (const [k, trait] of plan.archers) {
       const t = PETIT[k];
       ARCHERS.push([t.x + 1.7 * Math.cos(t.face), t.y + 1.7 * Math.sin(t.face), (t.h + 1) / 4]);
@@ -325,7 +338,7 @@ export function reglerPlan(plan?: Plan): void {
 }
 reglerPlan(CHATEAU ? PLANS[0] : undefined);
 /** Combien d'archers au plus dans ce jeu. */
-export const ARCHERS_MAX = CHATEAU ? 48 : ARCHERS.length;
+export const ARCHERS_MAX = CHATEAU ? 120 : ARCHERS.length;
 
 const [CLAIRE, GRISE, SOMBRE, DRAP, DORE] = [0xc9ccd0, 0xb3b7bd, 0x989da5, 0xa8231c, 0xd9a92e];
 /** Le toit d'une tour dit de loin quels archers la gardent : orange, le feu ; bleu glacier, le gel ; ardoise, les autres. */

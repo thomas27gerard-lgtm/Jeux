@@ -24,6 +24,8 @@ export interface Plan {
   tours: [number, number][];
   /** Les archers, sur les tours du château : [numéro de la tour, genre de flèches]. */
   archers: [number, 'normal' | 'feu' | 'glace'][];
+  /** Combien d'archers sur chaque tour en bois (en haut, à l'étage), et sur chaque tour du château. */
+  garnison?: { bois: [number, number]; chateau: number };
   /** Le campement (sa bannière et ses tentes), et d'où partent les voitures. */
   camp: [number, number];
   departs: [number, number][];
@@ -93,7 +95,8 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     limite: 160,
     chateau: { tours: [55, -55], echelle: 0.8 },
     tours: [[26, 14]],
-    archers: [[0, 'normal'], [1, 'normal'], [2, 'normal']],
+    archers: [],
+    garnison: { bois: [5, 3], chateau: 3 },
     gardes: [],
     camp: [122, 14],
     departs: [[106, 5], [106, 23]],
@@ -113,7 +116,8 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     chateau: { tours: [60, 180, -60], echelle: 0.95 },
     tours: [[45, -37], [-10, 13]],
     archers: [],
-    gardes: [[-30, 4], [-33, 9], [-30, 14], [-34, 19], [-30, 24], [-37, 13], [-38, 5], [-39, 22], [-42, 9], [-42, 17], [-34, -1], [-33, 30], [-44, 2], [-45, 25], [-40, -4], [-38, 31], [-46, 13], [-29, 34]],
+    garnison: { bois: [6, 4], chateau: 4 },
+    gardes: [[-30, 4], [-33, 9], [-30, 14], [-34, 19], [-30, 24], [-37, 13], [-38, 5], [-39, 22], [-42, 9], [-42, 17], [-34, -1], [-33, 30], [-44, 2], [-45, 25], [-40, -4], [-38, 31], [-46, 13], [-29, 34]].flatMap(([x, y]): [number, number][] => [[x, y], [x + 1.9, y + 2.3]]),
     embuscade: [[54, -13], [48, -11], [60, -12], [51, -6], [57, -5], [45, -4], [64, -5], [54, 0], [48, 1], [61, 1]],
     camp: [146, -36],
     departs: [[127, -46], [127, -28]],
@@ -140,6 +144,7 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     chateau: { tours: [45, 135, -135, -45], echelle: 1.1 },
     tours: [[3, -37], [-35, -88], [-99, 131], [-133, 116]],
     archers: [],
+    garnison: { bois: [5, 3], chateau: 4 },
     gardes: [],
     camp: [186, 14],
     departs: [[164, 5], [164, 23]],

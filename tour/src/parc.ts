@@ -864,6 +864,22 @@ export class Parc {
       for (let c = city.cell[v] % (w * d); n <= haut && c < w * d * h; c += w * d) if (cells[c] >= 0 && city.state[cells[c]] === State.Fixed) n++;
       return n > haut;
     });
+    // Au château, un muret cède sous la lame, bloc par bloc
+    const murets: Coup[] = [];
+    for (const v of touche) {
+      const o = city.building[v];
+      const f = city.fragiles?.get(o);
+      if (!f || f.tour || !f.sections.length) continue;
+      const q = f.de.get(v);
+      if (q !== undefined && f.matieres[q] === 'muret' && !murets.some((c) => c[0] === o && c[1] === q)) murets.push([o, q, 0, NET, 0, 0, 6]);
+    }
+    if (murets.length) {
+      if (this.temps - e.toc < 0.18) return b.undo();
+      e.toc = this.temps;
+      this.monde.frapper(murets, i);
+      this.monde.heurt(i, b.position.clone().add(new THREE.Vector3(b.forward.x * M.lame[0], b.forward.y * M.lame[0], 0.8)), 6, false, 'gris');
+      return b.undo();
+    }
     if (lourd) {
       if (Math.abs(b.speed) > 0.3 && this.temps - e.dernierLourd > 2.5) {
         e.dernierLourd = this.temps;

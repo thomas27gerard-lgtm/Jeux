@@ -16,6 +16,7 @@ import { BELIER_I, BULL_I, ENGINS, GENRES, GROS_BULL_I, GRUE_I, type Parc, VOITU
 import type { Message } from './reseau.ts';
 import { PLANTES } from './nature.ts';
 import { pencher } from './penche.ts';
+import { color, normalView, positionViewDirection } from 'three/tsl';
 import { TROU } from './trou.ts';
 import { Voiture } from './conduite.ts';
 
@@ -29,9 +30,11 @@ const piliers = () => [...BOIS.map(({ x, y }) => [x, y, 9]), ...(CHATEAU ? [] : 
 export const RETOUR = 20;
 /** Au « Jeu du château », les archers visent aussi le bulldozer : aux voitures de les écarter. */
 const AVEC_BULL = CHATEAU ? [...CIBLES, BULL_I, GROS_BULL_I] : [...CIBLES, BULL_I];
-export const TIR = { voiture: 105, rampe: 78, recharge: 3, vitesse: 62, blesse: 0.05, bull: 0.02, apied: 60, belier: 0.03, elan: 0.5 } as const;
+export const TIR = { voiture: 105, rampe: 78, recharge: CHATEAU ? 2.3 : 3, vitesse: 62, blesse: CHATEAU ? 0.022 : 0.05, bull: CHATEAU ? 0.01 : 0.02, apied: 60, belier: 0.03, elan: 0.5 } as const;
 /** Ce que les flèches font à la voiture-bélier selon le nombre de joueurs : seul, on ne peut pas l'escorter. */
 const ESCORTE = [0.22, 0.22, 0.55, 0.8, 1, 1.1];
+/** Au « Jeu du château », ce que fait une flèche selon le nombre de joueurs : seul, on les prend toutes. */
+const PLUIE = CHATEAU ? [0.5, 0.5, 0.75, 0.95, 1.05, 1.1, 1.15] : [1, 1, 1, 1, 1, 1, 1];
 /** Les vagues : la première (s), puis combien de temps après ; leur vitesse (m/s) ; au plus ; une sur `camp` vise la bannière. */
 const HORDE = { premiere: [35, 50], apres: [38, 62], vitesse: [9, 14], max: 36, camp: 3 } as const;
 const TRAIT_N: Trait[] = ['normal', 'feu', 'glace'];
@@ -110,6 +113,8 @@ interface Cavalier {
   vit: number;
   sens: number;
   gout: number;
+  /** De combien il s'écarte de la ligne droite (m) : ils chargent de front, pas en file. */
+  ecart: number;
 }
 
 const peindre = (g: THREE.BufferGeometry, couleur: number): THREE.BufferGeometry => {
@@ -192,8 +197,12 @@ export class Siege {
   constructor(monde: MondeSiege, modele: Cavaliers, archers: Archers) {
     this.monde = monde;
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
-    const lot = (g: THREE.BufferGeometry, n: number, ombre = true) => {
-      const i = new THREE.InstancedMesh(g, m, n);
+    // Les ennemis rougeoient, surtout sur les bords : on les voit de loin, dans l'herbe comme sur les tours
+    const vif = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75 });
+    const bord = normalView.dot(positionViewDirection).clamp(0, 1).oneMinus().pow(1.6);
+    vif.emissiveNode = color(0xff1a08).mul(bord.mul(1.5).add(0.16));
+    const lot = (g: THREE.BufferGeometry, n: number, ombre = true, ennemi = false) => {
+      const i = new THREE.InstancedMesh(g, ennemi && CHATEAU ? vif : m, n);
       i.frustumCulled = false;
       i.castShadow = ombre;
       i.receiveShadow = true;
@@ -201,14 +210,14 @@ export class Siege {
       this.object.add(i);
       return i;
     };
-    this.iArchers = [archers.corps, rhabiller(archers.corps, 0xff6a10), rhabiller(archers.corps, 0x2fa8ff)].map((g) => lot(g, ARCHERS_MAX + CHAR.max * CHAR.archers));
+    this.iArchers = [archers.corps, rhabiller(archers.corps, 0xff6a10), rhabiller(archers.corps, 0x2fa8ff)].map((g) => lot(g, ARCHERS_MAX + CHAR.max * CHAR.archers, true, true));
     this.iChars = lot(charrette(), CHAR.max);
     this.iRoues = lot(roue(), CHAR.max * 2);
     this.iPointes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), ARCHERS_MAX + FLECHES);
     this.iPointes.frustumCulled = false;
     this.iPointes.setColorAt(0, new THREE.Color());
     this.object.add(this.iPointes);
-    this.iMontures = modele.galop.map((g) => lot(g, HORDE.max + 2 * CHAR.max));
+    this.iMontures = modele.galop.map((g) => lot(g, HORDE.max + 2 * CHAR.max, true, true));
     for (const i of this.iMontures) i.setColorAt(0, new THREE.Color());
     this.iFleches = lot(fleche(), FLECHES, false);
     this.iFleches.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -252,6 +261,13 @@ export class Siege {
   private get rampes(): Rampe[] {
     const { parc } = this.monde;
     return [...parc.rampes, ...parc.remorques];
+  }
+  /** Ceux qui sont encore debout, pour les flèches et la minicarte. */
+  ennemis(): { x: number; y: number; z: number; gros?: boolean }[] {
+    const l: { x: number; y: number; z: number; gros?: boolean }[] = this.cavaliers.map((c) => ({ x: c.x, y: c.y, z: 0 }));
+    for (const c of this.chars) l.push({ x: c.x, y: c.y, z: 0, gros: true });
+    ARCHERS.forEach(([x, y, z], k) => this.vivants[k] && l.push({ x, y, z }));
+    return l;
   }
   get archers(): number {
     return this.vivants.reduce((a, b) => a + b, 0);
@@ -566,7 +582,7 @@ export class Siege {
         touche = true;
         if (GENRES[i] !== 'bull') this.monde.plante(i, trait);
         this.monde.son.pique(this.oeil.distanceTo(at), true, trait);
-        if (this.monde.maitre(i)) this.monde.blesser(i, i === BELIER_I ? TIR.belier * ESCORTE[Math.min(5, this.monde.joueurs())] : GENRES[i] === 'bull' ? TIR.bull : TIR.blesse, trait);
+        if (this.monde.maitre(i)) this.monde.blesser(i, i === BELIER_I ? TIR.belier * ESCORTE[Math.min(5, this.monde.joueurs())] : (GENRES[i] === 'bull' ? TIR.bull : TIR.blesse) * PLUIE[Math.min(6, this.monde.joueurs())], trait);
         break;
       }
       if (touche) continue;
@@ -632,12 +648,15 @@ export class Siege {
     n = Math.min(n, HORDE.max - this.cavaliers.length);
     if (n < 1) return;
     const [x0, y0] = PLAINE.plan?.cavaliers ?? [FORT.x + 34, FORT.y];
-    const [front, serre] = [1 + Math.floor(Math.random() * 3), 2.8 + Math.random() * 3];
+    // (Au « Jeu du château », sur une seule ligne, épaule contre épaule)
+    const large = CHATEAU ? 3.4 + Math.random() * 1.6 : 2.2;
+    const [front, serre] = [CHATEAU ? n : 1 + Math.floor(Math.random() * 3), 2.8 + Math.random() * 3];
     const [vit, cote, disperse] = [hasard(HORDE.vitesse), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.45];
     for (let k = 0; k < n; k++) this.cavaliers.push({
-      id: ++this.numero, x: x0 - Math.floor(k / front) * serre * (0.8 + Math.random() * 0.4), y: y0 + ((k % front) - (front - 1) / 2) * 2.2 + Math.random() - 0.5,
+      id: ++this.numero, x: x0 - Math.floor(k / front) * serre * (0.8 + Math.random() * 0.4), y: y0 + ((k % front) - (front - 1) / 2) * large + Math.random() - 0.5,
       cap: 0, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0,
-      vit: vit * (0.88 + Math.random() * 0.24), sens: disperse && Math.random() < 0.5 ? -cote : cote, gout: camp ? 3 : Math.random() < 0.65 ? 0 : 1 + Math.floor(Math.random() * 2),
+      ecart: CHATEAU ? ((k % front) - (front - 1) / 2) * large * 1.3 : 0,
+      vit: vit * (CHATEAU ? 0.96 + Math.random() * 0.08 : 0.88 + Math.random() * 0.24), sens: disperse && Math.random() < 0.5 ? -cote : cote, gout: camp ? 3 : Math.random() < 0.65 ? 0 : 1 + Math.floor(Math.random() * 2),
     });
     this.monde.envoyer({ t: 'horde', n, w: this.vague, camp });
     this.sonner(n, camp);
@@ -683,7 +702,9 @@ export class Siege {
       }
       if (!but) continue;
       d /= but.envie;
-      const [dx, dy] = this.longer(c.x, c.y, but.x, but.y, c.sens);
+      // (Chacun vise à côté du but, à sa place dans la ligne ; ils se resserrent en arrivant)
+      const e = (c.ecart * Math.max(0, Math.min(1, (d - 10) / 22))) / Math.max(1, d);
+      const [dx, dy] = this.longer(c.x, c.y, but.x - (but.y - c.y) * e, but.y + (but.x - c.x) * e, c.sens);
       // Ils ne se marchent pas dessus
       let [sx, sy] = [0, 0];
       for (const o of this.cavaliers) {
@@ -836,7 +857,7 @@ export class Siege {
       const avant = new Map(this.cavaliers.map((c) => [c.id, c]));
       this.cavaliers = (m.c as number[][]).map(([id, x, y, cap]) => {
         const c = avant.get(id);
-        if (!c || Math.hypot(c.x - x, c.y - y) > 8) return { id, x, y, cap, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0, vit: hasard(HORDE.vitesse), sens: id % 2 ? 1 : -1, gout: 0 };
+        if (!c || Math.hypot(c.x - x, c.y - y) > 8) return { id, x, y, cap, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0, vit: hasard(HORDE.vitesse), sens: id % 2 ? 1 : -1, gout: 0, ecart: ((id % 7) - 3) * 4 };
         // Il glisse vers sa vraie place en un dixième de seconde
         return Object.assign(c, { vx: (x - c.x) * 8 + c.vx * 0.2, vy: (y - c.y) * 8 + c.vy * 0.2, cap });
       });

@@ -35,7 +35,7 @@ export class Interface {
     if (code) $<HTMLInputElement>('code').value = code.toUpperCase();
     this.niveau = Math.min(NIVEAUX.length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
     if (CHATEAU) {
-      document.querySelector('#boutique small')!.innerHTML = '<kbd>1</kbd> à <kbd>3</kbd> acheter &nbsp;<kbd>B</kbd> fermer';
+      document.querySelector('#boutique small')!.innerHTML = '<kbd>1</kbd> à <kbd>3</kbd> choisir (à plusieurs, on vote) &nbsp;<kbd>B</kbd> fermer';
       document.title = 'Le jeu du château';
       document.body.classList.add('chateau');
       for (const h of document.querySelectorAll('#menu h1, #loader h1')) h.textContent = 'Le jeu du château';
@@ -304,14 +304,16 @@ export class Interface {
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
     this.mettre('partie', (code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo') + n);
   }
+  /** Les touches 1 à 9 changent d'engin (les essais, ou le mode triche). */
+  touches = false;
   engins(moi: number, qui: string[][], la: (i: number) => boolean, numero: (i: number) => number): void {
-    this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => (la(i) ? `<div class="${i === Math.min(moi, ENGINS) ? 'moi' : ''}"><kbd>${numero(i)}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < ENGINS ? 'libre' : '')}</small></div>` : '')).join(''));
+    this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => (la(i) ? `<div class="${i === Math.min(moi, ENGINS) ? 'moi' : ''}">${CHATEAU && !this.touches ? '' : `<kbd>${numero(i)}</kbd>`}${n}<small>${qui[i].map(texte).join(', ') || (i < ENGINS ? 'libre' : '')}</small></div>` : '')).join(''));
   }
   private conduit = false;
   aide(i: number, conduit: boolean): void {
     this.conduit = conduit;
     const commun = ' &nbsp;<kbd>E</kbd> ' + (i < ENGINS ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> changer de vue' + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière &nbsp;<kbd>O</kbd> image';
-    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace(CHATEAU ? '<kbd>Maj</kbd> roquette &nbsp;' : '§', '').replace('roquette', AMELIORATIONS.booster ? 'roquette' : 'roquette (à débloquer)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') + (i < VOITURES && achats[REMORQUES] ? ' &nbsp;<kbd>F</kbd> remorque' : '') + (i < VOITURES && (AMELIORATIONS.lame || AMELIORATIONS.bombe || AMELIORATIONS.leurre) ? ' &nbsp;<kbd>X</kbd> équipement' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
+    this.mettre('aide', i < 0 ? CHATEAU ? 'Approche-toi d’un engin et appuie sur <kbd>E</kbd>' : 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace(CHATEAU ? '<kbd>Maj</kbd> roquette &nbsp;' : '§', '').replace('roquette', AMELIORATIONS.booster ? 'roquette' : 'roquette (à débloquer)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') + (i < VOITURES && achats[REMORQUES] ? ' &nbsp;<kbd>F</kbd> remorque' : '') + (i < VOITURES && (AMELIORATIONS.lame || AMELIORATIONS.bombe || AMELIORATIONS.leurre) ? ' &nbsp;<kbd>X</kbd> équipement' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {
     this.mettre('compteur', html);

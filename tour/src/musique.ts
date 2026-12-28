@@ -13,7 +13,8 @@ export class Musique {
   private readonly lecteur = new Audio();
   private readonly sortie: GainNode;
   private readonly ctx: AudioContext;
-  private readonly volume: number;
+  private volume: number;
+  private readonly plein: number;
   private energie = 0;
   private coupee = false;
   /** Le morceau en cours. */
@@ -21,9 +22,16 @@ export class Musique {
   /** Un morceau commence (son titre). */
   onTitre: (titre: string) => void = () => {};
 
+  /** Le réglage du joueur, de 0 à 1. */
+  fort(v: number): void {
+    this.volume = this.plein * v;
+    this.air.volume = Math.min(1, this.volume * 1.25);
+    if (!this.enScene) this.sortie.gain.setTargetAtTime(this.volume * 0.85, this.ctx.currentTime, 0.05);
+  }
+
   constructor(ctx: AudioContext, vers: AudioNode, premier = 1, volume = 0.42) {
     this.ctx = ctx;
-    this.volume = volume;
+    this.volume = this.plein = volume;
     this.sortie = ctx.createGain();
     this.sortie.gain.value = volume * 0.75;
     ctx.createMediaElementSource(this.lecteur).connect(this.sortie).connect(vers);
