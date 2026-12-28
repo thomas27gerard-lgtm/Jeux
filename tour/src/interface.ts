@@ -205,7 +205,7 @@ export class Interface {
     this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => (la(i) ? `<div class="${i === Math.min(moi, ENGINS) ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < ENGINS ? 'libre' : '')}</small></div>` : '')).join(''));
   }
   aide(i: number, conduit: boolean): void {
-    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < ENGINS ? 'descendre' : 'monter') + (i < VOITURES ? '' : ' &nbsp;<kbd>V</kbd> changer de vue') + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
+    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < ENGINS ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> changer de vue' + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
     this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace('roquette', AMELIORATIONS.booster ? 'roquette' : 'roquette (à acheter)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {

@@ -1181,7 +1181,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   touches.add(e.code);
   const chiffre = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-  if (e.code === 'KeyV' && monEngin >= VOITURES) {
+  if (e.code === 'KeyV' && monEngin >= 0) {
     // Le bulldozer a aussi ses vues de côté
     const vues = GENRES[monEngin] === 'bull' ? (['derriere', 'gauche', 'droite', 'dedans'] as const) : (['derriere', 'dedans'] as const);
     camera.vue = vues[(vues.indexOf(camera.vue as 'dedans') + 1) % vues.length];
@@ -1275,9 +1275,9 @@ const camera = {
   haut: 0,
   fixe: false,
   vue: 'derriere' as 'derriere' | 'gauche' | 'droite' | 'dedans',
-  /** À la place du conducteur : toujours en voiture, au choix ailleurs. */
+  /** À la place du conducteur, ou derrière l'engin : au choix (V). */
   get dedans(): boolean {
-    return GENRES[monEngin] === 'voiture' || this.vue === 'dedans';
+    return this.vue === 'dedans';
   },
 };
 const regard = new THREE.Vector3();
