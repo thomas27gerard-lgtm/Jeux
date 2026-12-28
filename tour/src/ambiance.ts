@@ -16,6 +16,13 @@ const PANNE = 2;
 /** Dehors : le premier de ses deux éclairages. */
 const DEHORS = 3;
 const CHARGES = [1, 0.7, 0.45];
+/** L'image, au choix du joueur : l'herbe, les ombres, la netteté, la fumée et les cubes libres. */
+export const QUALITES = [
+  { nom: 'Beau', dit: 'herbe épaisse, ombres fines, image la plus nette', q: 'high', resolution: 1, cubes: 1, fumee: 1 },
+  { nom: 'Équilibré', dit: 'moins d’herbe, ombres plus simples', q: 'medium', resolution: 1, cubes: 1, fumee: 1 },
+  { nom: 'Rapide', dit: 'peu d’herbe, image un peu moins nette, pour un PC modeste', q: 'low', resolution: 0.75, cubes: 0.7, fumee: 0.6 },
+] as const satisfies readonly { nom: string; dit: string; q: Quality; resolution: number; cubes: number; fumee: number }[];
+const MA_QUALITE = 'demolition-qualite';
 const VENT = new THREE.Vector3(0.3, 0.15, 0);
 
 export class Ambiance {
@@ -29,6 +36,8 @@ export class Ambiance {
   private readonly couleur = new THREE.Color();
   private niveauFumee: Quality = 'high';
   private charge = 0;
+  /** Le rang choisi dans QUALITES ; sans choix, celui mesuré pour ce PC. */
+  private choix: number | null = null;
   private lent = 0;
   private vite = 0;
   private readonly intervalles = new Float32Array(90).fill(1000 / 60);
@@ -90,6 +99,28 @@ export class Ambiance {
     this.plafond = p.looseCap;
     this.fumee.budget = p.particles;
     this.reglerQualite(p.quality, p.resolution);
+    try {
+      const n = QUALITES.findIndex((q) => q.q === localStorage.getItem(MA_QUALITE));
+      if (n >= 0) this.choisir(n);
+    } catch {
+      // pas de stockage
+    }
+  }
+  /** Le réglage en cours, dans QUALITES. */
+  get rang(): number {
+    return this.choix ?? QUALITES.findIndex((q) => q.q === this.qualite);
+  }
+  /** Le joueur règle l'image ; ce PC s'en souvient. */
+  choisir(n: number): void {
+    const { q, resolution, fumee } = QUALITES[n];
+    this.choix = n;
+    this.fumee.budget = (this.profil?.particles ?? 1) * fumee;
+    this.reglerQualite(q, resolution);
+    try {
+      localStorage.setItem(MA_QUALITE, q);
+    } catch {
+      // pas de stockage
+    }
   }
 
   explosion(at: ArrayLike<number>, rayon: number): void {
@@ -134,6 +165,6 @@ export class Ambiance {
       this.charge--;
       this.vite = 0;
     }
-    this.plafond = Math.max(CAP_MIN, Math.round((this.profil?.looseCap ?? 8000) * CHARGES[this.charge]));
+    this.plafond = Math.max(CAP_MIN, Math.round((this.profil?.looseCap ?? 8000) * CHARGES[this.charge] * (this.choix === null ? 1 : QUALITES[this.choix].cubes)));
   }
 }

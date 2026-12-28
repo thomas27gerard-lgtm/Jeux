@@ -1,6 +1,7 @@
 // Ce qu'une voiture porte au château, un seul à la fois (touche X) : la lame chasse-neige, le leurre qui attire toutes les
 // flèches, ou les barils de la voiture piégée.
 import * as THREE from 'three/webgpu';
+import { regrouper } from './regrouper.ts';
 
 export const [RIEN, LAME, LEURRE, BOMBE] = [0, 1, 2, 3];
 export const NOMS_EQUIPEMENT = ['Rien sur la voiture', 'Lame chasse-neige : pousse les cubes dans le trou', 'Leurre : toutes les flèches sont pour toi, roule vite !', 'Voiture piégée : fonce, et ton passager appuie sur le gros bouton'];
@@ -63,6 +64,7 @@ export class Equipement {
     for (let k = 0; k < 5; k++) met(b, new THREE.CylinderGeometry(0.06, 0.06, 0.62, 8).rotateZ(Math.PI / 2), rouge, -0.05, 0.42 + 0.1 * (k % 3), 0.84 + 0.1 * Math.floor(k / 3));
     met(b, new THREE.SphereGeometry(0.11, 12, 8), this.voyant, -0.05, -0.55, 0.9);
     this.object.add(...this.lames, l, b);
+    regrouper(this.object, [...this.lames, l, this.tourne, b]);
   }
   montrer(quoi: number, niveau: number, t: number, charge: number): void {
     this.lames.forEach((g, k) => (g.visible = quoi === LAME && k === Math.max(1, niveau) - 1));

@@ -3,6 +3,7 @@
 // Le mannequin de crash test (vu par les autres joueurs) : marche, assis en voiture, éjecté.
 import * as THREE from 'three/webgpu';
 import * as T from './textures.ts';
+import { regrouper } from './regrouper.ts';
 
 export const DUMMY_COLORS = [0xffc61a, 0xff7a1a, 0x4fc8ff, 0x9be02a, 0xe85ad0, 0xf2f2ee];
 export const DUMMY_CSS = ['#ffc61a', '#ff7a1a', '#4fc8ff', '#9be02a'];
@@ -52,6 +53,7 @@ export class Dummy {
       return { hp, kn };
     };
     this.armL = arm(1); this.armR = arm(-1); this.legL = leg(1); this.legR = leg(-1);
+    regrouper(g, [this.hips, this.torso, this.head, ...[this.armL, this.armR].flatMap((b) => [b.sh, b.el]), ...[this.legL, this.legR].flatMap((b) => [b.hp, b.kn])]);
     // nom au-dessus de la tête
     this.toile = document.createElement('canvas'); this.toile.width = 256; this.toile.height = 64;
     const st = (this.nomTex = new THREE.CanvasTexture(this.toile)); st.colorSpace = THREE.SRGBColorSpace;

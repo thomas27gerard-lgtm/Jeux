@@ -51,6 +51,48 @@ export const Bond = { Fragment: 6000 * VOXEL ** 2, Crack: 3600 * VOXEL ** 2, Sea
 const CUBE = [VOXEL, VOXEL, VOXEL];
 
 /**
+ * (Démolition à 6) The solver's shaders, lighter for a city that mostly stands: a fixed body no longer looks for its
+ * neighbours (the loose ones find it instead: the same pairs), nor rewrites the state it already has. A piece of
+ * code that isn't there any more (another version of three-avbd) is left as it is.
+ */
+const ALLEGE: [string, string][] = [
+  [
+    '  let small = !isLarge(i);\n  let P = probeOf(i);\n  if (small) {',
+    `  let small = !isLarge(i);
+  if (bodies[i].size.w <= 0.0) {
+    var falling = false;
+    for (var k = 0u; k < params.largeCount; k++) { falling = falling || bodies[statics[k]].size.w > 0.0; }
+    if (!falling) { return; }
+  }
+  let P = probeOf(i);
+  if (small && P.dynamic) {`,
+  ],
+  ['if (j >= i) { continue; }', 'if (j == i || (j > i && bodies[j].size.w > 0.0)) { continue; }'],
+  [
+    '  // Inertial target (Eq. 2)',
+    `  if (!dynamic && all(vel.xyz == vec3f(0.0)) && all(angVel == vec3f(0.0)) && all(bodies[i].initialPos.xyz == pos.xyz) && all(bodies[i].initialRot == rot)) { return; }
+  // Inertial target (Eq. 2)`,
+  ],
+  ['  } else {\n    bodies[i].vel.w = prevUp;', '  } else if (bodies[i].vel.w != prevUp) {\n    bodies[i].vel.w = prevUp;'],
+];
+function allege<T>(device: GPUDevice, make: () => T): T {
+  const compile = device.createShaderModule;
+  // (The solver shares the device with the renderer: only while it is being built)
+  device.createShaderModule = (d) => {
+    let { code } = d;
+    // Both halves of the pair search, or neither
+    const pairs = ALLEGE.slice(0, 2).every(([a]) => code.includes(a));
+    ALLEGE.forEach(([a, b], k) => void ((k > 1 || pairs) && (code = code.replace(a, () => b))));
+    return compile.call(device, { ...d, code });
+  };
+  try {
+    return make();
+  } finally {
+    device.createShaderModule = compile;
+  }
+}
+
+/**
  * How a piece starts to move as it comes away: turning at `spin` (rad/s, world axis × rate)
  * about a pivot, so each point's velocity is `at(point)` (a tower cut through on one side
  * tips over its uncut side).
@@ -240,6 +282,7 @@ export class CityPhysics {
   private change = true;
   private temps = 0;
   loose = 0;
+  private balls = 0;
   /** Loose voxels, in the order they came loose (some since gone or at rest), for readLoose. */
   private looseList: number[] = [];
   /** Each loose voxel's joints (slots), and each joint's voxels: released when either comes to rest or goes. */
@@ -273,11 +316,11 @@ export class CityPhysics {
     for (let v = 0; v < city.count; v++) new Rigid(ref, CUBE, 0, 0.7, city.position.subarray(3 * v, 3 * v + 3));
     // Spares wait parked, fixed
     for (let k = 0; k < SPARE + PROXIES; k++) new Rigid(ref, CUBE, 0, 0.7, parked(city.count + k));
-    this.solver = new GpuSolver3D(device, ref, {
+    this.solver = allege(device, () => new GpuSolver3D(device, ref, {
       bodyBuffer,
       bodyCapacity: ref.bodies.length,
       capacity: { pairs: 8 * 65536, manifolds: 8 * 65536, contacts: 24 * 65536, colors: 32, joints: 2 * 65536 },
-    });
+    }));
     Object.assign(this.solver.params, gpuParams3D(), { dt: 1 / 60, iterations: 6, gravity: city.weightless ? 0 : -9.81, up: REF_UP });
     this.body = new Int32Array(city.count);
     this.voxelOf = new Int32Array(ref.bodies.length).fill(-1);
@@ -339,7 +382,8 @@ export class CityPhysics {
 
   step(): void {
     this.entrainer();
-    this.solver.step();
+    // Nothing loose, nothing falling: a step would only go over a standing city
+    if (this.loose || this.sections.size || this.balls) this.solver.step();
   }
 
   /**
@@ -935,6 +979,7 @@ export class CityPhysics {
     const ball = sphere(this.scratch, radius, ballDensity, 0.6, at, v);
     this.solver.rewriteBodies([slot], [ball]);
     this.scratch.clear();
+    this.balls++;
     return slot;
   }
 

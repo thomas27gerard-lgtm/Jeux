@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { hazardTex, textTex } from './textures.ts';
 import { Dummy } from './mannequin.ts';
+import { regrouper } from './regrouper.ts';
 import { copie, MODELES, Piece, X, Y } from './modeles.ts';
 import { type Cells, type Finish, type Look, pack, voxelMesh } from './moteur/car.ts';
 
@@ -173,6 +174,7 @@ export class Bulldozer extends Engin {
       met([2.5, 0.16, 0.26], raye, 4.3, s * 4.6, 1.78);
       met([0.9, 0.14, 0.9], acier, 2.6, s * 3.2, 0.8);
     }
+    regrouper(this.ailes);
   }
   /** La lame tremble un peu quand elle pousse. */
   vibrer(t: number, effort: number): void {
@@ -370,6 +372,7 @@ export class Pieton extends Engin {
     ajoute(new THREE.BoxGeometry(0.1, large, 0.08), jaune, 0, 0, haut * 0.8 + 0.06);
     for (const y of [-0.3, 0.3]) ajoute(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 8).rotateZ(Math.PI / 2), noir, -0.42, y, 0.92, 0.25);
     void long;
+    regrouper(this.pelle);
     this.pelle.position.x = PIETON.pelle.au;
     this.object.add(this.pelle);
   }
@@ -536,21 +539,26 @@ export class Rampe {
     this.morceaux?.forEach((m, b) => (m.visible = !tout && ((this.blocs >>> b) & 1) === 1));
   }
   /** La silhouette : tant qu'elle est détruite, ou qu'on la répare à la grue. */
-  montrerFantome(t: number, tenue: boolean): void {
+  montrerFantome(t: number, tenue: boolean, retour = 0): void {
     const vie = this.vie;
     const la = Math.abs(this.position.x) < 600 && (vie === 0 || (tenue && vie < 1));
     const petite = this.taille !== RAMPE;
+    if (petite) {
+      // Le compte à rebours, juste sous la silhouette
+      this.carte.position.z = 0;
+      this.carte.center.set(0.5, 1.35);
+    }
     this.fantome.visible = la;
     if (!la) return;
     const bat = 0.5 + 0.5 * Math.sin(t * 4);
     this.voile.opacity = tenue ? 0.22 : 0.18 + 0.24 * bat;
     this.aretes.opacity = 0.45 + 0.55 * bat;
-    this.carte.scale.set(0.3, 0.075, 1).multiplyScalar(1 + 0.05 * bat);
-    const dit = tenue ? Math.floor(vie * 10) : 100;
+    this.carte.scale.set(0.3, 0.075, 1).multiplyScalar((petite ? 1.35 : 1) * (1 + 0.05 * bat));
+    const dit = petite ? 200 + Math.ceil(retour) : tenue ? Math.floor(vie * 10) : 100;
     if (dit === this.ecrit) return;
     this.ecrit = dit;
     this.carte.material.map?.dispose();
-    this.carte.material.map = texteFantome(tenue ? [`RÉPARATION ${dit * 10} %`, 'Garde-la au crochet'] : petite ? ['REMORQUE DÉTRUITE', 'Ramène-la au camp ou répare-la à la pelle'] : ['RAMPE DÉTRUITE', 'Soulève-la avec la grue pour la réparer']) as unknown as THREE.Texture;
+    this.carte.material.map = texteFantome(tenue ? [`RÉPARATION ${dit * 10} %`, 'Garde-la au crochet'] : petite ? (retour > 0 ? [`${Math.ceil(retour)} s`, 'La mini-rampe revient ici'] : ['PLACE OCCUPÉE', 'Dégage d’ici pour qu’elle revienne']) : ['RAMPE DÉTRUITE', 'Soulève-la avec la grue pour la réparer']) as unknown as THREE.Texture;
     this.carte.material.needsUpdate = true;
   }
   place(x: number, y: number, cap: number, z = 0): void {
@@ -605,6 +613,10 @@ const BARRE = REMORQUE.barre + REMORQUE.long / 2;
 export class Remorque extends Rampe {
   /** La voiture qui la tire, ou -1. */
   par = -1;
+  /** Détruite, elle revient au camp dans `retour` s ; -1 : elle est là. */
+  retour = -1;
+  /** Sa barre, ses roues, ses feux : cachés tant qu'elle n'est qu'un fantôme. */
+  private readonly chassis = new THREE.Group();
   /** Son allure (m/s). */
   readonly vitesse = new THREE.Vector2();
   private roule = 0;
@@ -627,7 +639,7 @@ export class Remorque extends Rampe {
       const o = new THREE.Mesh(g, m);
       o.position.set(x, y, z);
       o.castShadow = true;
-      this.object.add(o);
+      this.chassis.add(o);
       return o;
     };
     const { long, large, barre } = REMORQUE;
@@ -642,6 +654,8 @@ export class Remorque extends Rampe {
       met(new THREE.BoxGeometry(1.15, 0.34, 0.06), acier, 0.7, y, 0.9);
       met(new THREE.BoxGeometry(0.08, 0.3, 0.12), feu, -long / 2 + 0.5, v * (large / 2 + 0.02), 0.22);
     }
+    regrouper(this.chassis, this.roues);
+    this.object.add(this.chassis);
   }
   /** Où est l'anneau. */
   anneau(): THREE.Vector2 {
@@ -660,6 +674,7 @@ export class Remorque extends Rampe {
   }
   dessiner(alpha: number): void {
     this.montrer();
+    this.chassis.visible = this.blocs !== 0;
     this.tremble = Math.max(0, this.tremble - 1 / 60);
     const loin = this.avant.distanceTo(this.position) > 6;
     this.object.position.lerpVectors(this.avant, this.position, loin ? 1 : alpha);

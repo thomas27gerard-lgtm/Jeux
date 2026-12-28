@@ -82,3 +82,23 @@ window.vise = async (t, x, y, d = 34, elan = 95, cap = Math.PI, r = 0, v0 = 0, b
   return JSON.stringify({ vite: +vite.toFixed(0), haut: +haut.toFixed(1), imp, vie: +vie.toFixed(2), mort, vitre: e.vitre, tour: [n0, j.debut(t)], archers: [a0, j.siege.archers], abattues: j.abattues(), p });
 };
 window.charger = async (n = 9) => { await niveau(n); return jeu.city.buildings.map((b, i) => [i, (b.x0 + b.w / 2) / 4, (b.y0 + b.d / 2) / 4]); };
+// Combien coûte une image (ms) : au processeur, et en tout (n images d'affilée, puis on attend la carte graphique).
+window.cout = async (n = 40) => {
+  const j = window.jeu, dev = j.view.renderer.backend.device; for (let k = 0; k < 6; k++) j.image(1 / 60); await dev.queue.onSubmittedWorkDone();
+  const a = performance.now(); let c = 0; for (let k = 0; k < n; k++) { const b = performance.now(); j.image(1 / 60); c += performance.now() - b; if (k % 3 === 2) await dev.queue.onSubmittedWorkDone(); } await dev.queue.onSubmittedWorkDone();
+  return [+(c / n).toFixed(1), +((performance.now() - a) / n).toFixed(1)];
+};
+// Le coût de chaque chose : on la cache, on remesure.
+window.couts = async (liste, n = 40) => { const r = { tout: await cout(n) }; for (const [nom, oter, remettre] of liste) { oter(); r[nom] = await cout(n); remettre(); } r.fin = await cout(n); return r; };
+// Banc de fluidité : au calme, puis pendant que n tours en bois tombent. Médiane et 95e centile d une image (ms), et la physique seule.
+window.banc = async (n = 3) => {
+  const j = window.jeu, dev = j.view.renderer.backend.device, prof = () => new Promise((ok) => { j.physics.solver.profileNextStep(ok); j.physics.solver.step(); setTimeout(() => ok(null), 1500); });
+  const moy = async (n) => { const l = []; for (let k = 0; k < n; k++) { const p = await prof(); p && l.push(p.total); for (let i = 0; i < 3; i++) { j.image(1 / 60); await dev.queue.onSubmittedWorkDone(); } } l.sort((a, b) => a - b); return +(l[l.length >> 1] ?? 0).toFixed(2); };
+  const img = async (n) => { const l = []; for (let k = 0; k < n; k++) { const a = performance.now(); j.image(1 / 60); await dev.queue.onSubmittedWorkDone(); l.push(performance.now() - a); } l.sort((a, b) => a - b); return [l[n >> 1], l[Math.floor(n * 0.95)]].map((x) => +x.toFixed(1)); };
+  calme(); j.parc.auDepart(0); j.placer(0, 200, 18, Math.PI, 0); j.force.set(0, vide); await va(3);
+  const r = { calme: await img(90), physCalme: await moy(8) }, debout = [...j.city.fragiles].filter(([i]) => i >= 17 && !j.abattues().includes(i) && (i < 19 || i > 23)).slice(0, n);
+  for (const [t, f] of debout) j.frapper([[f.x, f.y, 8, 2, t, 0.35, 5]], 0);
+  await va(1); r.libres = j.physics.loose; r.pans = j.physics.sections.size; r.chute = await img(90); r.physChute = await moy(10); r.libres2 = j.physics.loose; await va(8); r.apres = await img(60); return r;
+};
+// (three ne redessine la scène qu'une fois par image du navigateur : à la main, on lui annonce chaque image)
+(() => { const v = window.jeu.view, r = v.render.bind(v), nf = (v.renderer._nodes ?? v.renderer.nodes).nodeFrame; v.render = () => { nf.update(); r(); }; })();

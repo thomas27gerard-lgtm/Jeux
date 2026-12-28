@@ -143,6 +143,11 @@
       button:disabled { opacity: .5; cursor: default; }
       .rang { display: flex; gap: 10px; margin-top: 12px; }
       .rang > * { flex: 1; }
+      #image { margin-top: 18px; font-size: 13px; }
+      #image > span, #qualite { opacity: .75; }
+      #qualites { display: flex; gap: 6px; margin: 5px 0; }
+      #qualites button { flex: 1; padding: 8px 6px; border: 1px solid transparent; }
+      #qualites button.choisi { border-color: #ffb347; background: rgba(255,179,71,.22); }
       #menu.special #niveaux { display: none; }
       #menu.special .carte { padding: 22px; border-radius: 12px; border: 3px solid #ffd75e; box-shadow: 0 0 34px rgba(255, 190, 40, .4); }
       #niveaux, #niveaux2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 14px 0 4px; }
@@ -296,6 +301,7 @@
         <div class="rang"><button id="creer">Créer une partie</button></div>
         <div class="rang"><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Code de la partie" /><button id="rejoindre">Rejoindre</button></div>
         <div class="rang"><button id="solo" class="doux">Jouer seul</button><button id="autres" class="doux">Les autres jeux</button></div>
+        <div id="image"><span>Image</span><div id="qualites"></div><small id="qualite"></small></div>
         <div id="erreur"></div>
       </div>
     </div>

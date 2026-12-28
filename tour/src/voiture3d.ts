@@ -8,6 +8,7 @@ const CAR = { wheelR: 0.36, rest: 0.35, wheels: [[-0.8, -0.08, 1.32], [0.8, -0.0
 const VEH = { car: CAR };
 const CAR_COLORS = [0xf2f2ee], PANNES = {};
 import * as T from './textures.ts';
+import { regrouper } from './regrouper.ts';
 
 const mat = (o) => new THREE.MeshStandardMaterial(o);
 const W = 1.74; // largeur de la caisse (sans les arrondis)
@@ -243,6 +244,9 @@ export class CarMesh {
       sp.position.set(0, 2.0, 0); g.add(sp); this.sign = sp;
     }
     g.traverse((o) => { if (o.isMesh && o.material !== S.glass && o.material !== S.target && o.material.map == null) { o.castShadow = true; o.receiveShadow = true; } });
+    // (La peinture noircit au feu : elle garde sa matière à elle)
+    paint.userData.seule = true;
+    regrouper(g, [this.plancher, this.needle, this.steeringWheel, ...this.wheels.flatMap((w) => [w.pivot, w.spin])]);
     scene.add(g);
     this.scene = scene;
     this.pos = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.vel = new THREE.Vector3();

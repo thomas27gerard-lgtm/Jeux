@@ -1,5 +1,6 @@
 // Ce qui s'affiche par-dessus le jeu : menu, objectifs, engins, aide, annonces.
 import { achats, ARBRE, ARTICLES, bloque, ouvertes, PHASES, prix, rangees, REMORQUES } from './boutique.ts';
+import { type Ambiance, QUALITES } from './ambiance.ts';
 import { eclaboussure } from './carnage.ts';
 import { NIVEAUX } from './carte.ts';
 import { dessinerGivre } from './effets.ts';
@@ -41,6 +42,31 @@ export class Interface {
     $('fermer').onclick = () => $('choix').classList.add('cache');
     dessinerGivre($<HTMLCanvasElement>('givre').getContext('2d')!, 1024, 576, 1000);
     $('autres').onclick = () => (location.href = '../');
+  }
+  /** Le réglage de l'image : trois boutons, et ce que change celui qui est choisi. */
+  image(a: Ambiance): void {
+    const montrer = () => {
+      const b = $('qualites').querySelectorAll('button');
+      b.forEach((x, k) => {
+        x.classList.toggle('choisi', k === a.rang);
+        x.setAttribute('aria-pressed', String(k === a.rang));
+      });
+      $('qualite').textContent = QUALITES[a.rang].dit;
+    };
+    $('qualites').replaceChildren(
+      ...QUALITES.map(({ nom }, k) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'doux';
+        b.textContent = nom;
+        b.onclick = () => {
+          a.choisir(k);
+          montrer();
+        };
+        return b;
+      }),
+    );
+    montrer();
   }
   /** Le menu : `jouer` rend une promesse, son échec s'affiche. */
   menu(jouer: (quoi: 'create' | 'join' | 'solo', nom: string, code: string) => Promise<void>): void {
@@ -243,7 +269,7 @@ export class Interface {
   private conduit = false;
   aide(i: number, conduit: boolean): void {
     this.conduit = conduit;
-    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < ENGINS ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> changer de vue' + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
+    const commun = ' &nbsp;<kbd>E</kbd> ' + (i < ENGINS ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> changer de vue' + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière &nbsp;<kbd>O</kbd> image';
     this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace('roquette', AMELIORATIONS.booster ? 'roquette' : 'roquette (à débloquer)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') + (i < VOITURES && achats[REMORQUES] ? ' &nbsp;<kbd>F</kbd> remorque' : '') + (i < VOITURES && (AMELIORATIONS.lame || AMELIORATIONS.bombe || AMELIORATIONS.leurre) ? ' &nbsp;<kbd>X</kbd> équipement' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {

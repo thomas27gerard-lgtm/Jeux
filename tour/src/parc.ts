@@ -386,7 +386,7 @@ export class Parc {
   remorqueProche(i: number, portee = 5): number {
     const c = this.voitures[i];
     const [x, y] = [c.position.x - Math.cos(c.heading) * 2.1, c.position.y - Math.sin(c.heading) * 2.1];
-    const l = this.remorques.map((r, k) => ({ k, d: r.par >= 0 ? 99 : Math.min(Math.hypot(r.anneau().x - x, r.anneau().y - y), Math.hypot(r.position.x - x, r.position.y - y)) })).sort((a, b) => a.d - b.d);
+    const l = this.remorques.map((r, k) => ({ k, d: r.par >= 0 || !r.blocs ? 99 : Math.min(Math.hypot(r.anneau().x - x, r.anneau().y - y), Math.hypot(r.position.x - x, r.position.y - y)) })).sort((a, b) => a.d - b.d);
     return l[0].d < portee ? l[0].k : -1;
   }
 
@@ -829,6 +829,7 @@ export class Parc {
     const r = this.remorques[n];
     if (!r) return;
     r.blocs = 0xffffffff;
+    r.retour = -1;
     r.place(...REMISE[n]);
   }
   private lacher(): void {
@@ -1066,7 +1067,7 @@ export class Parc {
     });
     for (const r of this.remorques) {
       r.dessiner(alpha);
-      r.montrerFantome(this.temps, false);
+      r.montrerFantome(this.temps, false, r.retour);
     }
     this.equipements.forEach((q, i) => q.montrer(this.equipe[i], AMELIORATIONS.lame, this.temps + i, AMELIORATIONS.charge));
     this.belier.renfort = AMELIORATIONS.belier;

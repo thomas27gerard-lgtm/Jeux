@@ -4,7 +4,7 @@
 // À plusieurs : la tour debout découle de la suite des coups, que l'hôte numérote ; tous les appliquent dans le même
 // ordre. Les gravats volent chez chacun, et l'hôte dit où ils se posent et lesquels le trou a avalés.
 import * as THREE from 'three/webgpu';
-import { Ambiance } from './ambiance.ts';
+import { Ambiance, QUALITES } from './ambiance.ts';
 import { Bouclier } from './bouclier.ts';
 import { FORT, LA_PORTE, PORTE_I, TOURS_PHASES, type Trait } from './batiments.ts';
 import { achats, acheter, ARBRE, ARTICLES, bloque, DEPART, depense, ouvertes, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
@@ -42,7 +42,8 @@ import { chargerArchers, chargerCavaliers } from './cavalier.ts';
 import { Roi } from './roi.ts';
 import { DEPUIS, PENCHES } from './penche.ts';
 import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
-import { fleche, Siege } from './siege.ts';
+import { assoupir } from './regrouper.ts';
+import { fleche, RETOUR, Siege } from './siege.ts';
 import { horloge, ouvrirZone, reglerPlateau, reglerZone, ZONE } from './zone.ts';
 import { Voiture } from './conduite.ts';
 
@@ -152,7 +153,12 @@ const siege = new Siege({
     sons.sledge(d, fin ? 6 : 2);
     if (!fin) return;
     sons.collapse(2500, d);
-    ui.annoncer(k >= parc.rampes.length ? 'Une remorque-rampe est détruite : ramène-la au camp' : `${k === 2 ? 'La rampe vrillée' : 'Une rampe'} est détruite : répare-la avec la grue`, 3500);
+    ui.annoncer(k >= parc.rampes.length ? `Une mini-rampe est détruite : elle revient au camp dans ${RETOUR} s` : `${k === 2 ? 'La rampe vrillée' : 'Une rampe'} est détruite : répare-la avec la grue`, 3500);
+  },
+  revenue: (at) => {
+    sons.atteler(distance(at), true);
+    ambiance.fumee.impact([at.x, at.y, 0.4], 8, BETON);
+    ui.annoncer('La mini-rampe est revenue au camp !', 2600);
   },
   choc: (qui, at, cap, v, i) => choc(qui, at, cap, v, i),
   poussiere: (at, f) => ambiance.fumee.impact(at, f, BETON),
@@ -1437,7 +1443,7 @@ function atteler(): void {
 /** (Hôte) Une remorque n'a qu'une voiture, et une voiture qu'une remorque. */
 function ordonnerAttelage({ k, i, q, v }: { k: number; i: number; q: number[]; v: number }): void {
   const r = parc.remorques[k];
-  if (!r || k >= achats[REMORQUES] || (i >= 0 ? r.par >= 0 || parc.remorques.some((o) => o.par === i) : r.par !== v)) return;
+  if (!r || !r.blocs || k >= achats[REMORQUES] || (i >= 0 ? r.par >= 0 || parc.remorques.some((o) => o.par === i) : r.par !== v)) return;
   reseau.tous({ t: 'attel', p: partie, k, i, q, v });
   changerAttelage(k, i, q, v);
 }
@@ -1450,11 +1456,12 @@ function changerAttelage(k: number, i: number, q: number[], v: number): void {
   impacts.hit([at.x, at.y, 0.5], [0, 0, 1], 1.5, 0.4, new THREE.Color(2, 1.3, 0.4), 0.5);
   if (v === monEngin) ui.annoncer(i >= 0 ? 'Remorque accrochée ! Un ami peut sauter dessus par derrière. F pour la lâcher' : 'Remorque posée : prends de l’élan et saute !', 2800);
 }
-const etatRemorques = () => parc.remorques.map((r) => [r.par, ...[r.position.x, r.position.y, r.heading].map((v) => Math.round(v * 1000) / 1000)]);
+const etatRemorques = () => parc.remorques.map((r) => [r.par, ...[r.position.x, r.position.y, r.heading, r.retour].map((v) => Math.round(v * 1000) / 1000)]);
 /** Ce que l'hôte dit des remorques : on corrige ce qui diffère. */
 function prendreRemorques(l: number[][] | undefined): void {
-  l?.forEach(([par, x, y, cap], k) => {
+  l?.forEach(([par, x, y, cap, retour], k) => {
     const r = parc.remorques[k];
+    if (retour >= 0 && !r.blocs) r.retour = retour;
     if (r.par !== par) parc.atteler(k, par, [x, y, cap]);
     else if (par < 0 && Math.hypot(r.position.x - x, r.position.y - y) > 0.05) r.place(x, y, cap);
   });
@@ -1584,6 +1591,10 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyT') {
     ui.annoncer(ambiance.suivant(), 1200);
     eclairerDehors();
+  }
+  if (e.code === 'KeyO') {
+    ambiance.choisir((ambiance.rang + 1) % QUALITES.length);
+    ui.annoncer(`Image : ${QUALITES[ambiance.rang].nom} (${QUALITES[ambiance.rang].dit})`, 2600);
   }
   if (e.code === 'KeyN') {
     if (reseau.estHote) ui.choisir(niveau, allerAuNiveau);
@@ -1847,7 +1858,10 @@ function image(maintenant: number): void {
   const dansVoiture = siege.actif && enJeu && !!etat && (monEngin < VOITURES || monEngin === BELIER_I) && !etat.mort;
   ui.sens(dansVoiture ? etat.gel : 0, dansVoiture ? etat.feu : 0, maintenant / 1000);
   if (dansVoiture && (etat.feu > 0 || etat.gel > 0)) sons.braises(etat.feu, etat.gel);
-  if (siege.actif) carnage.image(dt);
+  if (siege.actif) {
+    carnage.image(dt);
+    assoupir(siege.object, carnage.object);
+  }
   campagne.suivre(view.camera.position);
   parc.voitures.forEach((_, i) => {
     if (siege.actif && parc.etats[i].mort > 0) carnage.laver(i);
@@ -1899,7 +1913,7 @@ function affichage(): void {
   }
   const s = Math.max(0, Math.floor((performance.now() - debutPartie) / 1000));
   labo.afficher(fini ? 'ESSAI TERMINÉ' : 'ESSAI EN COURS', `${Math.ceil(debout() * 100)} %`, `Tour debout · ${avales.toLocaleString('fr')} / ${objectif.toLocaleString('fr')} cubes dans le trou`, `Chrono ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
-  ui.images(`${ips.toFixed(0)} images/s<br>${physics.loose.toLocaleString('fr')} cubes en mouvement`);
+  ui.images(`${ips.toFixed(0)} images/s<br>${physics.loose.toLocaleString('fr')} cubes en mouvement<br>Image : ${QUALITES[ambiance.rang].nom} (O)`);
   if (monEngin < 0) return ui.compteur('');
   const m = parc.tous[monEngin];
   const vite = `<b>${Math.round(Math.abs(m.speed) * 3.6)}</b> km/h`;
@@ -2023,7 +2037,10 @@ async function demarrer(): Promise<void> {
   if (essai) {
     ui.jeu();
     commencer();
-  } else ui.menu(jouer);
+  } else {
+    ui.image(ambiance);
+    ui.menu(jouer);
+  }
 }
 /** Mesure ce que cette carte graphique supporte, une fois. */
 async function regler(cle: string): Promise<DeviceProfile> {

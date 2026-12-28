@@ -6,6 +6,7 @@ import { abs, float, fwidth, length, max, mix, mx_fractal_noise_float, mx_noise_
 import { FORT } from './batiments.ts';
 import { PLAINE } from './carte.ts';
 import { faucheEn, useEn } from './nature.ts';
+import { regrouper } from './regrouper.ts';
 import { TROU } from './trou.ts';
 
 type N = ReturnType<typeof float>;
@@ -62,6 +63,7 @@ export class Campagne {
     this.collines();
     this.foret();
     this.camp();
+    regrouper(this.object);
     this.object.visible = false;
   }
   private ciel(): void {

@@ -14,6 +14,7 @@ import { Dummy } from './mannequin.ts';
 import { REDRESSE } from './modeles.ts';
 import { type City, raycast, VOXEL } from './moteur/world.ts';
 import { dansLeTrou, PANS } from './trou.ts';
+import { regrouper } from './regrouper.ts';
 import { CarMesh } from './voiture3d.ts';
 import { type Obstacle, ou } from './obstacles.ts';
 import { pleins, profondeur, ZONE } from './zone.ts';
@@ -624,5 +625,6 @@ export function roquette3D(): THREE.Group {
     met(new THREE.BoxGeometry(0.4, 0.03, 0.26), rouge, -0.6, Math.sin(a) * 0.28, Math.cos(a) * 0.28).rotation.x = -a;
   }
   for (const x of [-0.45, 0.35]) met(new THREE.BoxGeometry(0.08, 0.5, 0.2), noir, x, 0, -0.18);
+  regrouper(g);
   return g;
 }

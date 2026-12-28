@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { Engin } from './engins.ts';
 import { REDRESSE } from './modeles.ts';
+import { regrouper } from './regrouper.ts';
 import { CarMesh } from './voiture3d.ts';
 
 /** Sa taille (m), son échelle, son allure (m/s), où frappe la tête du tronc (devant, haut), et ce qu'un coup creuse (rayon, m). */
@@ -70,6 +71,7 @@ export class VoitureBelier extends Engin {
       this.object.add(g);
       this.blindage.push(g);
     }
+    regrouper(this.object, [t, ...this.blindage]);
   }
   set renfort(n: number) {
     this.blindage.forEach((g, k) => (g.visible = k < n));

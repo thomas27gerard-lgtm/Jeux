@@ -22,6 +22,8 @@ const PILIERS = [...BOIS.map(({ x, y }) => [x, y, 9]), ...RONDE.map(([x, y]) => 
 
 /** Leur portée (m) sur les voitures et sur les rampes ; le temps entre deux flèches (s) ; la vitesse d'une flèche (m/s) ; ce
  * qu'elle blesse ; le temps de bander l'arc (s) : on voit la pointe s'allumer, on entend la corde, on peut esquiver. */
+/** Une mini-rampe détruite revient au camp après ce temps (s). */
+export const RETOUR = 20;
 export const TIR = { voiture: 105, rampe: 78, recharge: 3, vitesse: 62, blesse: 0.05, belier: 0.03, elan: 0.5 } as const;
 /** Ce que les flèches font à la voiture-bélier selon le nombre de joueurs : seul, on ne peut pas l'escorter. */
 const ESCORTE = [0.22, 0.22, 0.55, 0.8, 1, 1.1];
@@ -68,6 +70,8 @@ export interface MondeSiege {
   triche(): boolean;
   /** Un bloc de la rampe `k` saute (`fin` : c'était le dernier). */
   rampe(k: number, at: number[], fin: boolean): void;
+  /** Une mini-rampe détruite est de retour. */
+  revenue(at: THREE.Vector3): void;
   poussiere(at: number[], force: number): void;
   /** Un cavalier ou un archer meurt ; `v` : l'élan reçu, de l'engin `i` (-1 : aucun). */
   choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: number[], i: number): void;
@@ -228,6 +232,7 @@ export class Siege {
       this.caps[k] = Math.atan2(y - FORT.y, x - FORT.x);
     });
     this.rampes.forEach((r, k) => (r.blocs = this.blocsVus[k] = 0xffffffff));
+    for (const r of this.monde.parc.remorques) r.retour = -1;
   }
   /** Tout ce qu'ils peuvent casser : les grandes rampes, puis les remorques mini-rampes. */
   private get rampes(): Rampe[] {
@@ -246,6 +251,7 @@ export class Siege {
     this.galoper(dt);
     this.brulerEngins(dt);
     this.suivreRampes();
+    this.revenir(dt);
     if (!this.monde.hote()) return;
     this.tomber();
     if (!this.paix) this.viser(dt);
@@ -270,7 +276,7 @@ export class Siege {
       // Ramenée au camp, une remorque se répare aussi, sauf avec des cavaliers autour
       this.monde.parc.remorques.forEach((r, n) => {
         const [x, y] = REMISE[n];
-        if (Math.hypot(r.position.x - x, r.position.y - y) < 24 && !this.cavaliers.some((c) => Math.hypot(c.x - r.position.x, c.y - r.position.y) < 15)) this.reparer(this.monde.parc.rampes.length + n, 1);
+        if (r.blocs && Math.hypot(r.position.x - x, r.position.y - y) < 24 && !this.cavaliers.some((c) => Math.hypot(c.x - r.position.x, c.y - r.position.y) < 15)) this.reparer(this.monde.parc.rampes.length + n, 1);
       });
     }
     if (t - this.quandEnvoi > (this.cavaliers.length + this.chars.length ? 0.1 : 0.4)) {
@@ -279,6 +285,29 @@ export class Siege {
       this.monde.envoyer({ t: 'siege', a: this.etat(), r: this.rampes.map((r) => r.blocs), b: Math.round(this.banniere * 1000) / 1000, w: this.vague, c: this.cavaliers.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap)]), h: this.chars.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap), c.vie]) });
     }
     if (this.aTirer.length && t % 0.12 < dt) this.monde.envoyer({ t: 'tirs', l: this.aTirer.splice(0) });
+  }
+
+  /** Une mini-rampe détruite revient toute seule au camp : chacun compte, l'hôte la remet debout. */
+  private revenir(dt: number): void {
+    const { parc } = this.monde;
+    parc.remorques.forEach((r, n) => {
+      if (r.blocs) {
+        if (r.retour >= 0) this.monde.revenue(r.position);
+        r.retour = -1;
+        return;
+      }
+      if (Math.abs(r.position.x) > 600) return;
+      const la = REMISE[n];
+      if (r.retour < 0) {
+        r.retour = RETOUR;
+        parc.atteler(n, -1);
+        r.place(...la);
+      }
+      r.retour = Math.max(0, r.retour - dt);
+      // (Jamais sous une voiture ou une autre remorque : elle attend que la place soit libre)
+      const pris = [...parc.tous.filter((_, i) => i < ENGINS && !parc.etats[i].mort), ...parc.remorques.filter((o) => o !== r && o.blocs)].some((o) => Math.hypot(o.position.x - la[0], o.position.y - la[1]) < 6);
+      if (!r.retour && !pris && this.monde.hote()) r.blocs = 0xffffffff;
+    });
   }
 
   /** (Hôte) Un archer meurt si une voiture passe sur lui, ou si sa tour ne le porte plus. */
@@ -554,7 +583,7 @@ export class Siege {
   /** La rampe abîmée la plus proche d'un joueur à pied, ou -1. */
   aReparer(x: number, y: number): number {
     if (!this.actif) return -1;
-    return this.rampes.findIndex((r) => r.blocs !== 0xffffffff && r.position.z < 0.3 && Math.hypot(r.position.x - x, r.position.y - y) < RAMPE.long / 2 + 3);
+    return this.rampes.findIndex((r) => r.blocs !== 0xffffffff && !(r instanceof Remorque && !r.blocs) && r.position.z < 0.3 && Math.hypot(r.position.x - x, r.position.y - y) < RAMPE.long / 2 + 3);
   }
 
   // ---------------------------------------------------------------- les cavaliers

@@ -1,6 +1,7 @@
 // Ce que les attaques font aux voitures, vu du dedans et du dehors : les flèches plantées dans le pare-brise qui se
 // fissure, le givre et la glace, les flammes, la fumée d'une voiture presque morte ; et les petits propulseurs d'air.
 import * as THREE from 'three/webgpu';
+import { regrouper } from './regrouper.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Trait } from './batiments.ts';
 import type { Particles } from './moteur/particles.ts';
@@ -157,6 +158,7 @@ export class Effets {
       if (k === 2) plaque(0.9, 1.1, 0.05, -0.45, 0, 1.13);
       return g;
     });
+    for (const g of [air, ...blindage]) regrouper(g);
     o.add(air, ...blindage);
     return { air, blindage };
   }
