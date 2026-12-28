@@ -2,6 +2,15 @@
 app = "chantier-foret"
 primary_region = "cdg"
 
+# Le planning de la planche des niveaux (/planche/) est gardé sur ce petit disque : il survit aux mises en ligne.
+[env]
+  PLANCHE_DOSSIER = "/data/planche"
+
+[[mounts]]
+  source = "planche"
+  destination = "/data"
+  initial_size = "1gb"
+
 [http_service]
   internal_port = 8080
   force_https = true
