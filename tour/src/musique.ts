@@ -40,6 +40,12 @@ export class Musique {
   private lancer(): void {
     this.lecteur.play().then(() => this.onTitre(MORCEAUX[this.numero][1])).catch(() => {});
   }
+  /** Le navigateur a refusé de la jouer, ou l'a arrêtée : on redemande. Rend si elle joue (ou se tait exprès). */
+  relancer(): boolean {
+    if (this.coupee || this.enScene || !this.lecteur.paused) return true;
+    this.lancer();
+    return false;
+  }
   suivante(): void {
     this.mettre(this.numero + 1);
   }

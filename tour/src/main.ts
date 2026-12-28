@@ -2556,7 +2556,7 @@ async function demarrer(): Promise<void> {
     if (SIMULATEUR) simuler();
   } else {
     ui.image(ambiance);
-    ui.menu(jouer);
+    ui.menu(jouer, () => sons.tester());
   }
 }
 /** Mesure ce que cette carte graphique supporte, une fois. */
@@ -2648,6 +2648,17 @@ function simuler(): void {
   setInterval(() => pleines.forEach(([t, plein, dur]) => panneau.suivre(t ? 'pierre' : 'bois', chocs[t], Math.max(0, (structure.standing(t) - dur) / (plein - dur)), abattues.has(t))), 300);
 }
 
+/** Tant que le son dort (bloqué par le navigateur, casque débranché…), chaque geste et chaque seconde le redemandent, et on le dit. */
+let sourd = 0;
+function veillerAuSon(): boolean {
+  if (!enJeu) return true;
+  return [sons.relancer(), musique?.relancer() ?? true].every(Boolean);
+}
+for (const e of ['pointerdown', 'pointerup', 'keydown', 'touchend'] as const) addEventListener(e, veillerAuSon, { capture: true });
+setInterval(() => {
+  sourd = veillerAuSon() ? 0 : sourd + 1;
+  if (sourd > 2 && sourd % 8 === 3) ui.annoncer('Le son est bloqué par ton navigateur : clique dans le jeu pour l’activer', 4000);
+}, 1000);
 async function jouer(quoi: 'create' | 'join' | 'solo', name: string, code: string): Promise<void> {
   sons.resume();
   etaitHote = quoi !== 'join';

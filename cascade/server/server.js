@@ -44,7 +44,20 @@ const server = http.createServer((req, res) => {
     if (err || st.isDirectory()) file = accueil;
     fs.readFile(file, (e, data) => {
       if (e) { res.writeHead(404); res.end('Introuvable'); return; }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=3600' });
+      const entetes = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=3600' };
+      // Les musiques : certains navigateurs (Safari) ne les jouent que si on peut en demander un morceau
+      const audio = /^audio\//.test(entetes['Content-Type']);
+      if (audio) entetes['Accept-Ranges'] = 'bytes';
+      const m = audio && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (m && (m[1] || m[2])) {
+        const debut = m[1] ? Number(m[1]) : Math.max(0, data.length - Number(m[2]));
+        const fin = m[1] && m[2] ? Math.min(Number(m[2]), data.length - 1) : data.length - 1;
+        if (debut > fin) { res.writeHead(416, { 'Content-Range': `bytes */${data.length}` }); res.end(); return; }
+        res.writeHead(206, { ...entetes, 'Content-Range': `bytes ${debut}-${fin}/${data.length}`, 'Content-Length': fin - debut + 1 });
+        res.end(data.subarray(debut, fin + 1));
+        return;
+      }
+      res.writeHead(200, entetes);
       res.end(data);
     });
   });

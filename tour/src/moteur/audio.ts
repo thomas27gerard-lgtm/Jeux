@@ -67,6 +67,39 @@ export class Sounds {
     this.body!.gain.value = this.muffled ? 4 : 0;
   }
 
+  /**
+   * (Démolition à 6) Ask again if the browser kept (or put) the sound to sleep: blocked before a click, headphones
+   * unplugged, a machine frozen while loading... Returns whether it is running; before the first click, true.
+   */
+  relancer(): boolean {
+    if (!this.ctx || this.ctx.state === 'running') return true;
+    this.ctx.resume().catch(() => {});
+    return false;
+  }
+
+  /** (Démolition à 6) Ring a few bells and say, in plain words, whether the page really sends sound out. */
+  async tester(): Promise<string> {
+    this.resume();
+    const { ctx, master } = this;
+    if (!ctx || !master) return 'Le son ne démarre pas dans ce navigateur.';
+    const oreille = ctx.createAnalyser();
+    oreille.fftSize = 2048;
+    master.connect(oreille);
+    const d = new Float32Array(oreille.fftSize);
+    let fort = 0;
+    await new Promise((r) => setTimeout(r, 250));
+    [0, 4, 7, 12].forEach((n, k) => this.cloche(523.25 * 2 ** (n / 12), 0.3, ctx.currentTime + 0.05 + k * 0.18, 1.2));
+    for (let k = 0; k < 20; k++) {
+      await new Promise((r) => setTimeout(r, 60));
+      oreille.getFloatTimeDomainData(d);
+      for (const v of d) fort = Math.max(fort, Math.abs(v));
+    }
+    master.disconnect(oreille);
+    if (ctx.state !== 'running') return `Ton navigateur bloque le son (${ctx.state}). Clique sur le cadenas à gauche de l’adresse, autorise « Son », puis recharge.`;
+    if (!(fort > 0.001)) return 'Le jeu ne fabrique aucun son : préviens celui qui t’a invité.';
+    return 'Quatre notes viennent de jouer. Rien entendu ? Le jeu envoie bien le son : clic droit sur l’onglet (« Réactiver le son du site »), puis le mélangeur de volume de Windows et la sortie choisie.';
+  }
+
   /** (Démolition à 6) A vehicle's engine: V8 or diesel (moteurson.ts). */
   moteur(genre: Genre): MoteurSon | null {
     return this.ctx && this.master && this.noise ? new MoteurSon(this.ctx, this.master, this.noise, genre) : null;

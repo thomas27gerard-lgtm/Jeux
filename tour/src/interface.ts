@@ -79,7 +79,11 @@ export class Interface {
     montrer();
   }
   /** Le menu : `jouer` rend une promesse, son échec s'affiche. */
-  menu(jouer: (quoi: 'create' | 'join' | 'solo', nom: string, code: string) => Promise<void>): void {
+  menu(jouer: (quoi: 'create' | 'join' | 'solo', nom: string, code: string) => Promise<void>, testerSon: () => Promise<string>): void {
+    $('testson').onclick = async () => {
+      $('son').textContent = 'Écoute…';
+      $('son').textContent = await testerSon().catch((e: Error) => `Le son ne démarre pas : ${e.message}`);
+    };
     $('menu').classList.remove('cache');
     const lancer = (quoi: 'create' | 'join' | 'solo') => async () => {
       const nom = $<HTMLInputElement>('nom').value.trim() || 'Joueur';
