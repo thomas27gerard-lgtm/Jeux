@@ -81,7 +81,7 @@ window.vise = async (t, x, y, d = 34, elan = 95, cap = Math.PI, r = 0, v0 = 0, b
   j.force.set(0, vide); const p = await va(4);
   return JSON.stringify({ vite: +vite.toFixed(0), haut: +haut.toFixed(1), imp, vie: +vie.toFixed(2), mort, vitre: e.vitre, tour: [n0, j.debut(t)], archers: [a0, j.siege.archers], abattues: j.abattues(), p });
 };
-window.charger = async (n = 9) => { await niveau(n); return jeu.city.buildings.map((b, i) => [i, (b.x0 + b.w / 2) / 4, (b.y0 + b.d / 2) / 4]); };
+window.charger = async (n = 2) => { await niveau(n); return jeu.city.buildings.map((b, i) => [i, (b.x0 + b.w / 2) / 4, (b.y0 + b.d / 2) / 4]); };
 // Combien coûte une image (ms) : au processeur, et en tout (n images d'affilée, puis on attend la carte graphique).
 window.cout = async (n = 40) => {
   const j = window.jeu, dev = j.view.renderer.backend.device; for (let k = 0; k < 6; k++) j.image(1 / 60); await dev.queue.onSubmittedWorkDone();

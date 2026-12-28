@@ -101,7 +101,7 @@ interface BoiteBull {
   au: readonly [number, number, number];
   taille: readonly [number, number, number];
 }
-interface MesuresBull {
+export interface MesuresBull {
   taille: readonly [number, number, number];
   boites: readonly BoiteBull[];
   leve: number;
@@ -111,7 +111,7 @@ interface MesuresBull {
   modele: [number, number, number];
 }
 /** Le grand, de « Démolition à 6 » : une lame rallongée, avec deux joues. */
-const GRAND_BULL: MesuresBull = {
+export const GRAND_BULL: MesuresBull = {
   taille: [7.2, 9.3, 4.4],
   /** Les boîtes : le corps, la lame, ses deux joues (qui montent avec elle). */
   boites: [
@@ -156,13 +156,16 @@ export class Bulldozer extends Engin {
   /** La lame : 0 au sol, 1 tout en haut. */
   leve = 0;
   private secoue = 0;
-  constructor(couleur: number, teinte?: number) {
+  /** `mesures` : le petit, ou le grand avec sa lame rallongée. */
+  readonly mesures: MesuresBull;
+  constructor(couleur: number, teinte?: number, mesures: MesuresBull = BULL) {
     super();
+    this.mesures = mesures;
     if (MODELES.bulldozer) {
       // Élargi : il a la taille de l'ancien engin en cubes
-      const m = copie(MODELES.bulldozer, BULL.modele, teinte);
+      const m = copie(MODELES.bulldozer, mesures.modele, teinte);
       this.object.add(m, this.ailes);
-      if (!CHATEAU) this.rallonges(couleur);
+      if (mesures === GRAND_BULL) this.rallonges(couleur);
       this.piston = new Piece(m, 'Piston');
       return;
     }
@@ -218,8 +221,8 @@ export class Bulldozer extends Engin {
   }
   override draw(alpha: number): void {
     super.draw(alpha);
-    this.ailes.position.z = this.leve * BULL.leve + this.secoue * 4;
-    this.lame.position.z = 0.05 + this.leve * BULL.leve + this.secoue * 4;
+    this.ailes.position.z = this.leve * this.mesures.leve + this.secoue * 4;
+    this.lame.position.z = 0.05 + this.leve * this.mesures.leve + this.secoue * 4;
     this.piston?.tourner(X, -(LAME[0] + this.leve * (LAME[1] - LAME[0]) + this.secoue));
   }
 }

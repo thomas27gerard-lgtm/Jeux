@@ -11,7 +11,8 @@ import { CIBLES, type Flammes } from './effets.ts';
 import { RAMPE, Remorque, type Rampe } from './engins.ts';
 import { LEURRE } from './equipement.ts';
 import { type City, voxelAt } from './moteur/world.ts';
-import { BELIER_I, BULL_I, ENGINS, GENRES, GRUE_I, type Parc, VOITURES } from './parc.ts';
+import { dansLaRiviere, RIVIERE, rive } from './riviere.ts';
+import { BELIER_I, BULL_I, ENGINS, GENRES, GROS_BULL_I, GRUE_I, type Parc, VOITURES } from './parc.ts';
 import type { Message } from './reseau.ts';
 import { PLANTES } from './nature.ts';
 import { pencher } from './penche.ts';
@@ -27,7 +28,7 @@ const piliers = () => [...BOIS.map(({ x, y }) => [x, y, 9]), ...(CHATEAU ? [] : 
 /** Une mini-rampe détruite revient au camp après ce temps (s). */
 export const RETOUR = 20;
 /** Au « Jeu du château », les archers visent aussi le bulldozer : aux voitures de les écarter. */
-const AVEC_BULL = [...CIBLES, BULL_I];
+const AVEC_BULL = CHATEAU ? [...CIBLES, BULL_I, GROS_BULL_I] : [...CIBLES, BULL_I];
 export const TIR = { voiture: 105, rampe: 78, recharge: 3, vitesse: 62, blesse: 0.05, bull: 0.02, apied: 60, belier: 0.03, elan: 0.5 } as const;
 /** Ce que les flèches font à la voiture-bélier selon le nombre de joueurs : seul, on ne peut pas l'escorter. */
 const ESCORTE = [0.22, 0.22, 0.55, 0.8, 1, 1.1];
@@ -234,7 +235,7 @@ export class Siege {
     this.aTirer.length = this.renforts.length = 0;
     this.temps = this.quandEnvoi = this.quandRepare = 0;
     // (Au « Jeu du château », des cavaliers seulement là où le plan en met)
-    this.prochaine = !PLAINE.plan ? hasard(HORDE.premiere) : PLAINE.plan.cavaliers ? hasard(PETITE_HORDE.premiere) : Infinity;
+    this.prochaine = !PLAINE.plan ? hasard(HORDE.premiere) : PLAINE.plan.cavaliers && !PLAINE.plan.etapes.includes('cavaliers') ? hasard(PETITE_HORDE.premiere) : Infinity;
     for (const v of this.vols) Object.assign(v, { t0: -99, t1: -99, fini: true });
     ARCHERS.forEach(([x, y], k) => {
       this.recharges[k] = 1 + Math.random() * TIR.recharge;
@@ -554,9 +555,9 @@ export class Siege {
         if (parc.etats[i].mort || Math.hypot(d.x, d.y) > (i === BELIER_I ? 3 : 1.9) || d.z < -0.8 || d.z > (i === BELIER_I ? 4 : 2.4)) continue;
         f.t0 = -99;
         touche = true;
-        if (i !== BULL_I) this.monde.plante(i, trait);
+        if (GENRES[i] !== 'bull') this.monde.plante(i, trait);
         this.monde.son.pique(this.oeil.distanceTo(at), true, trait);
-        if (this.monde.maitre(i)) this.monde.blesser(i, i === BELIER_I ? TIR.belier * ESCORTE[Math.min(5, this.monde.joueurs())] : i === BULL_I ? TIR.bull : TIR.blesse, trait);
+        if (this.monde.maitre(i)) this.monde.blesser(i, i === BELIER_I ? TIR.belier * ESCORTE[Math.min(5, this.monde.joueurs())] : GENRES[i] === 'bull' ? TIR.bull : TIR.blesse, trait);
         break;
       }
       if (touche) continue;
@@ -632,6 +633,10 @@ export class Siege {
     this.monde.envoyer({ t: 'horde', n, w: this.vague, camp });
     this.sonner(n, camp);
   }
+  /** (Hôte) Les vagues commencent, dans `dans` s. */
+  sonnerLaCharge(dans: number): void {
+    this.prochaine = Math.min(this.prochaine, this.temps + dans);
+  }
   /** (Hôte) La horde sort par la porte, contourne le château et le trou, et charge. */
   private mener(dt: number): void {
     const { parc } = this.monde;
@@ -659,7 +664,11 @@ export class Siege {
       const buts = selon[c.gout];
       let but = null as (typeof rampes)[number] | null;
       let d = Infinity;
-      for (const b of buts) {
+      // (Ils ne traversent pas la rivière : seulement ce qui est de leur côté)
+      const cote = rive(c.x, c.y);
+      for (const b of RIVIERE.actif ? [...buts, ...ordre.flat()] : buts) {
+        if (but && !buts.includes(b)) break;
+        if (RIVIERE.actif && rive(b.x, b.y) !== cote) continue;
         const l = Math.hypot(b.x - c.x, b.y - c.y) * b.envie;
         if (l < d) [but, d] = [b, l];
       }
@@ -672,12 +681,20 @@ export class Siege {
         const l = Math.hypot(c.x - o.x, c.y - o.y);
         if (o !== c && l < 2.6) [sx, sy] = [sx + ((c.x - o.x) / (l + 0.1)) * (2.6 - l), sy + ((c.y - o.y) / (l + 0.1)) * (2.6 - l)];
       }
-      const veut = Math.atan2(dy, dx);
+      let veut = Math.atan2(dy, dx);
+      if (RIVIERE.actif) for (const e of [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2]) {
+        const a = Math.atan2(dy, dx) + e * c.sens;
+        if (dansLaRiviere(c.x + Math.cos(a) * 7, c.y + Math.sin(a) * 7, 1.5)) continue;
+        veut = a;
+        break;
+      }
+      const [vieuxX, vieuxY] = [c.x, c.y];
       c.cap += Math.max(-3.2 * dt, Math.min(3.2 * dt, Math.atan2(Math.sin(veut - c.cap), Math.cos(veut - c.cap))));
       const contact = d < but.rayon + 1.6;
       const v = contact ? 0 : c.vit;
       c.x += (Math.cos(c.cap) * v + sx * 4) * dt;
       c.y += (Math.sin(c.cap) * v + sy * 4) * dt;
+      if (dansLaRiviere(c.x, c.y, 1.2)) [c.x, c.y] = [vieuxX, vieuxY];
       c.frappe -= dt;
       if (!contact || c.frappe > 0) continue;
       c.frappe = 1.3;
@@ -726,7 +743,7 @@ export class Siege {
       const [cs, sn] = [Math.cos(m.heading), Math.sin(m.heading)];
       const [dx, dy] = [c.x - m.position.x, c.y - m.position.y];
       const [a, b] = [Math.abs(dx * cs + dy * sn), Math.abs(-dx * sn + dy * cs)];
-      const [l, w] = { voiture: [3, 1.7], grue: [6, 2.8], bull: [6, 5], belier: [5.4, 2.2], pied: [0, 0] }[GENRES[i]];
+      const [l, w] = { voiture: [3, 1.7], grue: [6, 2.8], bull: i === GROS_BULL_I || !CHATEAU ? [6, 5] : [4, 2.8], belier: [5.4, 2.2], pied: [0, 0] }[GENRES[i]];
       if (a > l || b > w) continue;
       this.abattre(c, [m.velocity.x, m.velocity.y, 1.6 + v * 0.07], i);
       return true;

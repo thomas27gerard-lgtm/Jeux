@@ -4,6 +4,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { float, fwidth, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize, positionLocal, positionWorld, smoothstep, time, uniform, vec3 } from 'three/tsl';
 import { PLAINE } from './carte.ts';
+import { dansLaRiviere } from './riviere.ts';
 import { faucheEn, terreAuSol, useEn } from './nature.ts';
 import { regrouper } from './regrouper.ts';
 
@@ -115,7 +116,8 @@ export class Campagne {
     for (let k = 0; k < n; k++) {
       const a = hasard() * Math.PI * 2;
       const r = PLAINE.limite + 9 + 190 * hasard() ** 1.6;
-      const s = 0.8 + hasard() * 0.9;
+      // (Un arbre au milieu de l'eau : on le range sous terre)
+      const s = dansLaRiviere(Math.cos(a) * r, Math.sin(a) * r, 4) ? 0.001 : 0.8 + hasard() * 0.9;
       i.setMatrixAt(k, m.compose(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, -0.2), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), hasard() * 6), new THREE.Vector3(s, s, s * (0.9 + hasard() * 0.4))));
       i.setColorAt(k, new THREE.Color().setScalar(0.8 + hasard() * 0.4));
     }

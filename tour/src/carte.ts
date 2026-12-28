@@ -3,6 +3,7 @@
 import { decouper, eternel, peindreJaune } from './casse.ts';
 import { BOIS, tourDe, modeleDe, rangDe, SOCLE, TOURS_PHASES, SOCLE_BOIS, tourEnBois, chateau, DONJON_I, jumelle, maison, manege, FORT, forteresse, petitChateau, PETIT, reglerPlan, RONDE, tourDeGuet } from './batiments.ts';
 import { CHATEAU, type Plan, PLANS } from './jeu.ts';
+import { reglerRiviere } from './riviere.ts';
 import { type Obstacle, PARCOURS } from './obstacles.ts';
 import { RAMPE } from './engins.ts';
 import { TROU } from './trou.ts';
@@ -199,6 +200,7 @@ function terrainDe(p: Plan): Terrain {
   const places = Array.from({ length: 6 }, (_, k): [number, number, number] => [p.departs[k % 2][0] + 9 * Math.floor(k / 2), p.departs[k % 2][1], Math.PI]);
   // (Ni grue ni voiture-bélier : leur place reste vide)
   if (p.bulldozer) places[7] = [...p.bulldozer, Math.PI];
+  if (p.bulldozer2) places[8] = [...p.bulldozer2, Math.PI];
   const chemin = (a: number[], b: number[]): [number, number, number, number, number] => [a[0], a[1], b[0], b[1], 5.5];
   const route = [p.camp, ...p.tours, [FORT.x, FORT.y]];
   return {
@@ -218,7 +220,7 @@ function terrainDe(p: Plan): Terrain {
     camp: p.camp,
     tentes: [[17, 19], [20, 7], [21, -6], [16, -19]].map(([x, y]) => [cx + x, cy + y]),
     ronds: [[FORT.x, FORT.y, fort + 5], [cx, cy, 17], ...p.boue.map(([x, y]): [number, number, number] => [x, y, 5]), ...(p.trou ? [[...p.trou, TROU.demi + 6] as [number, number, number]] : []), ...(p.bulldozer ? [[...p.bulldozer, 13] as [number, number, number]] : [])],
-    chemins: [...route.slice(1).map((q, k) => chemin(route[k], q)), ...p.rampes.slice(1).map(([x, y]) => chemin([x + 22 * Math.sign(x), y + 1.2 * (y - FORT.y)], [FORT.x, FORT.y])), ...(p.trou ? [chemin(p.camp, p.trou)] : [])],
+    chemins: p.chemins ? p.chemins.flatMap((l) => l.slice(1).map((q, k) => chemin(l[k], q))) : [...route.slice(1).map((q, k) => chemin(route[k], q)), ...p.rampes.slice(1).map(([x, y]) => chemin([x + 22 * Math.sign(x), y + 1.2 * (y - FORT.y)], [FORT.x, FORT.y])), ...(p.trou ? [chemin(p.camp, p.trou)] : [])],
   };
 }
 /** Le terrain dehors, celui du niveau en cours : `reglerTerrain` le remplit. */
@@ -246,6 +248,7 @@ export function reglerTerrain(dehors: boolean, plan?: Plan): void {
     // (La petite rampe mobile attend au milieu du camp)
     REMISE.splice(0, 2, [x - 9, y + 7, Math.PI], [x - 9, y - 12, Math.PI]);
   }
+  reglerRiviere(dehors ? plan?.riviere : undefined);
   const t = dehors ? PLAINE : LABO;
   DEHORS = dehors;
   [TROU.x, TROU.y] = t.trou;

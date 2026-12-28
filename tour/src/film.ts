@@ -9,7 +9,7 @@ export interface MondeFilm {
   creuser(rayon: number): void;
   ouvrir(): void;
   /** Le bulldozer est là. */
-  livrer(): void;
+  livrer(gros: boolean): void;
   /** La petite rampe pend à cette hauteur (m) sous son parachute ; 0 : posée. */
   porter(haut: number): void;
   /** L'air des livraisons, pour tant de secondes ; 0 : on l'arrête. */
@@ -20,10 +20,16 @@ export interface MondeFilm {
   dire(gros: string, texte: string): void;
   confettis(): void;
   son(quoi: 'gronde' | 'ouvre' | 'avion' | 'lache' | 'voile' | 'pose' | 'clac' | 'deplie' | 'corne' | 'ici', at: THREE.Vector3): void;
-  finie(quoi: 'trou' | 'colis' | 'rampe'): void;
+  /** Les cavaliers sortent. */
+  charge(): void;
+  /** Où ils sont, et où ils vont ; `null` : personne. */
+  horde(): { x: number; y: number; cap: number } | null;
+  finie(quoi: Scene): void;
 }
+/** (`gros` : le colis, avec le gros bulldozer dedans.) */
+export type Scene = 'trou' | 'colis' | 'gros' | 'rampe' | 'riviere' | 'cavaliers';
 /** Combien de temps (s) dure chaque scène. */
-export const DUREE = { trou: 6.4, colis: 15.5, rampe: 13.5 } as const;
+export const DUREE = { trou: 6.4, colis: 15.5, gros: 15.5, rampe: 13.5, riviere: 8, cavaliers: 6 } as const;
 /** La caisse (m) : demi-longueur, demi-largeur, hauteur ; d'où l'avion la lâche. */
 const [LONG, LARGE, HAUT, CIEL] = [5.4, 5.2, 5.8, 44];
 /** Quand (s) : lâchée, posée, dépliée ; puis ses planches s'enfoncent. */
@@ -36,7 +42,9 @@ const rebond = (t: number) => (t < 0.6 ? (t / 0.6) ** 2 : t < 0.84 ? 1 - 0.11 * 
 export class Film {
   readonly object = new THREE.Group();
   /** La scène en cours. */
-  quoi: 'trou' | 'colis' | 'rampe' | null = null;
+  quoi: Scene | null = null;
+  /** Le survol de la rivière : les points de l'œil, et de ce qu'il regarde. */
+  survol: { oeil: number[][]; regard: number[][] } | null = null;
   private t = 0;
   private readonly la = new THREE.Vector3();
   private readonly monde: MondeFilm;
@@ -47,6 +55,14 @@ export class Film {
   private readonly pans: THREE.Group[] = [];
   private readonly couvercle = new THREE.Group();
   private readonly voile = new THREE.Group();
+  /** La caméra qui suit les cavaliers : où elle va, et où elle en est. */
+  private readonly oeilH = new THREE.Vector3();
+  private readonly regardH = new THREE.Vector3();
+  private readonly oeilL = new THREE.Vector3();
+  private readonly regardL = new THREE.Vector3();
+  private suivie = false;
+  /** C'est le gros qui est dans la caisse. */
+  private gros = false;
   /** Les planches traînent encore au sol, la scène finie. */
   private restes = false;
 
@@ -65,12 +81,14 @@ export class Film {
     this.avion.visible = this.caisse.visible = false;
     this.faits.clear();
   }
-  jouer(quoi: 'trou' | 'colis' | 'rampe', x: number, y: number): void {
+  jouer(quoi: Scene, x: number, y: number): void {
     this.vider();
-    if (quoi !== 'trou') this.monde.musique(DUREE[quoi]);
+    if (quoi === 'colis' || quoi === 'gros' || quoi === 'rampe') this.monde.musique(DUREE[quoi]);
     // (La rampe pend telle quelle sous le parachute : pas de caisse)
     for (const p of this.pans) p.parent!.visible = quoi !== 'rampe';
     this.quoi = quoi;
+    this.gros = quoi === 'gros';
+    this.suivie = false;
     this.t = 0;
     this.la.set(x, y, 0);
   }
@@ -191,7 +209,39 @@ export class Film {
       regard.set(la.x, la.y, 1 - 2.5 * u);
       return true;
     }
-    if (this.quoi !== 'colis' && this.quoi !== 'rampe') return false;
+    if (this.quoi === 'riviere') {
+      const s = this.survol!;
+      const u = lisse(borne(t / (DUREE.riviere - 0.3)));
+      const ou = (l: number[][], v: THREE.Vector3) => new THREE.CatmullRomCurve3(l.map((p) => new THREE.Vector3(...p))).getPoint(u, v);
+      ou(s.oeil, oeil);
+      ou(s.regard, regard);
+      return true;
+    }
+    if (this.quoi === 'cavaliers') {
+      // D'abord la plaine devant le château, puis la caméra galope juste devant eux et se laisse dépasser
+      const h = this.monde.horde();
+      const u = lisse(borne(t / 5.5));
+      if (h) {
+        const [c, s] = [Math.cos(h.cap), Math.sin(h.cap)];
+        const [av, co] = [17 - 15 * u, 7 + 2 * u];
+        this.oeilH.set(h.x + c * av - s * co, h.y + s * av + c * co, 3.6 + 1.2 * u);
+        this.regardH.set(h.x, h.y, 1.8);
+        if (!this.suivie) {
+          this.suivie = true;
+          this.oeilL.copy(this.oeilH);
+          this.regardL.copy(this.regardH);
+        }
+        this.oeilL.lerp(this.oeilH, 0.08);
+        this.regardL.lerp(this.regardH, 0.16);
+      } else if (!this.suivie) {
+        this.oeilL.set(la.x + 26, la.y - 14, 4);
+        this.regardL.set(la.x, la.y, 3);
+      }
+      oeil.copy(this.oeilL);
+      regard.copy(this.regardL);
+      return true;
+    }
+    if (this.quoi !== 'colis' && this.quoi !== 'gros' && this.quoi !== 'rampe') return false;
     if (t < POSE + 0.5) {
       // D'en bas : l'avion passe, la caisse descend
       const z = this.caisse.visible ? this.caisse.position.z : CIEL;
@@ -211,10 +261,15 @@ export class Film {
     if (!this.quoi && !this.restes) return;
     this.t += dt;
     if (this.quoi === 'trou') this.trou();
-    else this.colis(dt);
+    else if (this.quoi === 'riviere') this.une('dit', 0.2, () => this.monde.dire('LA RIVIÈRE', 'Personne ne la traverse à la nage : il faut sauter par-dessus !'));
+    else if (this.quoi === 'cavaliers') {
+      this.une('dit', 0.1, () => (this.monde.son('corne', this.la), this.monde.dire('LES CAVALIERS !', 'Ils sortent du château. Roule-leur dessus avant qu’ils cassent tes rampes')));
+      this.une('charge', 0.2, () => this.monde.charge());
+    } else this.colis(dt);
     if (this.quoi && this.t > DUREE[this.quoi]) {
       const quoi = this.quoi;
-      this.restes = quoi === 'colis';
+      this.restes = quoi === 'colis' || quoi === 'gros';
+      this.gros = quoi === 'gros';
       this.quoi = null;
       this.avion.visible = false;
       if (quoi === 'rampe') this.caisse.visible = false;
@@ -314,10 +369,11 @@ export class Film {
     caisse.rotation.z = 0;
     this.une('deplie', DEPLIE, () => {
       monde.son('deplie', la);
-      monde.livrer();
+      monde.livrer(this.gros);
       monde.secouer(0.8);
       monde.confettis();
-      monde.dire('LE BULLDOZER !', 'Il pousse les débris de la tour dans le trou');
+      if (this.gros) monde.dire('LE GROS BULLDOZER !', 'Deux fois plus large : il ramasse tout sur son passage');
+      else monde.dire('LE BULLDOZER !', 'Il pousse les débris de la tour dans le trou');
     });
     const q = t - DEPLIE;
     this.pans.forEach((c, k) => {

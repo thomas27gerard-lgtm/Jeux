@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, max, mix, mx_noise_float, normalize, positionGeometry, positionWorld, select, sin, smoothstep, step, texture, time, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { BOIS, FORT, RONDE } from './batiments.ts';
+import { dansLaRiviere, RIVIERE } from './riviere.ts';
 import { PLAINE } from './carte.ts';
 import { CHATEAU } from './jeu.ts';
 import type { Obstacle } from './obstacles.ts';
@@ -83,7 +84,7 @@ function semer(): Plante[] {
     for (const [x, y] of plan.forets) for (let k = 0; k < 60; k++) {
       const [a, d] = [hasard() * Math.PI * 2, 13 * Math.sqrt(hasard())];
       const [u, v, sorte] = [x + Math.cos(a) * d, y + Math.sin(a) * d, hasard() < 0.55 ? 0 : hasard() < 0.6 ? 1 : 2] as const;
-      if (Math.hypot(u, v) < PLAINE.limite - 5 && loinDeTout(u, v) && l.every((p) => Math.hypot(p.x - u, p.y - v) > 4.6)) l.push({ x: u, y: v, s: 0.85 + hasard() * 0.6, sorte });
+      if (Math.hypot(u, v) < PLAINE.limite - 5 && loinDeTout(u, v) && !dansLaRiviere(u, v, 3) && l.every((p) => Math.hypot(p.x - u, p.y - v) > 4.6)) l.push({ x: u, y: v, s: 0.85 + hasard() * 0.6, sorte });
     }
     // Quelques bosquets tout au bord, hors du jeu
     for (let k = 0; k < 400 && l.length < 130; k++) {
@@ -91,7 +92,7 @@ function semer(): Plante[] {
       const [x, y] = [Math.cos(a) * r, Math.sin(a) * r];
       const [cx, cy] = PLAINE.camp;
       const ecarte = Math.hypot(x - cx, y - cy) > 48 && (!plan.trou || Math.hypot(x - plan.trou[0], y - plan.trou[1]) > 30) && plan.murs.flat().every(([u, v]) => Math.hypot(x - u, y - v) > 9);
-      if (ecarte && terreEn(x, y, 4) <= 0 && loinDeTout(x, y) && l.every((p) => Math.hypot(p.x - x, p.y - y) > 7)) l.push({ x, y, s: 0.8 + hasard() * 0.6, sorte: hasard() < 0.45 ? 0 : hasard() < 0.6 ? 1 : 2 });
+      if (ecarte && terreEn(x, y, 4) <= 0 && loinDeTout(x, y) && !dansLaRiviere(x, y, 3) && l.every((p) => Math.hypot(p.x - x, p.y - y) > 7)) l.push({ x, y, s: 0.8 + hasard() * 0.6, sorte: hasard() < 0.45 ? 0 : hasard() < 0.6 ? 1 : 2 });
     }
     return l;
   }
@@ -530,6 +531,17 @@ export class Nature {
       const [i, j] = [Math.floor(((x + u) / ETENDUE + 0.5) * CASES), Math.floor(((y + v) / ETENDUE + 0.5) * CASES)];
       if (d < 6.5) usure[j * CASES + i] = Math.round(255 * Math.min(0.95, (6.5 - d) / 2.5));
     }
+    // Pas d'herbe dans l'eau : la berge est en terre
+    const bord = RIVIERE.demi + 0.9;
+    if (RIVIERE.actif) RIVIERE.points.slice(1).forEach(([bx, by], k) => {
+      const [ax, ay] = RIVIERE.points[k];
+      const n = Math.ceil(Math.hypot(bx - ax, by - ay));
+      for (let t = 0; t < n; t++) for (let v = -bord; v <= bord; v += 0.5) for (let u = -bord; u <= bord; u += 0.5) {
+        if (u * u + v * v > bord * bord) continue;
+        const [i, j] = [Math.floor(((ax + ((bx - ax) * t) / n + u) / ETENDUE + 0.5) * CASES), Math.floor(((ay + ((by - ay) * t) / n + v) / ETENDUE + 0.5) * CASES)];
+        if (i >= 0 && j >= 0 && i < CASES && j < CASES) usure[j * CASES + i] = 90;
+      }
+    });
     carteTex.needsUpdate = usureTex.needsUpdate = true;
     this.avant.length = this.bouts.length = 0;
     this.suivante = 0;

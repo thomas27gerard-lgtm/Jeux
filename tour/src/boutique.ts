@@ -37,19 +37,21 @@ export const ARTICLES: Article[] = [
   { nom: 'Moteur du bélier', signe: '⚙️', dit: 'Il avance plus vite', prix: [350, 700], cle: 'allure', palier: 4, apres: 7 },
   { nom: 'Rampe améliorée', signe: '📐', dit: 'La grande rampe, plus haute et plus longue, posée face à la deuxième tour', prix: [400], palier: 1 },
   { nom: 'Bulldozer', signe: '🚜', dit: 'Gratuit ! Un avion le largue au camp : il pousse les débris dans le trou', prix: [0], palier: 1 },
+  { nom: 'Gros bulldozer', signe: '🚧', dit: 'Un deuxième bulldozer, bien plus large : il ramasse tout sur son passage', prix: [2500], palier: 1 },
 ];
 /** Ce que vend « Le jeu du château » : le bulldozer d'abord, puis la petite rampe et la rampe améliorée. */
-const PETIT_MAGASIN = [15, 8, 14];
+export const PETIT_MAGASIN = [15, 8, 14];
 export const BULLDOZER = 15;
 export const GRANDE_RAMPE = 14;
-const vendu = (k: number) => (CHATEAU ? PETIT_MAGASIN.includes(k) : k < GRANDE_RAMPE);
+export const GROS_BULLDOZER = 16;
+const vendu = (k: number) => (CHATEAU ? ARBRE.etal.includes(k) : k < GRANDE_RAMPE);
 /** Les cinq phases de l'assaut. */
 export const PHASES = ['Les tourelles', 'Les tours en pierre', 'Les tours du château', 'L’escorte du bélier', 'Le roi'];
 /** L'article des remorques ; de quoi s'offrir une première case dès le départ. */
 export const REMORQUES = 8;
 export const DEPART = CHATEAU ? 0 : 150;
 /** La phase en cours (1 à 5) ; et si le magasin est ouvert (« Le jeu du château » le débloque en route). */
-export const ARBRE = { phase: 1, magasin: true };
+export const ARBRE = { phase: 1, magasin: true, etal: PETIT_MAGASIN };
 export const achats = ARTICLES.map(() => 0);
 
 export const prix = (k: number): number | null => ARTICLES[k].prix[ARTICLES[k].sansFin ? 0 : achats[k]] ?? null;
@@ -62,7 +64,7 @@ export function bloque(k: number): 'phase' | 'avant' | 'plein' | null {
 export const ouvertes = (): number[] => rangees().flat().filter((k) => !bloque(k)).slice(0, 9);
 /** L'arbre, palier par palier : chaque case suivie de celles qui en dépendent. */
 export const rangees = (): number[][] =>
-  CHATEAU ? [PETIT_MAGASIN] : [1, 2, 3, 4].map((p) => ARTICLES.map((_, k) => k).filter((k) => vendu(k) && ARTICLES[k].palier === p && ARTICLES[k].apres === undefined).flatMap((k) => [k, ...ARTICLES.map((_, j) => j).filter((j) => ARTICLES[j].apres === k)]));
+  CHATEAU ? [ARBRE.etal] : [1, 2, 3, 4].map((p) => ARTICLES.map((_, k) => k).filter((k) => vendu(k) && ARTICLES[k].palier === p && ARTICLES[k].apres === undefined).flatMap((k) => [k, ...ARTICLES.map((_, j) => j).filter((j) => ARTICLES[j].apres === k)]));
 export const depense = (): number => ARTICLES.reduce((a, { prix: p, sansFin }, k) => a + (sansFin ? p[0] * achats[k] : p.slice(0, achats[k]).reduce((x, y) => x + y, 0)), 0);
 
 /** Une nouvelle partie : au château, tout s'achète ; ailleurs, le booster est donné. */

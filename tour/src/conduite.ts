@@ -48,6 +48,17 @@ export class Circuit {
   bouclier!: CANNON.Body;
   /** Le sol est gelé (hors des rampes). */
   glace = false;
+  /** Au-dessus de la rivière, plus de sol : elle tombe à l'eau. */
+  private eau = false;
+  noyer(oui: boolean): void {
+    if (oui === this.eau) return;
+    this.eau = oui;
+    for (const s of this.sols) {
+      s.position.y += oui ? -500 : 500;
+      s.aabbNeedsUpdate = true;
+      s.updateAABB();
+    }
+  }
   /** La voiture est déjà dans le bouclier : il la laisse sortir. */
   dedans = false;
   private murs: CANNON.Body[] = [];
@@ -119,6 +130,7 @@ export class Circuit {
   /** Le sol, autour du trou de ce terrain (bouché tant qu'il est fermé). */
   creuser(): void {
     for (const s of this.sols) this.world.removeBody(s);
+    this.eau = false;
     this.sols = PANS.dalles(420).map(([x0, y0, x1, y1]) => this.fixe([x1 - x0, y1 - y0, 6], [(x0 + x1) / 2, (y0 + y1) / 2, -3]));
     for (const { x, y, cap, long, large } of PANS.coins()) this.sols.push(this.fixe([long, large, 6], [x, y, -3], cap));
     if (!TROU.ouvert) this.sols.push(this.fixe([2 * PANS.demi, 2 * PANS.demi, 6], [TROU.x, TROU.y, -3]));

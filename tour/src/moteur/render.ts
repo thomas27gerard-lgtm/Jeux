@@ -879,10 +879,13 @@ export class CityRenderer {
   }
 
   /** (Démolition à 6) A round pit through the ground, `radius` m round (x, y). */
+  /** (Démolition à 6) A river: its outline, cut out of the ground too. */
+  river: [number, number][] = [];
   digPit(x: number, y: number, radius: number): void {
     const F = 4000;
     const shape = new THREE.Shape([new THREE.Vector2(-F, -F), new THREE.Vector2(F, -F), new THREE.Vector2(F, F), new THREE.Vector2(-F, F)]);
     shape.holes.push(new THREE.Path(Array.from({ length: 72 }, (_, k) => new THREE.Vector2(x + radius * Math.cos((-k * Math.PI) / 36), y + radius * Math.sin((-k * Math.PI) / 36)))));
+    if (this.river.length) shape.holes.push(new THREE.Path(this.river.map(([a, b]) => new THREE.Vector2(a, b))));
     this.groundMesh.geometry.dispose();
     this.groundMesh.geometry = new THREE.ShapeGeometry(shape);
   }

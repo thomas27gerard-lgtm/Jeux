@@ -320,6 +320,15 @@ export class Sounds {
     this.tone(0.16 * near, 620, 1250, 0.35, 'triangle', 0.04);
   }
 
+  /** (Démolition à 6) A car falls into the river: a slap, the spray, then it gurgles down. */
+  plouf(distance: number): void {
+    const near = 1 / (1 + distance / 30);
+    this.rumble(0.9 * near, 700 + 300 * Math.random(), 70, 0.5);
+    this.hiss(0.6 * near, 1500, 0.35);
+    this.hiss(0.35 * near, 4200, 0.9, 0.08);
+    for (let k = 0; k < 9; k++) this.tone(0.09 * near * (1 - k / 12), 170 + 260 * Math.random(), 420 + 300 * Math.random(), 0.07 + 0.06 * Math.random(), 'sine', 0.45 + k * 0.13 + 0.08 * Math.random());
+  }
+
   /** (Démolition à 6) Recorded blows, bones, screams and horses (public/sons/CREDITS.md), by family. */
   private readonly banque = new Map<string, AudioBuffer[]>();
   private cris = 0;

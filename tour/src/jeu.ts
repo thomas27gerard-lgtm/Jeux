@@ -10,7 +10,7 @@ export const SIMULATEUR = CHATEAU && new URLSearchParams(globalThis.location?.se
 /** [x, y, cap (rad)] : +x va du château vers le camp ; cap PI, on regarde le château. */
 type Pose = [number, number, number];
 /** Une étape de la partie : ce qu'il faut faire, et ce qui la termine. */
-export type Etape = 'tour' | 'trou' | 'magasin' | 'colis' | 'debris' | 'chateau';
+export type Etape = 'riviere' | 'tour' | 'trou' | 'cavaliers' | 'magasin' | 'colis' | 'debris' | 'chateau';
 /** Le plan d'un niveau, tel que Thomas l'a dessiné (en mètres, le château au même endroit que FORT : tout au fond, à x = -80). */
 export interface Plan {
   nom: string;
@@ -46,6 +46,16 @@ export interface Plan {
   trou?: [number, number];
   bulldozer?: [number, number];
   cavaliers?: [number, number];
+  /** Le deuxième bulldozer, le gros, une fois acheté. */
+  bulldozer2?: [number, number];
+  /** La rivière : sa ligne, sa demi-largeur (m), les points très loin qui ferment l'autre rive ; et le survol du début : [x, y, z] de l'œil et de ce qu'il regarde. */
+  riviere?: { ligne: [number, number][]; demi: number; coin: [number, number][]; survol: { oeil: number[][]; regard: number[][] } };
+  /** Les chemins de terre, quand la ligne droite ne va pas : des lignes de points. */
+  chemins?: [number, number][][];
+  /** Ce que vend le magasin (numéros des articles) ; ce qu'on a déjà, gardé du niveau d'avant ; et l'article qui termine l'étape des débris. */
+  etal?: number[];
+  deja?: Record<number, number>;
+  cle?: number;
   etapes: Etape[];
 }
 const PI = Math.PI;
@@ -121,6 +131,43 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     bulldozer: [127, -3],
     etapes: ['tour', 'trou', 'magasin', 'colis', 'debris', 'tour', 'chateau'],
   },
+  {
+    // (La planche, à 3,2 m l'unité : le château en (50, 20), le camp en (50, 105))
+    nom: 'La rivière',
+    but: 'Saute par-dessus la rivière avec la rampe, casse les quatre tours, puis le château.',
+    dur: 2,
+    limite: 220,
+    chateau: { tours: [45, 135, -135, -45], echelle: 1.1 },
+    tours: [[3, -37], [-35, -88], [-99, 131], [-133, 116]],
+    archers: [],
+    gardes: [],
+    camp: [186, 14],
+    departs: [[164, 5], [164, 23]],
+    rampes: [[66, 123, PI], [-42, 14, PI]],
+    sorties: [90, -90],
+    arbres: [],
+    forets: [[96, -74], [84, 62], [-62, -160], [-30, 178]],
+    boue: [],
+    murs: [],
+    trou: [20, -103],
+    bulldozer: [160, 50],
+    bulldozer2: [160, -26],
+    cavaliers: [-63, -24],
+    riviere: {
+      ligne: [[-60, 430], [-42, 300], [-14, 205], [8, 163], [28, 155], [43, 143], [49, 123], [50, 104], [43, 87], [33, 76], [20, 70], [7, 68], [-6, 69], [-21, 74], [-42, 77], [-61, 77], [-80, 73], [-100, 66], [-120, 59], [-131, 49], [-136, 35], [-136, 15], [-133, -6], [-128, -27], [-124, -47], [-123, -77], [-123, -108], [-122, -141], [-128, -230], [-150, -430]],
+      demi: 8,
+      coin: [[-900, -900], [-900, 900]],
+      survol: {
+        oeil: [[168, 60, 46], [96, 150, 30], [10, 172, 34], [-60, 60, 52], [-30, -70, 40]],
+        regard: [[60, 110, 0], [20, 115, 0], [-105, 124, 8], [-90, 60, 4], [-60, 0, 6]],
+      },
+    },
+    chemins: [[[182, 16], [122, 123], [64, 123]], [[182, 12], [3, -37], [20, -103]], [[20, 123], [-99, 131]], [[70, 14], [-40, 14]]],
+    etal: [8, 14, 16],
+    deja: { 15: 1, 8: 1 },
+    cle: 16,
+    etapes: ['riviere', 'tour', 'trou', 'cavaliers', 'tour', 'debris', 'tour', 'tour', 'chateau'],
+  },
 ];
 /** Ceux d'après : on les voit, on ne peut pas encore y jouer. */
-export const EN_CHANTIER = ['La rivière', 'Sous les flèches', 'La grue arrive', 'La corne de brume', 'Feu et glace', 'La voiture piégée', 'L’escorte', 'Le roi'];
+export const EN_CHANTIER = ['Sous les flèches', 'La grue arrive', 'La corne de brume', 'Feu et glace', 'La voiture piégée', 'L’escorte', 'Le roi'];
