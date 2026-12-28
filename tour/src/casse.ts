@@ -106,12 +106,6 @@ export function decouper(city: City, i: number, { matiere, rang, coupe, tour, fa
 }
 /** Un mur que rien ne casse. */
 export const eternel = (city: City, i: number): Fragile => ({ ...decouper(city, i, { matiere: 'metal', rang: 0, coupe: 0 }), sections: [], de: new Map(), matieres: [], niveaux: new Uint8Array(0), rangees: new Uint8Array(0) });
-/** Seul, une tour tombe un peu plus tôt ; à quatre et plus, un peu plus tard. */
-const EQUIPE = [0.7, 0.7, 0.9, 1.1, 1.3, 1.45, 1.6];
-/** Le mur, puis le pilier du milieu : la part d'une rangée à casser pour qu'ils ne portent plus rien. */
-const PILIER = 0.4;
-/** Une brèche tant de fois plus large suffit, même si la voiture n'a jamais atteint le pilier. */
-const LARGE = 1.45;
 /** Le rayon du pilier du milieu (m). */
 const PILE = 0.6;
 /** Ce bloc est un bout de plancher, entre le pilier et le mur. */
@@ -119,109 +113,117 @@ export function plancher(f: Fragile, s: number): boolean {
   const d = Math.hypot(f.milieux[3 * s] - f.x, f.milieux[3 * s + 1] - f.y);
   return d >= PILE && d < f.creux;
 }
-/** Le tour d'une tour, coupé en tranches ; et combien de rangées à la suite comptent ensemble (une voiture est haute de trois). */
-const [TRANCHES, BANDE] = [28, 3];
-/** Pour chaque tour : la case (rangée, tranche ; la dernière, le pilier du milieu) de chaque bloc, le poids des cases, et le dernier compte. */
-const plans = new WeakMap<Fragile, { cases: Int32Array; poids: Float32Array; casses: number; l: [number, number][] }>();
-/** Ce qui manque à chaque hauteur, sur trois rangées à la suite : [part du mur, part du pilier du milieu] (0 : entier, 1 : plus rien). Une tranche percée à l'une des trois ne porte plus. */
-function manque(f: Fragile): [number, number][] {
-  const n = TRANCHES + 1;
-  let p = plans.get(f);
-  if (!p) {
-    p = { cases: new Int32Array(f.niveaux.length), poids: new Float32Array(n * f.pleines.length), casses: -1, l: [] };
-    for (let s = 0; s < f.niveaux.length; s++) {
-      const [x, y] = [f.milieux[3 * s] - f.x, f.milieux[3 * s + 1] - f.y];
-      p.cases[s] = -1;
-      // (Les planchers ne portent rien)
-      if (plancher(f, s)) continue;
-      const t = Math.hypot(x, y) < PILE ? TRANCHES : Math.min(TRANCHES - 1, Math.floor(((Math.atan2(y, x) / (2 * Math.PI) + 1) % 1) * TRANCHES));
-      p.cases[s] = n * f.rangees[s] + t;
-      p.poids[p.cases[s]] += f.sections[s].length;
+/** Plus on est nombreux, plus une tour tient. */
+const EQUIPE = [1, 1, 1.15, 1.3, 1.45, 1.55, 1.65];
+/**
+ * Comment une tour s'effondre : un bloc qui n'a plus rien dessous tient encore s'il est à moins de `portee` m d'un appui, puis
+ * il tombe ; et quand il manque `bascule` (part) du tour à une hauteur, ce qui est au-dessus tombe. Dessous, rien ne bouge.
+ */
+export const CHUTE = { portee: 0.9, bascule: 0.45, attente: 0.7 };
+/** Ce qui touche quoi, une fois pour toutes : [voisin, 0 il me porte · 1 à côté · 2 il est au-dessus, distance (m)] pour chaque bloc ; `base` : son appui quand tout est neuf. */
+interface Plan {
+  voisins: [number, number, number][][];
+  sol: Uint8Array;
+  base: Float32Array;
+  /** Par rangée : ce que pèse le mur. */
+  poids: Float32Array;
+}
+const plans = new WeakMap<Fragile, Plan>();
+/** À combien de mètres de vide chaque bloc est de ce qui le porte (infini : rien). */
+function appuis(p: Plan, debout: Uint8Array): Float32Array {
+  const d = new Float32Array(debout.length).fill(Infinity);
+  // (Les distances sont petites : des seaux de 5 cm suffisent à les parcourir dans l'ordre)
+  const seaux: number[][] = [[]];
+  debout.forEach((oui, s) => oui && p.sol[s] && ((d[s] = 0), seaux[0].push(s)));
+  for (let k = 0; k < seaux.length; k++) for (let n = 0; n < (seaux[k]?.length ?? 0); n++) {
+    const s = seaux[k][n];
+    if (Math.floor(d[s] * 20) !== k) continue;
+    for (const [o, quoi, l] of p.voisins[s]) {
+      if (!debout[o]) continue;
+      const v = d[s] + (quoi === 2 ? 0 : quoi === 1 ? l : 1.5 * l);
+      if (v >= d[o] - 1e-4) continue;
+      d[o] = v;
+      const q = Math.floor(v * 20);
+      (seaux[q] ??= []).push(o);
     }
-    plans.set(f, p);
   }
-  let casses = 0;
-  for (const v of f.niveaux) if (v === CASSE) casses++;
-  if (casses === p.casses) return p.l;
-  p.casses = casses;
-  const perdu = new Float32Array(p.poids.length);
-  f.niveaux.forEach((v, s) => v === CASSE && p.cases[s] >= 0 && (perdu[p.cases[s]] += f.sections[s].length));
-  // (Les rangées maigres, au-dessus du toit, ne portent rien ; sans pilier, le mur porte tout)
-  const pleines = f.pleines.filter((v) => v).sort((x, y) => x - y);
-  const gros = 0.6 * (pleines[pleines.length >> 1] ?? 0);
-  p.l = f.pleines.map((_, r) => {
-    const bande = Array.from({ length: BANDE }, (_, k) => r + k).filter((q) => (f.pleines[q] ?? 0) > gros);
-    if (!bande.length) return [0, 0];
-    const part = (t: number) => {
-      const la = bande.filter((q) => p.poids[n * q + t]);
-      return la.length ? Math.max(...la.map((q) => perdu[n * q + t] / p.poids[n * q + t])) : -1;
-    };
-    const mur = Array.from({ length: TRANCHES }, (_, t) => part(t)).filter((v) => v >= 0);
-    const pilier = part(TRANCHES);
-    return [mur.reduce((x, y) => x + y, 0) / Math.max(1, mur.length), pilier < 0 ? 1 : pilier];
-  });
-  return p.l;
+  return d;
 }
-/** Où en est une tour : 1 et plus, plus rien ne la porte. Il faut avoir percé le mur ET cassé le pilier du milieu, à peu près à la même hauteur (ou ouvert une brèche moitié plus large) ; c'est la rangée la plus creusée qui décide. */
-export function sape(f: Fragile, joueurs: number): number {
-  const e = EQUIPE[Math.min(6, joueurs)];
-  const tient = f.seuil * e;
-  return Math.max(0, ...manque(f).map(([m, p]) => (m ? Math.max(0.7 * Math.min(1, m / tient) + 0.3 * Math.min(1, p / (PILIER * e)), Math.min(1, m / (LARGE * tient))) : 0)));
+function planDe(f: Fragile, city: City): Plan {
+  let p = plans.get(f);
+  if (p) return p;
+  const n = f.sections.length;
+  const vus = new Map<number, number>();
+  p = { voisins: Array.from({ length: n }, () => []), sol: new Uint8Array(n), base: new Float32Array(n), poids: new Float32Array(f.pleines.length) };
+  const m = f.milieux;
+  for (const [v, s] of f.de) {
+    const b = city.buildings[city.building[v]];
+    const [c, plan] = [city.cell[v], b.w * b.d];
+    if (c < plan) p.sol[s] = 1;
+    for (const [pas, haut] of [[1, 0], [-1, 0], [b.w, 0], [-b.w, 0], [plan, 1], [-plan, -1]]) {
+      const u = b.cells[c + pas] ?? -1;
+      if (u < 0) continue;
+      const o = f.de.get(u);
+      // (La pierre noire du socle porte tout ce qui la touche)
+      if (o === undefined) p.sol[s] = 1;
+      else if (o !== s) {
+        const quoi = haut === 1 ? 2 : haut === -1 ? 0 : 1;
+        const cle = s * n + o;
+        const deja = vus.get(cle);
+        // (Posé dessus compte avant à côté)
+        if (deja === undefined) {
+          vus.set(cle, p.voisins[s].length);
+          p.voisins[s].push([o, quoi, Math.max(0.25, Math.hypot(m[3 * s] - m[3 * o], m[3 * s + 1] - m[3 * o + 1]))]);
+        } else if (quoi === 2) p.voisins[s][deja][1] = 2;
+      }
+    }
+  }
+  p.base = appuis(p, new Uint8Array(n).fill(1));
+  f.sections.forEach((l, s) => !plancher(f, s) && (p!.poids[f.rangees[s]] += l.length));
+  plans.set(f, p);
+  return p;
 }
-/** Le mur est percé, il ne reste que le pilier du milieu ; ou le contraire. */
-export function tientEncore(f: Fragile, joueurs: number): 'pilier' | 'mur' | null {
+/** Les blocs encore debout : ni cassés, ni déjà tombés. */
+const deboutDe = (f: Fragile, city: City): Uint8Array => Uint8Array.from(f.niveaux, (v, s) => (v !== CASSE && 2 * f.sections[s].reduce((n, u) => n + (city.state[u] === State.Fixed ? 1 : 0), 0) > f.sections[s].length ? 1 : 0));
+/** Ce qu'il manque du mur à la hauteur la plus creusée qui porte encore quelque chose : [part, rangée]. */
+function breche(f: Fragile, p: Plan, debout: Uint8Array): [number, number] {
+  const la = new Float32Array(p.poids.length);
+  debout.forEach((oui, s) => oui && !plancher(f, s) && (la[f.rangees[s]] += f.sections[s].length));
+  const plein = [...p.poids].filter((v) => v).sort((x, y) => x - y)[p.poids.length >> 1] ?? 0;
+  let [pire, ou, dessus] = [0, -1, 0];
+  for (let r = p.poids.length - 1; r >= 0; r--) {
+    if (dessus > plein && p.poids[r] > 0.5 * plein && 1 - la[r] / p.poids[r] > pire) [pire, ou] = [1 - la[r] / p.poids[r], r];
+    dessus += la[r];
+  }
+  return [pire, ou];
+}
+/** Où en est la hauteur la plus creusée : à 1, ce qui est au-dessus tombe. */
+export const sape = (f: Fragile, city: City, joueurs: number): number => breche(f, planDe(f, city), deboutDe(f, city))[0] / Math.min(0.85, CHUTE.bascule * EQUIPE[Math.min(6, joueurs)]);
+/** Les blocs que plus rien ne porte : ils vont tomber. Ce qui est dessous reste. */
+export function tombent(f: Fragile, city: City, joueurs: number): number[] {
+  const p = planDe(f, city);
+  const debout = deboutDe(f, city);
   const e = EQUIPE[Math.min(6, joueurs)];
-  const tient = f.seuil * e;
-  const [m, p] = manque(f).reduce((x, y) => (y[0] / tient + y[1] > x[0] / tient + x[1] ? y : x), [0, 0]);
-  return m >= tient * 0.8 && p < PILIER * e ? 'pilier' : p >= PILIER * e && m < tient && m > 0 ? 'mur' : null;
+  const [part, r] = breche(f, p, debout);
+  const haut = part >= Math.min(0.85, CHUTE.bascule * e) ? r : Infinity;
+  const d = appuis(p, debout);
+  return [...debout.keys()].filter((s) => debout[s] && (f.rangees[s] > haut || d[s] - p.base[s] > CHUTE.portee * e));
 }
 /**
- * Ce qui part en plus, là où la tour tient encore. Le mur est bien entamé : le choc atteint le pilier du milieu, même si la
- * voiture reste au bord. Le pilier a cédé : il élargit la brèche de deux blocs, même si la voiture est passée dedans.
+ * Ce que casse une voiture qui arrive le nez en (x, y, z) : les `n` blocs les plus proches, et tout autour des blocs abîmés.
+ * Dans une brèche déjà ouverte, elle atteint les bords : la brèche s'élargit à chaque passage.
  */
-export function reste(f: Fragile, joueurs: number, [x, y, z]: number[]): number[] {
-  const e = EQUIPE[Math.min(6, joueurs)];
-  const tient = f.seuil * e;
-  const l = manque(f);
-  const note = ([m, p]: [number, number]) => (m ? 0.7 * Math.min(1, m / tient) + 0.3 * Math.min(1, p / (PILIER * e)) : 0);
-  const r = l.reduce((k, v, i) => (note(v) > note(l[k]) ? i : k), 0);
-  const [m, p] = l[r] ?? [0, 0];
-  const pilier = p < PILIER * e;
-  if (pilier ? m < 0.6 * tient : m >= tient) return [];
-  const { cases } = plans.get(f)!;
-  const n = TRANCHES + 1;
-  const la = [...f.niveaux.keys()].filter((s) => cases[s] >= 0 && f.rangees[s] >= r && f.rangees[s] < r + BANDE);
-  const debout = la.filter((s) => f.niveaux[s] !== CASSE);
-  const loin = (s: number) => Math.hypot(f.milieux[3 * s] - x, f.milieux[3 * s + 1] - y, f.milieux[3 * s + 2] - z);
-  if (pilier) return debout.filter((s) => cases[s] % n === TRANCHES).sort((u, v) => loin(u) - loin(v)).slice(0, 1);
-  // (Pas dans une tranche déjà percée de part en part : cela n'élargirait rien)
-  const percees = new Set(la.filter((s) => !debout.some((o) => cases[o] === cases[s])).map((s) => cases[s] % n));
-  return debout.filter((s) => cases[s] % n !== TRANCHES && !percees.has(cases[s] % n)).sort((u, v) => loin(u) - loin(v)).slice(0, 2);
-}
-/**
- * Ce qu'une voiture touche de plein fouet (`compte` : bloc, combien de cubes) en arrivant en (x, y, z) vers (dx, dy) : `n`
- * blocs qui cassent net, puis tout ce qu'elle touche d'autre et leurs voisins, sur la même face. Jamais ce qui est derrière.
- */
-export function front(f: Fragile, compte: Map<number, number>, [x, y, z]: number[], [dx, dy]: number[], n: number): { nets: number[]; voisins: number[] } {
-  const la = (s: number) => [f.milieux[3 * s] - x, f.milieux[3 * s + 1] - y, f.milieux[3 * s + 2] - z];
-  const profond = (s: number) => la(s)[0] * dx + la(s)[1] * dy;
-  const loin = (s: number) => Math.hypot(la(s)[0] * -dy + la(s)[1] * dx, la(s)[2]);
-  const vus = [...compte.keys()];
-  // (Une fois dedans, les planchers partent d'un coup : ils ne font pas barrage devant le pilier)
-  const sols = vus.filter((s) => plancher(f, s));
-  const durs = vus.filter((s) => !plancher(f, s));
-  if (!durs.length) return { nets: sols, voisins: [] };
-  const devant = Math.min(...durs.map(profond));
-  const la0 = durs.filter((s) => profond(s) < devant + 0.6).sort((a, b) => loin(a) - loin(b));
-  // (Les blocs déjà jaunes ne tiennent plus qu'à un fil : deux de plus partent avec)
-  const nets = [...la0.slice(0, n), ...la0.slice(n).filter((s) => f.niveaux[s] >= SOLIDE[f.matieres[s]] - 1).slice(0, 2)];
-  const voisins: number[] = [];
-  const fond = Math.max(...nets.map(profond)) + 0.4;
+export function front(f: Fragile, [x, y, z]: number[], n: number): { nets: number[]; voisins: number[] } {
+  const l: [number, number][] = [];
   for (let s = 0; s < f.niveaux.length; s++) {
-    if (f.niveaux[s] >= SOLIDE[f.matieres[s]] || nets.includes(s) || profond(s) > fond) continue;
-    if (compte.has(s) || nets.some((o) => Math.hypot(f.milieux[3 * s] - f.milieux[3 * o], f.milieux[3 * s + 1] - f.milieux[3 * o + 1], f.milieux[3 * s + 2] - f.milieux[3 * o + 2]) < 0.95)) voisins.push(s);
+    if (f.niveaux[s] >= SOLIDE[f.matieres[s]]) continue;
+    const d = Math.hypot(f.milieux[3 * s] - x, f.milieux[3 * s + 1] - y, 1.25 * (f.milieux[3 * s + 2] - z));
+    if (d < 3.4) l.push([d, s]);
   }
-  return { nets: [...nets, ...sols.filter((s) => profond(s) < fond + 1)], voisins: voisins.filter((s) => !sols.includes(s)) };
+  l.sort((p, q) => p[0] - q[0]);
+  const nets = l.slice(0, n).map((q) => q[1]);
+  const bout = (l[Math.min(n, l.length) - 1]?.[0] ?? 0) + 0.7;
+  return { nets, voisins: l.slice(n).filter((q) => q[0] < bout).map((q) => q[1]) };
 }
 /** Elle tombera du côté où on l'a creusée. */
 export function verser(city: City, f: Fragile): void {

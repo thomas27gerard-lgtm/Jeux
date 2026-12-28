@@ -3,7 +3,7 @@
 // une boîte dans le solveur, pour bousculer les gravats.
 import * as THREE from 'three/webgpu';
 import { BELIER, VoitureBelier } from './belier.ts';
-import { COUP, front, NET, reste, TROP_LENT } from './casse.ts';
+import { COUP, front, NET, TROP_LENT } from './casse.ts';
 import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAINE, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
 import { Circuit, ELAN, JET, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
 import { BULL, Bulldozer, GRANDE, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe, Remorque } from './engins.ts';
@@ -631,8 +631,10 @@ export class Parc {
       if (v > 2) this.monde.heurt(i, nez, v, false, quoi);
       return true;
     };
-    if (n0 < 2 || (obsidienne > 2 * n0 && n0 < 5)) return cogner('obsidienne');
-    const m = f.matieres[s0];
+    // (Le socle noir ne casse pas, sauf à passer au-dessus)
+    if (n0 < 2 && (nez.z < 1.9 || !f.tour)) return cogner('obsidienne');
+    if (obsidienne > 2 * n0 && n0 < 5 && nez.z < 1.9) return cogner('obsidienne');
+    const m = f.matieres[Math.max(0, s0)];
     if (m === 'porte') return cogner('porte');
     if (m === 'metal') {
       if (v > 3) this.monde.blindee(i, nez, v);
@@ -647,9 +649,8 @@ export class Parc {
       this.monde.gardee(i);
       return true;
     }
-    const { nets, voisins } = front(f, compte, nez.toArray(), [dx, dy], c.allumee ? 4 : 2);
-    const plus = reste(f, this.presentes, nez.toArray()).filter((s) => !nets.includes(s));
-    this.monde.frapper([...[...nets, ...plus].map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.filter((s) => !plus.includes(s)).map((s): Coup => [t, s, 0, COUP + AMELIORATIONS.chocs, 0, 0, 6])], i);
+    const { nets, voisins } = front(f, nez.toArray(), Math.round((c.allumee ? 26 : 18) + Math.max(0, (v - 20) / 2)));
+    this.monde.frapper([...nets.map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.map((s): Coup => [t, s, 0, COUP + AMELIORATIONS.chocs, 0, 0, 6])], i);
     this.monde.heurt(i, nez, v, false, 'gris');
     return true;
   }

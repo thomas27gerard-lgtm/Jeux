@@ -43,7 +43,7 @@ import { Panne } from './panne.ts';
 import { Carnage } from './carnage.ts';
 import { chargerArchers, chargerCavaliers } from './cavalier.ts';
 import { Roi } from './roi.ts';
-import { abime, CASSE, COUP, force as forceDe, NET, part, sape, tientEncore, SOLIDE, verser } from './casse.ts';
+import { abime, CASSE, COUP, force as forceDe, NET, part, CHUTE, sape, SOLIDE, tombent, verser } from './casse.ts';
 import { PENCHES } from './penche.ts';
 import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
 import { assoupir } from './regrouper.ts';
@@ -712,7 +712,7 @@ let ralenti = 0;
 /** (Hôte) Le château est à terre : la partie finit à (s). */
 let quandFin = -1;
 /** Une tour compte comme abattue quand il en reste moins que ça (part de ce qui se casse). */
-const ABATTUE = 0.6;
+const ABATTUE = 0.42;
 /** Le mode triche de l'hôte, pour toute l'équipe : intuable, camp compris, et des points sans fin. `offert` : ce qu'il a payé. */
 let triche = false;
 let offert = 0;
@@ -786,14 +786,14 @@ function progres(muet = false): void {
   if (donjonTombe && ARBRE.phase === 5 && !roi.actif) roi.ejecter();
 }
 /** Chaque tour en bois : depuis quand elle est condamnée (s), de combien elle penche. */
-const blessures = new Map<number, { fin: number; angle: number; grince: number; tombee: boolean; choc: number; socle: number }>();
+const blessures = new Map<number, { fin: number; angle: number; grince: number; tombee: boolean; choc: number; socle: number; vu: number; vide: boolean }>();
 /** Les blocs qui viennent de prendre un coup : blancs un instant, puis leur nouvelle couleur. */
 let eclairs: { t: number; l: number[] }[] = [];
 /** (Hôte) Les sections au bout de leur vie : [quand, bâtiment, section] ; et quand un choc en a abîmé une pour la dernière fois (65536 × bâtiment + section). */
 const cedent: [number, number, number][] = [];
 const usees = new Map<number, number>();
-/** Le temps (s) qu'une section reste rouge avant de céder ; puis que la tour vacille avant de s'écrouler. */
-const [ROUGE_VU, VACILLE] = [0.5, 2.8];
+/** Le temps (s) qu'une section reste rouge avant de céder ; */
+const ROUGE_VU = 0.35;
 function teindre(i: number, s: number, niveau: number): void {
   const f = city.fragiles!.get(i)!;
   f.niveaux[s] = niveau;
@@ -902,9 +902,41 @@ function degatsDe(coups: Coup[]): void {
     return ui.annoncer(niveau === CASSE ? 'La porte cède !' : reste ? `Encore ${reste} coup${reste > 1 ? 's' : ''} de bélier` : 'La porte craque !', 2400);
   }
   if (!f.tour || !vus.some((x) => x.niveau === CASSE) || blessures.get(dit.i)?.tombee) return;
-  const p = sape(f, enLigne().length);
-  const encore = tientEncore(f, enLigne().length);
-  ui.annoncer(p >= 1 ? 'Elle va tomber, écarte-toi !' : encore === 'pilier' ? 'Le mur est percé : casse le pilier du milieu !' : encore === 'mur' ? 'Le pilier a cédé : agrandis la brèche !' : `Tour creusée à ${Math.floor(100 * p)} %`, 2400);
+  const p = sape(f, city, enLigne().length);
+  ui.annoncer(p >= 1 ? 'Le haut va tomber, écarte-toi !' : `Tour creusée à ${Math.floor(100 * p)} % à cette hauteur`, 2400);
+}
+/** Des blocs qui tombent, 96 par message : [bâtiment, premier bloc, trois fois 32 oui ou non]. */
+const CHOIT = 9;
+function paquets(i: number, l: number[]): Coup[] {
+  const out = new Map<number, Coup>();
+  for (const s of l) {
+    const k = Math.floor(s / 96);
+    let c = out.get(k);
+    if (!c) out.set(k, (c = [i, 96 * k, 0, 0, 0, 0, CHOIT]));
+    const b = s - 96 * k;
+    c[2 + (b >> 5)] = (c[2 + (b >> 5)] | (1 << (b & 31))) >>> 0;
+  }
+  return [...out.values()];
+}
+/** Chez tous : ces blocs n'ont plus rien dessous. */
+function choir(coups: Coup[]): void {
+  const f = city.fragiles?.get(coups[0][0]);
+  if (!f) return;
+  const l: number[] = [];
+  for (const c of coups) for (let b = 0; b < 96; b++) if ((c[2 + (b >> 5)] >>> (b & 31)) & 1 && c[1] + b < f.sections.length) l.push(c[1] + b);
+  const drop = l.flatMap((s) => f.sections[s].filter((v) => city.state[v] === State.Fixed));
+  for (const s of l) f.niveaux[s] = CASSE;
+  if (!drop.length) return;
+  const at = [0, 1, 2].map((a) => drop.reduce((n, v) => n + city.position[3 * v + a], 0) / drop.length);
+  const r = blasts(city, structure, physics, [{ at, radius: 1, push: 0, core: 0, drop }]);
+  derange = true;
+  const d = distance(new THREE.Vector3(...at));
+  const un = [...r.falling, ...r.loose].filter((_, k) => k % 6 === 0);
+  const p = new Float32Array(un.length * 3);
+  un.forEach((v, k) => p.set(city.position.subarray(3 * v, 3 * v + 3), 3 * k));
+  if (un.length) ambiance.fumee.dust(p, 0.4, teinte(un[0]));
+  sons.collapse(drop.length, d);
+  secousse = Math.max(secousse, Math.min(0.9, drop.length / 6000 / (1 + d / 60)));
 }
 function fragilites(dt: number): void {
   if (!city.fragiles) return;
@@ -928,25 +960,30 @@ function fragilites(dt: number): void {
   for (const [i, f] of city.fragiles) {
     if (!f.tour) continue;
     let b = blessures.get(i);
-    if (!b) blessures.set(i, (b = { fin: -1, angle: 0, grince: 0, tombee: false, choc: 0, socle: 0 }));
-    const creusee = b.tombee ? 0 : sape(f, enLigne().length);
-    const casse = creusee >= 1;
-    if (!creusee && !b.angle && !b.choc) continue;
+    if (!b) blessures.set(i, (b = { fin: -1, angle: 0, grince: 0, tombee: false, choc: 0, socle: 0, vu: -1, vide: false }));
+    b.tombee ||= abattues.has(i);
+    // (Un coup de plus, ou un morceau tombé : on regarde ce qui ne tient plus)
+    if (b.vu !== coupsVus && b.fin < 0) {
+      b.vu = coupsVus;
+      b.vide = f.niveaux.some((n) => n === CASSE) && tombent(f, city, enLigne().length).length > 0;
+    }
+    const casse = b.vide;
+    if (!casse && !b.angle && !b.choc && !(b.tombee && b.socle < 9)) continue;
     b.choc = b.choc < 1e-3 ? 0 : b.choc * Math.exp(-dt * 7);
-    if (!b.tombee) {
+    if (!b.tombee || casse) {
       if (casse && b.fin < 0) b.fin = t;
       const attend = b.fin < 0 ? 0 : t - b.fin;
-      const vise = b.fin < 0 ? 0.045 * creusee : 0.06 + 0.1 * Math.min(1, attend / VACILLE) ** 2;
-      b.angle += (vise + 0.006 * Math.sin(t * (b.fin < 0 ? 2.1 : 9)) - b.angle) * (1 - Math.exp(-dt * 5));
       if (b.fin >= 0 && (b.grince -= dt) < 0) {
         b.grince = 0.45 + Math.random() * 0.35;
         sons.grincer(distance(new THREE.Vector3(f.x, f.y, 7)), 0.8);
         ambiance.fumee.dust([f.x + 5 * Math.random() - 2.5, f.y + 5 * Math.random() - 2.5, 3 + 7 * Math.random()], 0.8, BOIS);
       }
-      // (L'hôte la fait tomber chez tout le monde)
-      if (reseau.estHote && attend > VACILLE) ordonner([[f.x, f.y, f.coupe / 4, 3, i, 0.1, 5]], -1, reseau.id);
-      const l = city.buildings[i];
-      b.tombee = l.cells.subarray(f.coupe * l.w * l.d, (f.coupe + 1) * l.w * l.d).every((v) => v < 0 || city.state[v] !== State.Fixed);
+      // (L'hôte fait tomber chez tout le monde ce que plus rien ne porte)
+      if (attend > CHUTE.attente) {
+        [b.fin, b.vide] = [-1, false];
+        const l = reseau.estHote ? tombent(f, city, enLigne().length) : [];
+        if (l.length) valider(paquets(i, l), reseau.id);
+      }
     } else if (CHATEAU && reseau.estHote && i < TOURS_BOIS.length && b.socle < 9 && (b.socle += dt) > 1.8) {
       // (Deux secondes après, le socle éclate à son tour : plus rien ne gêne le bulldozer)
       b.socle = 9;
@@ -1098,6 +1135,7 @@ function valider(coups: Coup[], de: number): void {
 function appliquer(tous: Coup[], echo: boolean): void {
   // (Niveau 0 : c'est une demande à l'hôte, il ne s'est encore rien passé)
   const crans = tous.filter((c) => c[6] === 6 && c[2]);
+  if (tous[0]?.[6] === CHOIT) return choir(tous);
   const coups = tous.filter((c) => c[6] !== 6);
   if (crans.length) {
     degatsDe(crans);
@@ -2462,7 +2500,7 @@ if (essai || import.meta.env.DEV)
     jeu: {
       parc, view, reseau, siege, boulets, ARBRE, passerPhase, appuyer, carnage, roi, effets, banniere, nature, ui, film, ouvrirTrou, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
       image: (dt: number) => image(dernier + dt * 1000),
-      creuse: (i: number) => sape(city.fragiles!.get(i)!, enLigne().length),
+      creuse: (i: number) => sape(city.fragiles!.get(i)!, city, enLigne().length),
       mesures: () => ({ debout: +debout().toFixed(3), avales, objectif, libres: physics.loose, gravats: physics.rubble.size, pans: physics.sections.size, coupsVus, empreinte: empreinte(city), decalages, attente: attente.size, enVol, ips: Math.round(ips), imageMs: +ambiance.imageMs.toFixed(1), hote: reseau.estHote, monEngin, conducteurs, profil: ambiance.profil, octets: reseau.octets, fini, t: parc.temps }),
       marge: (x: number) => (structure.margin = x), refaire: () => { construire(niveau, partie + 1); revoirPlaces(); },
       get physics() { return physics; },

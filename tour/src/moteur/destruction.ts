@@ -36,6 +36,8 @@ export interface Hit {
   fell?: number;
   /** (Démolition à 6) Everything still standing of this building breaks loose. */
   raze?: number;
+  /** (Démolition à 6) These voxels have nothing left under them: they come away along their edge and fall in pieces. */
+  drop?: number[];
 }
 
 /** How fast a cut piece starts to tip (rad/s). */
@@ -87,13 +89,27 @@ export function within(city: City, at: ArrayLike<number>, reach: number, ram = f
 }
 
 /** What `hit` breaks: a castle building is only broken by whole sections (`wear`), or all of it at once (`fell`). */
-function struck(city: City, { at, radius, ram, wear, fell, raze }: Hit): number[] {
+function struck(city: City, { at, radius, ram, wear, fell, raze, drop }: Hit): number[] {
   const fixed = (l: ArrayLike<number>) => Array.from(l).filter((v) => v >= 0 && city.state[v] === State.Fixed);
   if (fell !== undefined) {
     const b = city.buildings[fell];
     const layer = b.w * b.d;
     const cut = city.fragiles!.get(fell)!.coupe * layer;
     return fixed(b.cells.subarray(cut, cut + 3 * layer));
+  }
+  if (drop) {
+    // Only its edge is cut: the rest, held by nothing, falls whole
+    const la = new Set(drop);
+    return fixed(drop).filter((v) => {
+      const b = city.buildings[city.building[v]];
+      const c = city.cell[v];
+      const [x, y] = [c % b.w, Math.floor(c / b.w) % b.d];
+      const tient = (d: number) => {
+        const u = b.cells[c + d] ?? -1;
+        return u >= 0 && !la.has(u) && city.state[u] === State.Fixed;
+      };
+      return (x > 0 && tient(-1)) || (x < b.w - 1 && tient(1)) || (y > 0 && tient(-b.w)) || (y < b.d - 1 && tient(b.w)) || tient(b.w * b.d) || tient(-b.w * b.d);
+    });
   }
   if (raze !== undefined) return fixed(city.buildings[raze].cells);
   if (wear) {
