@@ -4,10 +4,11 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARCHERS, BOIS, FORT, POSTE, RONDE, type Trait, TRAITS } from './batiments.ts';
-import { BANNIERE } from './carte.ts';
+import { BANNIERE, LIMITE } from './carte.ts';
 import type { Archers, Cavaliers } from './cavalier.ts';
 import { CIBLES, type Flammes } from './effets.ts';
 import { RAMPE } from './engins.ts';
+import { LEURRE } from './equipement.ts';
 import { type City, voxelAt } from './moteur/world.ts';
 import { BELIER_I, ENGINS, GENRES, GRUE_I, type Parc, VOITURES } from './parc.ts';
 import type { Message } from './reseau.ts';
@@ -22,11 +23,18 @@ const PILIERS = [...BOIS.map(({ x, y }) => [x, y, 9]), ...RONDE.map(([x, y]) => 
 /** Leur portée (m) sur les voitures et sur les rampes ; le temps entre deux flèches (s) ; la vitesse d'une flèche (m/s) ; ce
  * qu'elle blesse ; le temps de bander l'arc (s) : on voit la pointe s'allumer, on entend la corde, on peut esquiver. */
 export const TIR = { voiture: 105, rampe: 78, recharge: 3, vitesse: 62, blesse: 0.05, belier: 0.03, elan: 0.5 } as const;
+/** Ce que les flèches font à la voiture-bélier selon le nombre de joueurs : seul, on ne peut pas l'escorter. */
+const ESCORTE = [0.22, 0.22, 0.55, 0.8, 1, 1.1];
 /** Les vagues : la première (s), puis combien de temps après ; leur vitesse (m/s) ; au plus ; une sur `camp` vise la bannière. */
 const HORDE = { premiere: [35, 50], apres: [38, 62], vitesse: [9, 14], max: 36, camp: 3 } as const;
 const TRAIT_N: Trait[] = ['normal', 'feu', 'glace'];
 const hasard = ([a, b]: readonly [number, number] | readonly number[]) => a + Math.random() * (b - a);
 const FLECHES = 420;
+/** Les charrettes d'archers, à partir de la phase 3 : tous les combien (s), leur allure (m/s), à quelle distance elles tournent (m), leurs archers, le temps entre deux flèches (s). */
+const CHAR = { apres: [26, 44], vitesse: 11.5, loin: [26, 46], archers: 3, recharge: 2.2, max: 4 } as const;
+/** Où se tiennent ses archers, et ses deux chevaux (m, devant son milieu). */
+const BANCS = [[0.75, 0], [-0.55, 0.5], [-0.55, -0.5]] as const;
+const CHEVAUX = [[4.3, 0.85], [4.3, -0.85]] as const;
 const G = 9.81;
 /** La tour en bois de chaque archer (son rang dans penche.ts ; 0 : une tour en pierre). */
 const RANGS = POSTE.map((b) => BOIS.findIndex((t) => t.i === b) + 1);
@@ -48,6 +56,9 @@ export interface MondeSiege {
   son: { corde(d: number, trait: Trait): void; fleche(d: number, trait: Trait): void; pique(d: number, metal: boolean, trait: Trait): void; corne(n: number, camp: boolean): void; sabots(d: number, n: number): void; };
   /** Une vague sort (chez tous) ; elle a été repoussée ; la bannière prend un coup ; elle est tombée. */
   vague(n: number, numero: number, camp: boolean): void;
+  /** Une charrette d'archers sort ; elle encaisse un choc, ou vole en éclats. */
+  charrette(): void;
+  bris(at: THREE.Vector3, fin: boolean): void;
   repoussee(): void;
   banniere(vie: number): void;
   perdu(): void;
@@ -58,6 +69,19 @@ export interface MondeSiege {
   poussiere(at: number[], force: number): void;
   /** Un cavalier ou un archer meurt ; `v` : l'élan reçu, de l'engin `i` (-1 : aucun). */
   choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: number[], i: number): void;
+}
+interface Char {
+  id: number;
+  x: number;
+  y: number;
+  cap: number;
+  vx: number;
+  vy: number;
+  vie: number;
+  sens: number;
+  pas: number;
+  recharge: number;
+  touche: number;
 }
 interface Cavalier {
   id: number;
@@ -96,6 +120,13 @@ function rhabiller(g: THREE.BufferGeometry, habit: number): THREE.BufferGeometry
   }
   return n;
 }
+/** La charrette (m) : un plateau de planches, des ridelles, un timon ; ses roues à part, elles tournent. */
+const charrette = () => mergeGeometries([
+  boite(3.4, 2, 0.14, 0x7a5230, 0, 0, 0.95),
+  ...[-1, 1].flatMap((s) => [boite(3.4, 0.09, 0.2, 0x5a3a20, 0, s * 1, 1.25), boite(3.4, 0.09, 0.2, 0x8a6238, 0, s * 1, 1.6), ...[-1.5, 0, 1.5].map((x) => boite(0.12, 0.12, 0.85, 0x452b16, x, s * 1, 1.35)), boite(1.2, 0.05, 0.9, 0xa8231c, 0.9, s * 1.07, 1.4)]),
+  boite(0.09, 2, 0.7, 0x5a3a20, -1.68, 0, 1.35), boite(0.1, 2.5, 0.12, 0x30343a, -0.1, 0, 0.72), boite(4.2, 0.13, 0.13, 0x452b16, 3.6, 0, 0.95), boite(0.1, 2.2, 0.1, 0x452b16, 3.2, 0, 0.98),
+])!;
+const roue = () => mergeGeometries([peindre(new THREE.TorusGeometry(0.62, 0.09, 6, 20).rotateX(Math.PI / 2), 0x452b16), ...[0, 1, 2, 3].map((k) => boite(1.2, 0.07, 0.08, 0x8a6238, 0, 0, 0, (k * Math.PI) / 4)), boite(0.24, 0.26, 0.24, 0x30343a, 0, 0, 0)])!;
 export const fleche = () => mergeGeometries([boite(1.5, 0.05, 0.05, 0xb98a55, -0.6, 0, 0), boite(0.24, 0.1, 0.1, 0x30343a, 0.22, 0, 0), boite(0.34, 0.02, 0.2, 0xf4f0e6, -1.2, 0, 0), boite(0.34, 0.2, 0.02, 0xd0281c, -1.2, 0, 0)])!;
 
 export class Siege {
@@ -104,6 +135,12 @@ export class Siege {
   /** 1 : debout. */
   readonly vivants = new Uint8Array(ARCHERS.length);
   cavaliers: Cavalier[] = [];
+  chars: Char[] = [];
+  /** La phase de l'assaut (1 à 5) : les charrettes sortent à partir de la troisième. */
+  phase = 1;
+  private prochainChar = 0;
+  private readonly iChars: THREE.InstancedMesh;
+  private readonly iRoues: THREE.InstancedMesh;
   private monde: MondeSiege;
   private readonly recharges = new Float32Array(ARCHERS.length);
   private readonly caps = new Float32Array(ARCHERS.length);
@@ -151,12 +188,14 @@ export class Siege {
       this.object.add(i);
       return i;
     };
-    this.iArchers = [archers.corps, rhabiller(archers.corps, 0xff6a10), rhabiller(archers.corps, 0x2fa8ff)].map((g) => lot(g, ARCHERS.length));
+    this.iArchers = [archers.corps, rhabiller(archers.corps, 0xff6a10), rhabiller(archers.corps, 0x2fa8ff)].map((g) => lot(g, ARCHERS.length + CHAR.max * CHAR.archers));
+    this.iChars = lot(charrette(), CHAR.max);
+    this.iRoues = lot(roue(), CHAR.max * 2);
     this.iPointes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), ARCHERS.length + FLECHES);
     this.iPointes.frustumCulled = false;
     this.iPointes.setColorAt(0, new THREE.Color());
     this.object.add(this.iPointes);
-    this.iMontures = modele.galop.map((g) => lot(g, HORDE.max));
+    this.iMontures = modele.galop.map((g) => lot(g, HORDE.max + 2 * CHAR.max));
     for (const i of this.iMontures) i.setColorAt(0, new THREE.Color());
     this.iFleches = lot(fleche(), FLECHES, false);
     this.iFleches.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -175,6 +214,9 @@ export class Siege {
     this.camp = this.paix = false;
     this.quandCoup = -99;
     this.cavaliers = [];
+    this.chars = [];
+    this.phase = 1;
+    this.prochainChar = 0;
     this.aTirer.length = this.renforts.length = 0;
     this.temps = this.quandEnvoi = this.quandRepare = 0;
     this.prochaine = hasard(HORDE.premiere);
@@ -201,6 +243,7 @@ export class Siege {
     this.tomber();
     if (!this.paix) this.viser(dt);
     this.mener(dt);
+    this.atteler(dt);
     const t = this.temps;
     // La bannière se répare toute seule quand plus personne ne la touche
     if (this.banniere > 0 && this.banniere < 1 && t - this.quandCoup > 6) this.banniere = Math.min(1, this.banniere + dt * 0.012);
@@ -218,10 +261,10 @@ export class Siege {
       const k = this.monde.parc.grue.tient;
       if (k >= 0) this.reparer(k, 2);
     }
-    if (t - this.quandEnvoi > (this.cavaliers.length ? 0.1 : 0.4)) {
+    if (t - this.quandEnvoi > (this.cavaliers.length + this.chars.length ? 0.1 : 0.4)) {
       this.quandEnvoi = t;
       const dix = (v: number) => Math.round(v * 100) / 100;
-      this.monde.envoyer({ t: 'siege', a: this.etat(), r: this.monde.parc.rampes.map((r) => r.blocs), b: Math.round(this.banniere * 1000) / 1000, w: this.vague, c: this.cavaliers.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap)]) });
+      this.monde.envoyer({ t: 'siege', a: this.etat(), r: this.monde.parc.rampes.map((r) => r.blocs), b: Math.round(this.banniere * 1000) / 1000, w: this.vague, c: this.cavaliers.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap)]), h: this.chars.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap), c.vie]) });
     }
     if (this.aTirer.length && t % 0.12 < dt) this.monde.envoyer({ t: 'tirs', l: this.aTirer.splice(0) });
   }
@@ -251,26 +294,33 @@ export class Siege {
     const n = this.archers;
     if (n === 0) this.monde.ouvert();
   }
+  /** Le sol brûle autour d'un boulet tombé là. */
+  embraser(at: THREE.Vector3): void {
+    for (let k = 0; k < 9; k++) this.feux.push({ p: new THREE.Vector3(at.x + Math.cos(k * 2.4) * k * 0.7, at.y + Math.sin(k * 2.4) * k * 0.7, 0.1), t: this.temps + 5 + Math.random() * 4, s: 1.6 - 0.09 * k });
+  }
   readonly oeil = new THREE.Vector3();
 
   /** (Hôte) Chaque archer rechargé choisit une voiture à portée, ou une rampe, et tire là où elle sera. */
   private viser(dt: number): void {
     const { parc } = this.monde;
+    const leurres = this.leurres();
     ARCHERS.forEach(([x, y, z], k) => {
       if (!this.vivants[k] || (this.recharges[k] -= dt) > 0) return;
-      const l: number[] = [];
-      for (const i of CIBLES) {
+      // Un leurre à portée : toutes les flèches sont pour lui
+      const l = leurres.filter((i) => Math.hypot(parc.tous[i].position.x - x, parc.tous[i].position.y - y) < TIR.voiture * 1.15);
+      const pris = l.length > 0;
+      if (!pris) for (const i of CIBLES) {
         const c = parc.tous[i];
         // (La voiture-bélier fait envie : elle compte double)
         if (!parc.etats[i].mort && this.monde.conduit(i) && Math.hypot(c.position.x - x, c.position.y - y) < TIR.voiture) l.push(...(i === BELIER_I ? [i, i] : [i]));
       }
-      parc.rampes.forEach((r, i) => {
+      if (!pris) parc.rampes.forEach((r, i) => {
         if (r.blocs && r.position.z < 0.3 && Math.hypot(r.position.x - x, r.position.y - y) < TIR.rampe && Math.random() < 0.3) l.push(10 + i);
       });
       if (!l.length) return void (this.recharges[k] = 0.3 + Math.random() * 0.4);
       this.recharges[k] = TIR.recharge * (0.75 + Math.random() * 0.5);
       const cible = l[Math.floor(Math.random() * l.length)];
-      const at = new THREE.Vector3();
+      let at = new THREE.Vector3();
       let bloc = 0;
       if (cible >= 10) {
         const r = parc.rampes[cible - 10];
@@ -278,29 +328,111 @@ export class Siege {
         bloc = la[Math.floor(Math.random() * la.length)];
         at.set(...r.ouBloc(bloc));
       } else {
-        const c = parc.tous[cible];
-        const T = TIR.elan + Math.hypot(c.position.x - x, c.position.y - y, c.position.z - z) / TIR.vitesse;
-        const v = c.velocity.length();
-        const [e, a] = [(0.6 + v * 0.1) * Math.sqrt(Math.random()), Math.random() * Math.PI * 2];
-        at.set(c.position.x + c.velocity.x * T + Math.cos(a) * e, c.position.y + c.velocity.y * T + Math.sin(a) * e, Math.max(0, c instanceof Voiture && !c.auSol ? c.position.z + c.vz * T - (G / 2) * T * T : c.position.z) + 0.6);
+        at = this.devancer(cible, x, y, z);
       }
       const tir = [k, ...at.toArray().map((v) => Math.round(v * 10) / 10), cible, bloc];
       if (this.monde.joueurs() > 1) this.aTirer.push(tir);
       this.lancer(tir);
     });
   }
-  private lancer([k, x, y, z, cible, bloc]: number[]): void {
-    const de = ARCHERS[k];
+  /** Les voitures qui portent un leurre (même garées). */
+  private leurres(): number[] {
+    const { parc } = this.monde;
+    return parc.equipe.map((q, i) => (q === LEURRE && !parc.etats[i].mort ? i : -1)).filter((i) => i >= 0);
+  }
+  /** Où sera l'engin `i` quand une flèche partie de là l'atteindra, à peu près. */
+  private devancer(i: number, x: number, y: number, z: number): THREE.Vector3 {
+    const c = this.monde.parc.tous[i];
+    const T = TIR.elan + Math.hypot(c.position.x - x, c.position.y - y, c.position.z - z) / TIR.vitesse;
+    const v = c.velocity.length();
+    const [e, a] = [(0.6 + v * 0.1) * Math.sqrt(Math.random()), Math.random() * Math.PI * 2];
+    return new THREE.Vector3(c.position.x + c.velocity.x * T + Math.cos(a) * e, c.position.y + c.velocity.y * T + Math.sin(a) * e, Math.max(0, c instanceof Voiture && !c.auSol ? c.position.z + c.vz * T - (G / 2) * T * T : c.position.z) + 0.6);
+  }
+  /** (Hôte) Les charrettes : elles tournent autour de leur proie, à distance, et leurs archers tirent en roulant. */
+  private atteler(dt: number): void {
+    const { parc } = this.monde;
+    const j = this.monde.joueurs();
+    if (this.paix) return;
+    if (this.phase >= 3 && (this.prochainChar -= dt) < 0) {
+      this.prochainChar = hasard(CHAR.apres);
+      if (this.chars.length < Math.min(CHAR.max, 1 + Math.ceil(j / 2))) {
+        this.chars.push({ id: ++this.numero, x: FORT.x + 36, y: FORT.y, cap: 0, vx: 0, vy: 0, vie: 2, sens: Math.random() < 0.5 ? -1 : 1, pas: 0, recharge: 3, touche: -9 });
+        this.monde.envoyer({ t: 'char' });
+        this.monde.charrette();
+      }
+    }
+    const leurres = this.leurres();
+    const proies = leurres.length ? leurres : CIBLES.filter((i) => !parc.etats[i].mort && this.monde.conduit(i));
+    for (const c of [...this.chars]) {
+      if (this.heurterChar(c)) continue;
+      const but = proies.map((i) => ({ i, d: Math.hypot(parc.tous[i].position.x - c.x, parc.tous[i].position.y - c.y) })).sort((a, b) => a.d - b.d)[0];
+      const p = but ? parc.tous[but.i].position : new THREE.Vector3(BANNIERE[0] - 60, BANNIERE[1], 0);
+      let [dx, dy] = [p.x - c.x, p.y - c.y];
+      const d = Math.hypot(dx, dy) || 1;
+      // Ni trop près, ni trop loin : entre les deux, elle tourne autour
+      const u = Math.max(-1, Math.min(1, (d - CHAR.loin[0]) / (CHAR.loin[1] - CHAR.loin[0]) * 2 - 1));
+      const w = Math.sqrt(1 - u * u) * c.sens;
+      [dx, dy] = this.longer(c.x, c.y, c.x + (dx * u - dy * w) * (30 / d), c.y + (dy * u + dx * w) * (30 / d), c.sens);
+      const veut = Math.atan2(dy, dx);
+      const tour = Math.atan2(Math.sin(veut - c.cap), Math.cos(veut - c.cap));
+      c.cap += Math.max(-1.7 * dt, Math.min(1.7 * dt, tour));
+      c.x += Math.cos(c.cap) * CHAR.vitesse * dt;
+      c.y += Math.sin(c.cap) * CHAR.vitesse * dt;
+      if (Math.hypot(c.x, c.y) > LIMITE - 12) c.sens = -c.sens;
+      c.recharge -= dt * CHAR.archers;
+      if (!but || but.d > 80 || c.recharge > 0) continue;
+      c.recharge = CHAR.recharge * (0.7 + 0.6 * Math.random());
+      const at = this.devancer(but.i, c.x, c.y, 2);
+      const tir = [-1, ...[at.x, at.y, at.z].map((v) => Math.round(v * 10) / 10), but.i, 0, ...[c.x + Math.cos(c.cap) * CHAR.vitesse * TIR.elan, c.y + Math.sin(c.cap) * CHAR.vitesse * TIR.elan, 1.2].map((v) => Math.round(v * 10) / 10)];
+      if (j > 1) this.aTirer.push(tir);
+      this.lancer(tir);
+    }
+  }
+  /** (Hôte) Un engin percute une charrette : lancé, il la réduit en miettes ; sinon il faut s'y reprendre. */
+  private heurterChar(c: Char): boolean {
+    const { parc } = this.monde;
+    for (let i = 0; i < ENGINS; i++) {
+      const m = parc.tous[i];
+      const v = m.velocity.length();
+      if (parc.etats[i].mort || m.position.z > 2.6 || v < 5 || this.temps - c.touche < 0.7) continue;
+      const [cs, sn] = [Math.cos(c.cap), Math.sin(c.cap)];
+      const [dx, dy] = [m.position.x - c.x, m.position.y - c.y];
+      const [a, b] = [dx * cs + dy * sn, Math.abs(-dx * sn + dy * cs)];
+      const r = i < VOITURES ? 1.8 : 3.8;
+      if (a < -2 - r || a > 5.6 + r || b > 1.2 + r) continue;
+      c.touche = this.temps;
+      c.vie -= v > 15 ? 2 : 1;
+      const q = { t: 'bris', k: c.id, n: c.vie, v: [m.velocity.x, m.velocity.y, 2 + v * 0.08], i };
+      this.monde.envoyer(q);
+      this.briser(q);
+      return c.vie <= 0;
+    }
+    return false;
+  }
+  private briser({ k, n, v, i }: { k: number; n: number; v: number[]; i: number }): void {
+    const c = this.chars.find((o) => o.id === k);
+    if (!c) return;
+    c.vie = n;
+    const la = (u: number, w: number, z: number) => new THREE.Vector3(c.x + Math.cos(c.cap) * u - Math.sin(c.cap) * w, c.y + Math.sin(c.cap) * u + Math.cos(c.cap) * w, z);
+    this.monde.bris(la(0, 0, 1), n <= 0);
+    if (n > 0) return;
+    this.chars = this.chars.filter((o) => o !== c);
+    BANCS.forEach(([u, w], b) => this.monde.choc('archer', la(u, w, 1.1), c.cap, [v[0] * (0.6 + 0.25 * b), v[1] * (0.6 + 0.25 * b), v[2] + 2], i));
+    for (const [u, w] of CHEVAUX) this.monde.choc('cavalier', la(u, w, 0), c.cap, v, i);
+  }
+  private lancer([k, x, y, z, cible, bloc, ...ou]: number[]): void {
+    const de = k < 0 ? ou : ARCHERS[k];
     const f = this.vols[this.flecheSuivante++ % FLECHES];
     f.p.set(de[0], de[1], de[2] + 1.7);
     const T = Math.max(0.15, f.p.distanceTo(new THREE.Vector3(x, y, z)) / TIR.vitesse);
     f.v.set((x - f.p.x) / T, (y - f.p.y) / T, (z - f.p.z) / T + (G * T) / 2);
     // L'arc se bande d'abord
     const t0 = this.temps + TIR.elan;
-    Object.assign(f, { t0, t1: t0 + T, fini: false, cible, bloc, trait: TRAIT_N.indexOf(TRAITS[k]), siffle: false });
+    Object.assign(f, { t0, t1: t0 + T, fini: false, cible, bloc, trait: k < 0 ? 0 : TRAIT_N.indexOf(TRAITS[k]), siffle: false });
+    this.monde.son.corde(this.oeil.distanceTo(f.p), k < 0 ? 'normal' : TRAITS[k]);
+    if (k < 0) return;
     this.lache[k] = t0;
     this.caps[k] = Math.atan2(y - de[1], x - de[0]);
-    this.monde.son.corde(this.oeil.distanceTo(f.p), TRAITS[k]);
   }
   /** Les flèches qui arrivent. */
   private voler(): void {
@@ -343,7 +475,7 @@ export class Siege {
         touche = true;
         this.monde.plante(i, trait);
         this.monde.son.pique(this.oeil.distanceTo(at), true, trait);
-        if (this.monde.maitre(i)) this.monde.blesser(i, i === BELIER_I ? TIR.belier : TIR.blesse, trait);
+        if (this.monde.maitre(i)) this.monde.blesser(i, i === BELIER_I ? TIR.belier * ESCORTE[Math.min(5, this.monde.joueurs())] : TIR.blesse, trait);
         break;
       }
       if (touche) continue;
@@ -426,13 +558,13 @@ export class Siege {
       const j = this.monde.joueurs();
       const w = ++this.vague;
       this.camp = w >= HORDE.camp && w % HORDE.camp === 0;
-      this.sortir(Math.min(HORDE.max, Math.round((3 + 1.7 * w) * (0.85 + 0.15 * j) * (0.9 + Math.random() * 0.25))));
+      this.sortir(Math.min(HORDE.max, Math.round((3 + 1.2 * w) * (0.85 + 0.15 * j) * (0.9 + Math.random() * 0.25))));
       if (w > 3 && Math.random() < 0.4) this.renforts.push([this.temps + 5 + Math.random() * 9, 2 + Math.floor(Math.random() * (2 + w / 2))]);
       this.prochaine = this.temps + hasard(HORDE.apres);
     }
     if (this.renforts.length && this.temps > this.renforts[0][0]) this.sortir(this.renforts.shift()![1]);
     // D'abord les rampes, puis la grue, puis les joueurs
-    const rampes = parc.rampes.filter((r) => r.blocs && r.position.z < 0.3).map((r) => ({ x: r.position.x, y: r.position.y, rayon: 5, rampe: parc.rampes.indexOf(r), i: -1 }));
+    const rampes = parc.rampes.filter((r) => r.blocs && r.position.z < 0.3 && Math.abs(r.position.x) < 600).map((r) => ({ x: r.position.x, y: r.position.y, rayon: 5, rampe: parc.rampes.indexOf(r), i: -1 }));
     const engin = (i: number) => ({ x: parc.tous[i].position.x, y: parc.tous[i].position.y, rayon: i >= ENGINS ? 1.6 : i < VOITURES ? 2.8 : 5, rampe: -1, i });
     const joueurs = parc.tous.map((_, i) => i).filter((i) => i !== GRUE_I && this.monde.conduit(i) && !parc.etats[i].mort && parc.tous[i].position.z < 3);
     const ordre = [rampes, parc.etats[GRUE_I].mort ? [] : [engin(GRUE_I)], joueurs.map(engin)];
@@ -449,22 +581,7 @@ export class Siege {
         if (l < d) [but, d] = [b, l];
       }
       if (!but) continue;
-      let [dx, dy] = [but.x - c.x, but.y - c.y];
-      // Le château et le trou barrent le chemin : on les longe
-      for (const [ox, oy, r0] of [[FORT.x, FORT.y, 46], [TROU.x, TROU.y, TROU.demi + 4], ...PILIERS]) {
-        const r = Math.min(r0, Math.max(5, Math.hypot(but.x - ox, but.y - oy) - 3));
-        const [ux, uy] = [c.x - ox, c.y - oy];
-        const l = Math.hypot(dx, dy) || 1;
-        const t = -(ux * dx + uy * dy) / l;
-        if (t <= 0 || t > l) continue;
-        const [px, py] = [ux + (dx / l) * t, uy + (dy / l) * t];
-        if (Math.hypot(px, py) > r) continue;
-        // Pile en face : chacun choisit son côté
-        const sens = Math.hypot(px, py) < r * 0.55 ? c.sens : Math.sign(ux * dy - uy * dx) || 1;
-        const loin = Math.hypot(ux, uy) || 1;
-        const dehors = Math.max(0, (r + 1.5 - loin) * 0.5);
-        [dx, dy] = [((-uy * sens) / loin + (ux / loin) * dehors) * l, ((ux * sens) / loin + (uy / loin) * dehors) * l];
-      }
+      const [dx, dy] = this.longer(c.x, c.y, but.x, but.y, c.sens);
       // Ils ne se marchent pas dessus
       let [sx, sy] = [0, 0];
       for (const o of this.cavaliers) {
@@ -487,6 +604,25 @@ export class Siege {
       } else if (but.rampe === -2) this.frapperBanniere();
       else this.monde.blesser(but.i, but.i >= ENGINS ? 0.34 : 0.035, 'cavalier');
     }
+  }
+  /** La direction de (x, y) vers (bx, by). Le château, le trou et les tours barrent le chemin : on les longe. */
+  private longer(x: number, y: number, bx: number, by: number, cote: number): [number, number] {
+    let [dx, dy] = [bx - x, by - y];
+    for (const [ox, oy, r0] of [[FORT.x, FORT.y, 46], [TROU.x, TROU.y, TROU.demi + 4], ...PILIERS]) {
+      const r = Math.min(r0, Math.max(5, Math.hypot(bx - ox, by - oy) - 3));
+      const [ux, uy] = [x - ox, y - oy];
+      const l = Math.hypot(dx, dy) || 1;
+      const t = -(ux * dx + uy * dy) / l;
+      if (t <= 0 || t > l) continue;
+      const [px, py] = [ux + (dx / l) * t, uy + (dy / l) * t];
+      if (Math.hypot(px, py) > r) continue;
+      // Pile en face : chacun choisit son côté
+      const sens = Math.hypot(px, py) < r * 0.55 ? cote : Math.sign(ux * dy - uy * dx) || 1;
+      const loin = Math.hypot(ux, uy) || 1;
+      const dehors = Math.max(0, (r + 1.5 - loin) * 0.5);
+      [dx, dy] = [((-uy * sens) / loin + (ux / loin) * dehors) * l, ((ux * sens) / loin + (uy / loin) * dehors) * l];
+    }
+    return [dx, dy];
   }
   private frapperBanniere(): void {
     if (this.banniere <= 0) return;
@@ -544,9 +680,15 @@ export class Siege {
       if (Math.random() < dt * 1.5) this.monde.poussiere([c.x - Math.cos(c.cap), c.y - Math.sin(c.cap), 0.3], 3.5);
       proche = Math.min(proche, Math.hypot(c.x - this.oeil.x, c.y - this.oeil.y));
     }
+    for (const c of this.chars) {
+      if (!hote) [c.x, c.y] = [c.x + c.vx * dt, c.y + c.vy * dt];
+      c.pas += dt * 11;
+      if (Math.random() < dt * 5) this.monde.poussiere([c.x - Math.cos(c.cap) * 1.5, c.y - Math.sin(c.cap) * 1.5, 0.3], 4);
+      proche = Math.min(proche, Math.hypot(c.x - this.oeil.x, c.y - this.oeil.y));
+    }
     if (proche < 90 && this.temps - this.quandSabots > 0.13) {
       this.quandSabots = this.temps;
-      this.monde.son.sabots(proche, this.cavaliers.length);
+      this.monde.son.sabots(proche, this.cavaliers.length + 2 * this.chars.length);
     }
   }
 
@@ -569,6 +711,8 @@ export class Siege {
       this.vague = m.w;
       this.sonner(m.n, m.camp);
     }
+    else if (m.t === 'char') this.monde.charrette();
+    else if (m.t === 'bris') this.briser(m as unknown as { k: number; n: number; v: number[]; i: number });
     else if (m.t === 'mort') {
       if (m.q === 'a') this.mourir(m.k, m.v, m.i ?? -1);
       else this.desarconner(m.k, m.v, m.i ?? -1);
@@ -586,7 +730,13 @@ export class Siege {
         // Il glisse vers sa vraie place en un dixième de seconde
         return Object.assign(c, { vx: (x - c.x) * 8 + c.vx * 0.2, vy: (y - c.y) * 8 + c.vy * 0.2, cap });
       });
-      for (const c of this.cavaliers) this.numero = Math.max(this.numero, c.id);
+      const chars = new Map(this.chars.map((c) => [c.id, c]));
+      this.chars = ((m.h ?? []) as number[][]).map(([id, x, y, cap, vie]) => {
+        const c = chars.get(id);
+        if (!c || Math.hypot(c.x - x, c.y - y) > 8) return { id, x, y, cap, vie, vx: 0, vy: 0, sens: 1, pas: 0, recharge: 3, touche: -9 };
+        return Object.assign(c, { vx: (x - c.x) * 8 + c.vx * 0.2, vy: (y - c.y) * 8 + c.vy * 0.2, cap, vie });
+      });
+      for (const c of [...this.cavaliers, ...this.chars]) this.numero = Math.max(this.numero, c.id);
       if (this.cavaliers.length) this.prochaine = this.temps + HORDE.apres[1];
     }
   }
@@ -605,6 +755,20 @@ export class Siege {
       this.iPointes.setColorAt(lueurs++, trait === 1 ? teinte.setRGB(1.7, 0.45, 0.04) : teinte.setRGB(0.08, 0.5, 1.7));
     };
     const n = this.iMontures.map(() => 0);
+    const poser = (c: Char, u: number, w: number, z: number) => new THREE.Vector3(c.x + Math.cos(c.cap) * u - Math.sin(c.cap) * w, c.y + Math.sin(c.cap) * u + Math.cos(c.cap) * w, z);
+    this.chars.slice(0, CHAR.max).forEach((c, k) => {
+      const cahot = 0.05 * Math.sin(c.pas * 1.7);
+      q.setFromAxisAngle(Z, c.cap);
+      this.iChars.setMatrixAt(k, m.compose(poser(c, 0, 0, cahot), q, un));
+      const tourne = q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.pas * 1.6));
+      [-1, 1].forEach((s, b) => this.iRoues.setMatrixAt(2 * k + b, m.compose(poser(c, -0.1, s * 1.2, 0.72), tourne, un)));
+      BANCS.forEach(([u, w], b) => this.iArchers[0].setMatrixAt(a[0]++, m.compose(poser(c, u, w, 1.02 + cahot), q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(Z, [0, 1.3, -1.3][b])), un)));
+      CHEVAUX.forEach(([u, w], b) => {
+        const g = Math.floor((c.pas + b) / (2 * Math.PI) * n.length) % n.length;
+        this.iMontures[g].setMatrixAt(n[g], m.compose(poser(c, u, w, 0), q, un));
+        this.iMontures[g].setColorAt(n[g]++, teinte.setScalar(0.5));
+      });
+    });
     ARCHERS.forEach(([x0, y0, z0], k) => {
       if (!this.vivants[k]) return;
       const [x, y, z] = pencher(RANGS[k], x0, y0, z0);
@@ -636,7 +800,7 @@ export class Siege {
       this.iFleches.setColorAt(k, f.trait === 2 ? teinte.setRGB(0.5, 0.9, 1.5) : f.trait ? teinte.setRGB(1.3, 0.7, 0.4) : teinte.setRGB(1, 1, 1));
       this.iFleches.setMatrixAt(k, m.compose(p, q.setFromUnitVectors(X, new THREE.Vector3(f.v.x, f.v.y, f.v.z - G * t).normalize()), un));
     });
-    for (const [i, combien] of [...this.iArchers.map((o, k) => [o, a[k]] as const), [this.iFleches, FLECHES], [this.iPointes, lueurs], ...this.iMontures.map((o, k) => [o, n[k]] as const)] as const) {
+    for (const [i, combien] of [...this.iArchers.map((o, k) => [o, a[k]] as const), [this.iFleches, FLECHES], [this.iPointes, lueurs], [this.iChars, Math.min(CHAR.max, this.chars.length)], [this.iRoues, 2 * Math.min(CHAR.max, this.chars.length)], ...this.iMontures.map((o, k) => [o, n[k]] as const)] as const) {
       // (Toujours une au moins, invisible : la carte graphique est prête quand la première horde sort)
       if (!combien) i.setMatrixAt(0, cache);
       i.count = Math.max(1, combien);

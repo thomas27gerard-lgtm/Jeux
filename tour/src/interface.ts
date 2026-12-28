@@ -1,5 +1,5 @@
 // Ce qui s'affiche par-dessus le jeu : menu, objectifs, engins, aide, annonces.
-import { achats, ARTICLES, prix, REMORQUES } from './boutique.ts';
+import { achats, ARBRE, ARTICLES, bloque, ouvertes, PHASES, prix, rangees, REMORQUES } from './boutique.ts';
 import { eclaboussure } from './carnage.ts';
 import { NIVEAUX } from './carte.ts';
 import { dessinerGivre } from './effets.ts';
@@ -131,11 +131,22 @@ export class Interface {
     this.mettre('ttrou', `${avales.toLocaleString('fr')} / ${objectif.toLocaleString('fr')}`);
   }
   /** Au château : ce qu'il faut faire maintenant, la jauge qui va avec, la bannière et l'or (null : un autre niveau). */
-  siege(q: { mission: string; nom: string; part: number; dit: string; camp: number; or: number } | null): void {
+  siege(q: { phase: number; bouton: 'moi' | 'passager' | 'personne' | null; boulet: number | null; mission: string; nom: string; part: number; dit: string; camp: number; or: number } | null): void {
     for (const id of ['mission', 'lcamp', 'or']) $(id).classList.toggle('cache', !q);
     $('ltrou').classList.toggle('cache', !!q);
+    const b = q?.bouton ?? null;
+    $('boum').classList.toggle('cache', !b);
+    $('boum').classList.toggle('attend', b !== 'moi');
+    if (b) {
+      this.mettre('boum', b === 'moi' ? `<b>BOUM</b><small>${this.conduit ? 'Entrée' : 'Espace'}</small>` : `<b>BOUM</b><small>${b === 'passager' ? 'ton passager a le bouton' : 'il te faut un passager'}</small>`);
+      $('boum').onclick = () => this.appuyer();
+    }
+    $('etapes').classList.toggle('cache', !q);
+    $('boulet').classList.toggle('cache', !q || q.boulet === null || q.boulet > 26);
     if (!q) return this.mettre('ntour', 'Tour debout');
-    this.mettre('mission', q.mission);
+    this.mettre('etapes', PHASES.map((_, k) => `<i class="${k + 1 < q.phase ? 'faite' : k + 1 === q.phase ? 'ici' : ''}">${k + 1 < q.phase ? '✓' : k + 1}</i>`).join(''));
+    if (q.boulet !== null) this.mettre('boulet', `🔥 Le château vise la rampe : <b>${Math.ceil(q.boulet)} s</b> pour la déplacer`);
+    this.mettre('mission', `Phase ${q.phase} : ${q.mission}`);
     this.mettre('ntour', q.nom);
     $('jtour').style.width = `${q.part * 100}%`;
     this.mettre('ttour', q.dit);
@@ -160,17 +171,35 @@ export class Interface {
     $('boutique').classList.toggle('cache', !ouvre);
     if (ouvre) document.exitPointerLock?.(), this.etal(or);
   }
+  /** L'arbre : une colonne par phase, les cases reliées ; fermée tant que sa phase n'est pas atteinte. */
   private etal(or: number): void {
-    const cle = `${achats}|${ARTICLES.map((_, k) => (prix(k) ?? 1e9) <= or)}`;
+    const touches = ouvertes();
+    const cle = `${achats}|${ARBRE.phase}|${ARTICLES.map((_, k) => (prix(k) ?? 1e9) <= or)}`;
     if (this.dernier.get('etal') === cle) return;
     this.dernier.set('etal', cle);
-    $('articles').innerHTML = ARTICLES.map((a, k) => {
-      const p = prix(k);
-      const niveaux = a.prix.length > 1 ? ` ${achats[k]}/${a.prix.length}` : '';
-      return `<button type="button" class="${p !== null && p <= or ? 'peut' : ''}" ${p === null ? 'disabled' : ''}><kbd>${k + 1}</kbd><i>${a.signe}</i><span><b>${a.nom}${niveaux}</b><small>${a.dit}</small></span><span>${p === null ? '✓' : p}</span></button>`;
-    }).join('');
-    [...$('articles').querySelectorAll<HTMLElement>('button')].forEach((b, k) => (b.onclick = () => (b.blur(), this.acheter(k))));
+    $('articles').innerHTML =
+      rangees()
+        .map((cases, c) => {
+          const p = c + 1;
+          const etat = p < ARBRE.phase ? 'faite' : p === ARBRE.phase ? 'ici' : 'close';
+          return `<section class="${etat}"><h3><i>${etat === 'faite' ? '✓' : etat === 'close' ? '🔒' : p}</i><span>Phase ${p}<small>${PHASES[c]}</small></span></h3>${cases
+            .map((k) => {
+              const [a, q, non] = [ARTICLES[k], prix(k), bloque(k)];
+              const n = touches.indexOf(k) + 1;
+              const genre = [a.apres !== undefined ? 'suite' : '', achats[k] ? 'prise' : '', non === 'plein' ? 'plein' : non ? 'fermee' : q! <= or ? 'peut' : ''].join(' ');
+              const pas = a.sansFin ? '' : `<em>${a.prix.map((_, j) => `<u class="${j < achats[k] ? 'oui' : ''}"></u>`).join('')}</em>`;
+              return `<button type="button" data-k="${k}" class="${genre}"><i>${non === 'phase' ? '🔒' : a.signe}</i><span><b>${a.nom}</b><small>${a.dit}</small>${pas}</span><strong>${n && !non ? `<kbd>${n}</kbd>` : ''}${non === 'plein' ? '✓' : non === 'phase' ? '' : q}</strong></button>`;
+            })
+            .join('')}</section>`;
+        })
+        .join('') + `<div class="roi ${ARBRE.phase === 5 ? 'ici' : ''}">👑 Phase 5 : le roi</div>`;
+    [...$('articles').querySelectorAll<HTMLElement>('button')].forEach((b) => (b.onclick = () => (b.blur(), this.acheter(+b.dataset.k!))));
   }
+  /** Les bandes noires, le temps d'une grosse cascade : on garde le volant. */
+  cine(oui: boolean): void {
+    $('cine').classList.toggle('la', oui);
+  }
+  appuyer: () => void = () => {};
   /** Des pièces volent jusqu'au compteur, depuis (x, y) de l'écran (0 à 1). */
   pieces(n: number, x: number, y: number): void {
     const la = $('or').getBoundingClientRect();
@@ -211,9 +240,11 @@ export class Interface {
   engins(moi: number, qui: string[][], la: (i: number) => boolean): void {
     this.mettre('engins', [...NOMS, 'À pied'].map((n, i) => (la(i) ? `<div class="${i === Math.min(moi, ENGINS) ? 'moi' : ''}"><kbd>${i + 1}</kbd>${n}<small>${qui[i].map(texte).join(', ') || (i < ENGINS ? 'libre' : '')}</small></div>` : '')).join(''));
   }
+  private conduit = false;
   aide(i: number, conduit: boolean): void {
+    this.conduit = conduit;
     const commun = ' &nbsp;<kbd>E</kbd> ' + (i < ENGINS ? 'descendre' : 'monter') + ' &nbsp;<kbd>V</kbd> changer de vue' + ' &nbsp;<kbd>C</kbd> montrer un endroit &nbsp;<kbd>M</kbd> couper la musique &nbsp;<kbd>L</kbd> morceau suivant &nbsp;<kbd>G</kbd> 3, 2, 1 &nbsp;<kbd>T</kbd> lumière';
-    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace('roquette', AMELIORATIONS.booster ? 'roquette' : 'roquette (à acheter)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') + (i < VOITURES && achats[REMORQUES] ? ' &nbsp;<kbd>F</kbd> remorque' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
+    this.mettre('aide', i < 0 ? 'Choisis un engin : <kbd>1</kbd> à <kbd>9</kbd>' : (conduit ? AIDES[GENRES[i]].replace('roquette', AMELIORATIONS.booster ? 'roquette' : 'roquette (à débloquer)') + (i < VOITURES && AMELIORATIONS.air ? ' &nbsp;<kbd>ZQSD</kbd> en l’air : propulseurs' : '') + (i < VOITURES && achats[REMORQUES] ? ' &nbsp;<kbd>F</kbd> remorque' : '') + (i < VOITURES && (AMELIORATIONS.lame || AMELIORATIONS.bombe || AMELIORATIONS.leurre) ? ' &nbsp;<kbd>X</kbd> équipement' : '') : 'Tu es passager. <kbd>1</kbd> à <kbd>9</kbd> pour changer d’engin') + commun);
   }
   compteur(html: string): void {
     this.mettre('compteur', html);

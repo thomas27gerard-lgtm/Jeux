@@ -335,6 +335,22 @@ export class Sounds {
     this.jouerUn('choc', 0.5 * near, prise ? 1.5 : 1.15);
     for (let k = 0; k < 4; k++) this.tone(0.07 * near, 1500 + 1400 * Math.random(), 900 + 500 * Math.random(), 0.05 + 0.05 * Math.random(), 'triangle', 0.05 + k * (0.05 + 0.03 * Math.random()));
   }
+  /** Une charrette encaisse, ou vole en éclats. */
+  briser(distance: number, fin: boolean): void {
+    const near = 1 / (1 + distance / 40);
+    this.jouerUn('bois', (fin ? 1 : 0.6) * near, 0.8 + 0.3 * Math.random());
+    if (!fin) return;
+    this.jouerUn('choc', 0.9 * near, 0.7 + 0.2 * Math.random());
+    this.jouerUn('cheval', 0.8 * near);
+  }
+  /** Le boulet de feu : le coup sourd au loin, puis un sifflement qui descend et un grondement qui monte. */
+  boulet(vol: number, distance: number): void {
+    this.rumble(0.8, 700, 45, 2.4);
+    this.tone(0.6, 70, 26, 1.4);
+    const near = 0.5 + 0.5 / (1 + distance / 60);
+    this.tone(0.07 * near, 900 + 200 * Math.random(), 170, vol, 'sawtooth', 0.4);
+    for (let k = 0; k < 6; k++) this.rumble((0.08 + 0.1 * k) * near, 300 + 260 * k, 90, 2.2, 0.6 + (k * (vol - 1.6)) / 6);
+  }
   /** Une voiture décolle de la mini-rampe : la tôle qui claque, puis l'air. */
   tremplin(distance: number): void {
     const near = 1 / (1 + distance / 45);

@@ -240,8 +240,10 @@ const DONJON = [[0, 0, 17, 96], [-15, 13, 9, 116], [12, -16, 9, 78]] as const;
 /** Quels archers gardent chaque bâtiment (indices de city.buildings) : la moitié d'entre eux ont ces flèches-là. */
 export type Trait = 'normal' | 'feu' | 'glace';
 export const GARDE: Record<number, Trait> = { 0: 'feu', 1: 'glace', 2: 'feu', 3: 'glace', 4: 'normal', 5: 'feu', 6: 'glace', 7: 'normal', 16: 'normal', 17: 'feu', 18: 'glace', 19: 'glace', 20: 'feu', 21: 'glace', 22: 'feu', 23: 'normal', 24: 'glace', 25: 'feu', 26: 'normal', 27: 'glace', 28: 'feu', 29: 'normal', 30: 'glace', 31: 'feu' };
-/** Les tours à abattre avant le donjon, et le donjon. */
-export const TOURS_ENNEMIES = [17, 18, 24, 25, 26, 27, 28, 29, 30, 31, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7];
+/** Les tours à abattre, phase par phase : en bois, en pierre tout autour, celles du château ; et le donjon. */
+export const TOURS_PHASES = [[17, 18, 24, 25, 26, 27, 28, 29, 30, 31], [19, 20, 21, 22, 23], [0, 1, 2, 3, 4, 5, 6]];
+/** La porte, que le bélier enfonce. */
+export const PORTE_I = 7;
 export const DONJON_I = 16;
 /** Le milieu de la porte (m). */
 export const LA_PORTE = [29, 14] as const;
@@ -280,10 +282,10 @@ const chene = (a: number, z: number) => (z % 5 === 4 ? 0x2b2e33 : Math.floor(a +
 
 /**
  * Une tour ronde un peu bossue : un pied qui s'évase, une taille plus fine, une couronne en encorbellement à créneaux,
- * et au milieu de la terrasse une tourelle coiffée d'un toit pointu. `z1` : où finit le rouge ; `jaune` : à la place du
- * pied d'obsidienne, une ceinture fragile.
+ * et au milieu de la terrasse une tourelle coiffée d'un toit pointu. `z1` : où finit le rouge ; `tendre` : pas
+ * de colonne rouge au milieu, un simple poteau de bois au-dessus du pied d'obsidienne.
  */
-function fut(put: Pose, x: number, y: number, px: number, py: number, R: number, H: number, z1: number, o: { jaune?: boolean; toit?: number; pied?: 'porte'; graine?: number; teinte?: readonly number[] } = {}): void {
+function fut(put: Pose, x: number, y: number, px: number, py: number, R: number, H: number, z1: number, o: { tendre?: boolean; toit?: number; pied?: 'porte'; graine?: number; teinte?: readonly number[] } = {}): void {
   const r = Math.hypot(x, y);
   if (r > R + 6) return;
   const a = Math.atan2(y, x);
@@ -303,11 +305,10 @@ function fut(put: Pose, x: number, y: number, px: number, py: number, R: number,
       if (meurtriere && r > rz - 2) continue;
       if (z > H - 3) put(X, Y, z, Mat.Trim, GRISE);
       else if (o.pied === 'porte' && z < SOCLE) put(X, Y, z, Mat.Porte, chene(a * R, z));
-      else if (o.jaune) z > 1 && z < 9 ? put(X, Y, z, Mat.Jaune) : put(X, Y, z, Mat.Plaster, pierre(X, Y, z));
       else mur(put, X, Y, z, z1);
     } else if (z % 14 === 0 && z && r > R * 0.45) put(X, Y, z, Mat.Wood, 0x8a6238);
     else if (z % 14 === 0 && z && (Math.abs(x) < 1 || Math.abs(y) < 1)) put(X, Y, z, Mat.Wood, 0x6e4a28);
-    else if (r < 1.6) put(X, Y, z, o.jaune ? Mat.Wood : z < SOCLE && !o.pied ? Mat.Obsidienne : Mat.Rouge, o.jaune ? 0x54371d : undefined);
+    else if (r < 1.6) put(X, Y, z, z < SOCLE && !o.pied ? Mat.Obsidienne : o.tendre ? Mat.Wood : Mat.Rouge, o.tendre && z >= SOCLE ? 0x54371d : undefined);
   }
   const bord = R * bosse + 1.4;
   if (r < bord && r > bord - 1.9) for (let z = H + 1; z < H + (cran ? 6 : 3); z++) put(X, Y, z, Mat.Plaster, pierre(X, Y, z));
@@ -518,7 +519,7 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
     }),
   );
 }
-/** Une tour de guet ronde en pierre, plus petite que celles du château ; une ceinture de blocs jaunes à hauteur de voiture. */
+/** Une tour de guet ronde en pierre, plus petite que celles du château, sur le même pied d'obsidienne : il faut sauter pour la casser. */
 export function tourDeGuet(w: WorldBuilder, x0: number, y0: number): void {
-  centre(w, x0 * 4, y0 * 4, 15, GUET + 44, (put, chaque) => chaque(15, 15, (x, y) => fut(put, x, y, 0, 0, 9, GUET, 0, { jaune: true, toit: 18, graine: x0, teinte: TOITS[GARDE[19 + RONDE.findIndex(([x, y]) => x === x0 && y === y0)]] })));
+  centre(w, x0 * 4, y0 * 4, 15, GUET + 44, (put, chaque) => chaque(15, 15, (x, y) => fut(put, x, y, 0, 0, 9, GUET, 0, { tendre: true, toit: 18, graine: x0, teinte: TOITS[GARDE[19 + RONDE.findIndex(([x, y]) => x === x0 && y === y0)]] })));
 }
