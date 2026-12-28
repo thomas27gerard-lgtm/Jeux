@@ -271,6 +271,10 @@ export const POSTE: number[] = [];
 export const TRAITS: Trait[] = [];
 /** La muraille fermée d'un petit château : à combien de cubes de ses tours, et sa hauteur (cubes) : une voiture au sol ne passe pas, un saut de rampe si. */
 const [ENCEINTE, MURAILLE] = [30, 12];
+/** Les rampes de sortie longent la muraille, à cette distance (m). */
+export const LONGE = 5;
+/** La part du donjon, en partant du bas, que rien ne casse. */
+const PIED_NOIR = 0.15;
 /** Les tours et les archers du niveau : ceux d'un plan du « Jeu du château », ou ceux de « Spécial château ». */
 export function reglerPlan(plan?: Plan): void {
   for (const l of [BOIS, TOURS_PHASES, PETIT, ARCHERS, POSTE, TRAITS] as unknown[][]) l.length = 0;
@@ -342,7 +346,7 @@ const chene = (a: number, z: number) => (z % 5 === 4 ? 0x2b2e33 : Math.floor(a +
  * est cerclée de métal, seule une explosion la casse ; `tendre` : un simple poteau de bois au milieu ; `nu` : pas
  * d'obsidienne au pied.
  */
-function fut(put: Pose, x: number, y: number, px: number, py: number, R: number, H: number, o: { cercle?: boolean; tendre?: boolean; toit?: number; pied?: 'porte'; graine?: number; teinte?: readonly number[]; nu?: boolean } = {}): void {
+function fut(put: Pose, x: number, y: number, px: number, py: number, R: number, H: number, o: { cercle?: boolean; tendre?: boolean; toit?: number; pied?: 'porte'; graine?: number; teinte?: readonly number[]; nu?: boolean; noir?: number } = {}): void {
   const r = Math.hypot(x, y);
   if (r > R + 6) return;
   const a = Math.atan2(y, x);
@@ -363,6 +367,7 @@ function fut(put: Pose, x: number, y: number, px: number, py: number, R: number,
       if (z > H - 3) put(X, Y, z, Mat.Trim, GRISE);
       else if (o.pied === 'porte' && z < SOCLE) put(X, Y, z, Mat.Porte, chene(a * R, z));
       else if (o.cercle && z > SOCLE && z % 9 < 2) put(X, Y, z, Mat.Steel, z % 9 && Math.floor(a * R * 0.5 + 60) % 2 ? 0x767d88 : 0x2b2f36);
+      else if (z < (o.noir ?? 0)) put(X, Y, z, Mat.Obsidienne);
       else if (o.nu) put(X, Y, z, Mat.Plaster, pierre(X, Y, z));
       else mur(put, X, Y, z);
     } else if (z % 14 === 0 && z && r > R * 0.45) put(X, Y, z, Mat.Wood, 0x8a6238);
@@ -597,7 +602,8 @@ export function petitChateau(w: WorldBuilder, plan: Plan): void {
     const garde = TRAITS[POSTE.indexOf(i)] ?? 'normal';
     centre(w, Math.round(x0 * 4), Math.round(y0 * 4), R + 6, h + 46, (put, chaque) =>
       chaque(R + 6, R + 6, (x, y) => {
-        fut(put, x, y, 0, 0, R, h, { nu: true, toit: donjon ? 20 : 14, graine: 2 + k * 1.7, teinte: TOITS[garde] });
+        // (Le bas du donjon est en obsidienne : une voiture au sol n'y peut rien, il faut sauter)
+        fut(put, x, y, 0, 0, R, h, { nu: true, noir: donjon ? Math.round(h * PIED_NOIR) : 0, toit: donjon ? 20 : 14, graine: 2 + k * 1.7, teinte: TOITS[garde] });
         // Une bannière rouge
         const u = Math.atan2(Math.sin(Math.atan2(y, x) - face), Math.cos(Math.atan2(y, x) - face)) * R;
         if (Math.abs(Math.hypot(x, y) - R - 0.8) < 0.7 && Math.abs(u) < 3) for (let z = donjon ? 28 : 9; z < (donjon ? h - 6 : 16); z++) put(x, y, z, Mat.Plaster, Math.abs(u) < 0.9 ? DORE : DRAP);
@@ -612,7 +618,10 @@ export function petitChateau(w: WorldBuilder, plan: Plan): void {
       const r = Math.abs(Math.hypot(x, y) - loin);
       if (r > 2.4) return;
       // (Basse au bout des rampes qui en sortent ; du dehors, une voiture n'y passe toujours pas)
-      const bas = plan.sorties.some((d) => Math.abs(Math.sin(Math.atan2(y, x) - (d * Math.PI) / 180)) * loin < 13 && Math.cos(Math.atan2(y, x) - (d * Math.PI) / 180) > 0);
+      const bas = plan.sorties.some((d) => {
+        const a = Math.atan2(y, x) - (d * Math.PI) / 180 + Math.acos(1 - LONGE / FORT.demi);
+        return Math.abs(Math.sin(a)) * loin < 18 && Math.cos(a) > 0;
+      });
       const cran = !bas && Math.floor((Math.atan2(y, x) * loin) / 4 + 400) % 2;
       for (let z = 0; z < (bas ? 7 : MURAILLE); z++) if (r < (z < 4 ? 2.4 : 1.7)) put(x, y, z, Mat.Plaster, pierre(x, y, z));
       if (r < 1.7 && cran) for (let z = MURAILLE; z < MURAILLE + 2; z++) put(x, y, z, Mat.Plaster, pierre(x, y, z));

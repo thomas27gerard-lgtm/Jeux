@@ -1,11 +1,10 @@
 // Les chantiers : la grande tour aux arches et l'immeuble du coin (celui de la démo d'origine), le terrain
 // autour (le sol du labo, avec six pistes qui mènent à la tour), et où tout attend au début.
 import { decouper, eternel, peindreJaune } from './casse.ts';
-import { BOIS, tourDe, modeleDe, rangDe, SOCLE, TOURS_PHASES, SOCLE_BOIS, tourEnBois, chateau, DONJON_I, jumelle, maison, manege, FORT, forteresse, petitChateau, PETIT, reglerPlan, RONDE, tourDeGuet } from './batiments.ts';
-import { CHATEAU, type Plan, PLANS } from './jeu.ts';
+import { BOIS, tourDe, modeleDe, rangDe, SOCLE, TOURS_PHASES, SOCLE_BOIS, tourEnBois, chateau, DONJON_I, jumelle, maison, manege, FORT, LONGE, forteresse, petitChateau, PETIT, reglerPlan, RONDE, tourDeGuet } from './batiments.ts';
+import { CHATEAU, type Plan, PLANS, SIMULATEUR } from './jeu.ts';
 import { reglerRiviere } from './riviere.ts';
 import { type Obstacle, PARCOURS } from './obstacles.ts';
-import { RAMPE } from './engins.ts';
 import { TROU } from './trou.ts';
 import type { Sorte } from './zone.ts';
 import { buildCity, type City, M, Mat, type WorldBuilder, worldBuilder } from './moteur/world.ts';
@@ -95,6 +94,7 @@ const petit = (plan: Plan) => (graine = 0): Chantier => {
     const t = PETIT.find((p) => p.i === i);
     city.fragiles!.set(i, t ? decouper(city, i, { matiere: 'muret', rang: rangDe(i), coupe: SOCLE_BOIS, tour: { rayon: t.r, seuil: TIENT }, face: t.face }) : i === BOIS.length + PETIT.length ? eternel(city, i) : decouper(city, i, { matiere: 'muret', rang: 0, coupe: 0 }));
   }
+  if (!SIMULATEUR) for (const t of PETIT) city.fragiles!.get(t.i)!.fort = true;
   return { city, tours: [PETIT[PETIT.length - 1].i] };
 };
 const immeuble = (): Chantier => {
@@ -213,8 +213,9 @@ function terrainDe(p: Plan): Terrain {
     roquettes: [],
     // (Quatre sur le plan, la grande du magasin, puis celles qui sortent du fossé, posées sur la muraille)
     rampes: [...[...p.rampes, ...AILLEURS, ...AILLEURS].slice(0, 5), ...p.sorties.map((d): [number, number, number] => {
-      const [a, r] = [(d * Math.PI) / 180, FORT.demi + 0.9 - RAMPE.long / 2];
-      return [FORT.x + Math.cos(a) * r, FORT.y + Math.sin(a) * r, a];
+      // (Le long de la muraille : tout un tour pour prendre son élan, puis elle s'envole par-dessus en biais)
+      const [a, r] = [(d * Math.PI) / 180, FORT.demi - LONGE];
+      return [FORT.x + Math.cos(a) * r, FORT.y + Math.sin(a) * r, a - Math.PI / 2];
     })],
     plan: p,
     camp: p.camp,

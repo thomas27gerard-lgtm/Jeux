@@ -113,12 +113,13 @@ function semer(): Plante[] {
   return l;
 }
 export const PLANTES = semer();
-/** Les troncs et les buissons, en murets que les engins contournent ou percutent. */
+/** Les troncs, en murets que les engins contournent ou percutent. (Les buissons cèdent : on roule dedans.) */
 const durcir = (p: Plante): Obstacle => {
-  const c = p.sorte === 2 ? 1.9 * p.s : 0.95 * p.s;
-  return { x: p.x, y: p.y, cap: (p.x * 7) % 1.5, taille: [c, c, p.sorte === 2 ? 1.5 * p.s : 6], course: 0, periode: 1, phase: 0 };
+  const c = 0.95 * p.s;
+  return { x: p.x, y: p.y, cap: (p.x * 7) % 1.5, taille: [c, c, 6], course: 0, periode: 1, phase: 0 };
 };
-export const PLANTES_DURES: Obstacle[] = PLANTES.map(durcir);
+const troncs = () => PLANTES.filter((p) => p.sorte !== 2).map(durcir);
+export const PLANTES_DURES: Obstacle[] = troncs();
 reglerSol();
 
 const peint = (g: THREE.BufferGeometry, hex: number, haut = 1.35): THREE.BufferGeometry => {
@@ -289,7 +290,7 @@ export class Nature {
   /** Un autre plan : ses arbres, sa terre. */
   replanter(): void {
     PLANTES.splice(0, PLANTES.length, ...semer());
-    PLANTES_DURES.splice(0, PLANTES_DURES.length, ...PLANTES.map(durcir));
+    PLANTES_DURES.splice(0, PLANTES_DURES.length, ...troncs());
     reglerSol();
     for (const a of this.arbres.splice(0)) {
       this.object.remove(a);
@@ -608,13 +609,13 @@ export class Nature {
   private heurter(e: Roulant, k: number): void {
     const perdu = (this.vites[k] ?? 0) - e.vite;
     this.vites[k] = e.vite;
-    if (perdu < 3 || !e.long || e.z > 3) return;
-    const j = PLANTES.findIndex((p) => Math.hypot(p.x - e.x, p.y - e.y) < e.long / 2 + 1.5 * p.s);
+    if (!e.long || e.z > 3 || (perdu < 3 && e.vite < 3)) return;
+    const j = PLANTES.findIndex((p, n) => (perdu >= 3 || p.sorte === 2) && this.foule[n].t < 0.3 && Math.hypot(p.x - e.x, p.y - e.y) < (perdu >= 3 ? e.long / 2 + 1.5 * p.s : e.large / 2 + 0.9 * p.s));
     const p = PLANTES[j];
     if (!p || this.foule[j].t > 0.6) return;
     const d = Math.hypot(p.x - e.x, p.y - e.y) || 1;
     Object.assign(this.foule[j], { t: 1, ux: (p.x - e.x) / d, uy: (p.y - e.y) / d });
-    this.percute(k, p.x, p.y, perdu);
+    this.percute(k, p.x, p.y, Math.max(perdu, e.vite * 0.35));
     for (let n = 0; n < 34; n++) {
       const [a, r] = [Math.random() * 7, Math.random() * 2.4 * p.s];
       this.jeter(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0, 0, 0, false, p.sorte === 2 ? 1 : 2.5 + Math.random() * 4 * p.s);

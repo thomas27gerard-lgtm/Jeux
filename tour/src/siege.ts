@@ -335,6 +335,15 @@ export class Siege {
         if (parc.etats[i].garee > 1 || parc.etats[i].mort || Math.abs(c.position.z - z) > 2.6 || Math.hypot(c.position.x - x, c.position.y - y) > 2.7) continue;
         return this.tuer(k, [c.velocity.x, c.velocity.y, 2.5], i);
       }
+      // Le bulldozer aussi, avec toute sa largeur
+      for (const [n, b] of parc.bulls.entries()) {
+        const i = BULL_I + n;
+        if (parc.etats[i].mort || !b.object.visible || Math.abs(b.position.z - z) > 2.6 || b.velocity.length() < 0.5) continue;
+        const [r0, r1, l] = parc.emprise(i);
+        const [cs, sn, dx, dy] = [Math.cos(b.heading), Math.sin(b.heading), x - b.position.x, y - b.position.y];
+        const [u, v] = [dx * cs + dy * sn, -dx * sn + dy * cs];
+        if (u > r0 - 0.5 && u < r1 + 0.6 && Math.abs(v) < l + 0.5) return this.tuer(k, [b.velocity.x * 1.5, b.velocity.y * 1.5, 2.5], i);
+      }
       if (!apied && voxelAt(city, x, y, z - 0.12) < 0 && voxelAt(city, x, y, z - 0.37) < 0) this.tuer(k, [(x - FORT.x) * 0.08, (y - FORT.y) * 0.08, 2], -1);
     });
   }

@@ -29,7 +29,7 @@ export interface Plan {
   departs: [number, number][];
   /** Les rampes permanentes : rien ne les détruit. */
   rampes: Pose[];
-  /** Les rampes pour ressortir du fossé, entre le château et sa muraille : vers où (degrés, 0 vers le camp). */
+  /** Les rampes pour ressortir du château, le long de sa muraille : à quel angle (degrés, 0 vers le camp). On les prend dans le sens des aiguilles d'une montre. */
   sorties: number[];
   /** Les arbres un par un, et les bosquets. */
   arbres: [number, number][];
@@ -98,7 +98,7 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     camp: [122, 14],
     departs: [[106, 5], [106, 23]],
     rampes: [[52, 14, PI], [-48, 41, PI + rad(33.7)], [-54, -5, PI - rad(25)], [-48, 14, PI]],
-    sorties: [125, -125],
+    sorties: [180, 95],
     arbres: [[29, 1], [47, 28], [83, 3]],
     forets: [[10, -48], [-20, 78], [92, -42], [55, 66]],
     boue: [[4, 13]],

@@ -134,12 +134,15 @@ export interface Reglage {
   /** Abattue quand il en reste moins que ça (%). */
   reste: number;
 }
-export const REGLAGES: Record<'bois' | 'pierre', Reglage> = {
+export const REGLAGES: Record<'bois' | 'pierre' | 'chateau', Reglage> = {
+  // Bois et pierre : les réglages « optimaux » de Thomas (28 décembre 2026, 20 h 43), à ne pas changer sans lui
   // (Partis des réglages de Thomas au simulateur, puis un peu plus rapides à sa demande, 2026-12-28)
   bois: { blocs: 17, largeur: 3.4, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 3, vide: 0.9, trou: 45, attente: 0.7, reste: 40 },
   pierre: { blocs: 21, largeur: 3.4, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 1, vide: 0.9, trou: 42, attente: 0.7, reste: 46 },
+  // Les tours du château lui-même, à la fin d'un niveau : bien plus faciles à abattre (un niveau peut les durcir, voir Plan.chateau)
+  chateau: { blocs: 27, largeur: 3.8, vitesse: 1.5, roquette: 8, coups: 1, autour: 1, debris: 3, vide: 0.9, trou: 30, attente: 0.7, reste: 62 },
 };
-export const reglageDe = (f?: Fragile): Reglage => REGLAGES[f?.matieres[0] === 'bois' ? 'bois' : 'pierre'];
+export const reglageDe = (f?: Fragile): Reglage => REGLAGES[f?.fort ? 'chateau' : f?.matieres[0] === 'bois' ? 'bois' : 'pierre'];
 /** Ce qui touche quoi, une fois pour toutes : [voisin, 0 il me porte · 1 à côté · 2 il est au-dessus, distance (m)] pour chaque bloc ; `base` : son appui quand tout est neuf. */
 interface Plan {
   voisins: [number, number, number][][];

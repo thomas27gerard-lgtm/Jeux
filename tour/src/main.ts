@@ -450,8 +450,9 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   partie = p;
   physics?.destroy();
   const ce = NIVEAUX[niveau];
-  reglerTerrain(!!ce.siege, ce.plan);
+  // (Le plan d'abord : les rampes de sortie se posent d'après la taille de son château)
   if (ce.plan) reglerPlan(ce.plan);
+  reglerTerrain(!!ce.siege, ce.plan);
   if (ce.plan && ce.plan !== planPose) {
     planPose = ce.plan;
     nature.replanter();

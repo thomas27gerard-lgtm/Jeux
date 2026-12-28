@@ -281,3 +281,33 @@ window.varie = async (t, k, n) => {
   for (let a = 0; a < n && !jeu.abattues().includes(t); a++) { await sautO(k, D[a % 5], O[a % 7], 4.5); V.push(bris(t)); }
   V.push('fin ' + jeu.abattues().join() + ' phase ' + jeu.ARBRE.phase);
 };
+// Lot « bugs » : contre un mur, elle recule tout de suite ; gaz tenus, elle se dégage ; deux voitures se frôlent
+window.colle = async () => {
+  const R = [];
+  const v = () => jeu.parc.tous[0].position;
+  for (const [nom, x, y, cap] of [['mur face', 0, 0, 0], ['mur biais', 0, 0, 0.7], ['mur flanc', 0, 0, 1.45]]) for (const gaz of [-1, 1]) {
+    const r = jeu.FORT.demi + 6;
+    jeu.placer(0, jeu.FORT.x + r + 6, jeu.FORT.y + 9, Math.PI + cap, 0);
+    await va(1.6, () => jeu.force.set(0, { ...vide, frein: false, gaz: 1 }));
+    const a = [v().x, v().y];
+    let t = 0, d = 0;
+    await va(3, (n) => { jeu.force.set(0, { ...vide, frein: false, gaz }); t += 1 / 60; const e = Math.hypot(v().x - a[0], v().y - a[1]); if (!d && e > 4) d = t; });
+    jeu.force.delete(0);
+    R.push(`${nom} ${gaz}: ${d.toFixed(1)}s`);
+  }
+  return R;
+};
+// Par les rampes de sortie : parti de `recul` m derrière la rampe, dans le château ; où elle finit (m du château), et sa hauteur au passage
+window.sorties = async (recul = [2, 6]) => {
+  const R = [];
+  for (const k of [5, 6]) for (const q of recul) {
+    const r = jeu.parc.rampes[k], a = r.heading, d = 5.5 + 2.5 + q;
+    jeu.placer(0, r.position.x - Math.cos(a) * d, r.position.y - Math.sin(a) * d, a, 0);
+    let haut = 0;
+    await va(5, (t) => { jeu.force.set(0, { ...vide, frein: false, gaz: t < 2.6 ? 1 : 0 }); haut = Math.max(haut, jeu.parc.tous[0].position.z); });
+    jeu.force.delete(0);
+    const m = jeu.parc.tous[0].position;
+    R.push(`${k} recul ${q}: ${Math.hypot(m.x + 80, m.y - 14).toFixed(0)} m, haut ${haut.toFixed(1)}`);
+  }
+  return R;
+};

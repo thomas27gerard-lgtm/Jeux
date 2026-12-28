@@ -488,6 +488,8 @@ export class Voiture {
     b.angularVelocity.vadd(f.scale((-penche * 7 - roulis) * (1 - Math.exp(-dt * 10))), b.angularVelocity);
     if (portent < 2) return;
     const [va, vl] = [b.velocity.dot(f), b.velocity.dot(cote)];
+    // Repartir, ou reculer après un choc, se fait tout de suite
+    if (DEHORS && k.gaz && !k.frein && !this.glisse && (k.gaz * va < 0 || Math.abs(va) < (k.gaz < 0 ? 9 : 4))) b.velocity.vadd(f.scale(k.gaz * (1 - this.gel) * 11 * dt), b.velocity);
     if (Math.abs(va) + Math.abs(vl) < (k.frein && k.gaz ? -1 : 1.5)) return;
     // Le dérapage : le frein à main le lance ; les gaz et le volant l'entretiennent ; tout lâché, il s'éteint
     const v = Math.hypot(va, vl);

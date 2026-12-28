@@ -46,6 +46,8 @@ export interface Building {
 export type Solide = 'bois' | 'muret' | 'pierre' | 'metal' | 'porte';
 /** A building only broken blow after blow, block by block from the outside in. */
 export interface Fragile {
+  /** Une tour du château lui-même. */
+  fort?: boolean;
   sections: number[][];
   /** Each voxel's section. */
   de: Map<number, number>;

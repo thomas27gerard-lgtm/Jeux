@@ -31,7 +31,7 @@ export const GENRES: Genre[] = [...Array<Genre>(VOITURES).fill('voiture'), 'grue
 export const GROS_BULL_I = BULL_I + 1;
 export const NOMS = [...['Voiture rouge', 'Voiture bleue', 'Voiture verte', 'Voiture violette', 'Voiture orange', 'Voiture blanche'].slice(0, VOITURES), 'Grue', CHATEAU ? 'Bulldozer' : 'Bulldozer jaune', CHATEAU ? 'Gros bulldozer' : 'Bulldozer orange', 'Voiture-bélier'];
 const COULEURS = [0xd8322a, 0x2b7de0, 0x2fa84f, 0x8a45d6, 0xf08a1c, 0xe8e8ec].slice(0, VOITURES);
-/** Rayon d'encombrement (m), pour que les engins se poussent entre eux. */
+/** Rayon d'encombrement (m) : ce que les engins contournent. */
 const RAYON = GENRES.map((g) => ({ voiture: 1.9, grue: 3.8, bull: 4.1, belier: 2.9, pied: 0.6 })[g]);
 /** Ce que pèse un cube debout quand une voiture le percute : le point faible cède, les colonnes de métal arrêtent tout. */
 const POIDS: Partial<Record<number, number>> = { [Mat.Leaf]: 2, [Mat.Wood]: 6, [Mat.Jaune]: 9, [Mat.Rouge]: 220, [Mat.Obsidienne]: 4000, [Mat.Porte]: 1500 };
@@ -149,6 +149,10 @@ interface Etat {
   noie: number;
   /** Garée et vide depuis (s) : on ne la calcule plus. */
   garee: number;
+  /** Gaz ouverts sans avancer : d'où, et depuis combien de temps (s). */
+  fige: number;
+  figeX: number;
+  figeY: number;
 }
 /** Les améliorations achetées au château (ailleurs : le booster est donné, le reste absent). */
 export const AMELIORATIONS = { booster: 1, air: 0, blindage: 0, chocs: 0, bull: 0, belier: 0, lame: 0, bombe: 0, charge: 0, leurre: 0, allure: 0 };
@@ -159,6 +163,33 @@ const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const [PETIT_RECT, GRAND_RECT] = [[-2.4, 3.2, 2.3], [-3, 5.4, 4.5]] as const;
 const GRUE_RECT = [-4.4, 4.4, 1.9] as const;
 const BELIER_RECT = [-3.4, 5.2, 1.6] as const;
+/** (La vraie carrosserie, à un doigt près : deux voitures peuvent se frôler.) */
+const VOITURE_RECT = [-TAILLE[0] / 2 + 0.05, TAILLE[0] / 2 - 0.05, TAILLE[1] / 2 - 0.05] as const;
+const PIED_RECT = [-0.4, 0.4, 0.4] as const;
+interface Posee {
+  position: THREE.Vector3;
+  heading: number;
+}
+/** Deux emprises qui se croisent : de combien (m, 0 ou moins : elles ne se touchent pas), et par où écarter la première. */
+export function croise(a: Posee, ra: readonly number[], b: Posee, rb: readonly number[]): [number, number, number] {
+  const coins = (m: Posee, r: readonly number[]) => {
+    const [c, s] = [Math.cos(m.heading), Math.sin(m.heading)];
+    return [[r[0], -r[2]], [r[0], r[2]], [r[1], -r[2]], [r[1], r[2]]].map(([u, v]) => [m.position.x + u * c - v * s, m.position.y + u * s + v * c]);
+  };
+  const [ca, cb] = [coins(a, ra), coins(b, rb)];
+  let mieux: [number, number, number] = [Infinity, 1, 0];
+  for (const h of [a.heading, a.heading + Math.PI / 2, b.heading, b.heading + Math.PI / 2]) {
+    const [x, y] = [Math.cos(h), Math.sin(h)];
+    const [pa, pb] = [ca, cb].map((l) => l.map((p) => p[0] * x + p[1] * y));
+    // Sortir la première vers + ou vers -
+    const plus = Math.max(...pb) - Math.min(...pa);
+    const moins = Math.max(...pa) - Math.min(...pb);
+    if (plus <= 0 || moins <= 0) return [0, 1, 0];
+    if (plus < mieux[0]) mieux = [plus, x, y];
+    if (moins < mieux[0]) mieux = [moins, -x, -y];
+  }
+  return mieux;
+}
 /** Ce qu'on laisse mordre sur le bouclier avant de cogner (m) : frôler ne gêne pas. */
 const FROLE = 0.25;
 
@@ -182,7 +213,7 @@ export class Parc {
   readonly belier = new VoitureBelier();
   readonly pietons = [0, 1, 2, 3, 4, 5].map((k) => new Pieton(k));
   readonly tous: Machine[] = [...this.voitures, this.grue, ...this.bulls, this.belier, ...this.pietons];
-  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, coince: 0, perche: 0, air: -9, toc: -9, degage: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetQuand: 0, jetAu: null, jet: 0, garee: 0, noie: 0 }));
+  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, coince: 0, perche: 0, air: -9, toc: -9, degage: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetQuand: 0, jetAu: null, jet: 0, garee: 0, fige: 0, figeX: 0, figeY: 0, noie: 0 }));
   readonly flammes = this.voitures.map(() => new Flames(2));
   readonly feux = this.voitures.map(() => new Flames(1));
   readonly traces = this.voitures.map(() => new SkidMarks(2));
@@ -356,7 +387,11 @@ export class Parc {
       m.begin();
       if (e.mort > 0) {
         if (monde.maitre(i) && this.temps > e.mort) this.auDepart(i);
-      } else if (!monde.maitre(i)) this.suivre(i, dt);
+      } else if (!monde.maitre(i)) {
+        // (Conduite ailleurs : elle n'est pas garée, même si elle l'était ici)
+        if (monde.conduit(i)) e.garee = 0;
+        this.suivre(i, dt);
+      }
       else {
         e.cible = null;
         const k = commandes(i);
@@ -486,8 +521,9 @@ export class Parc {
       this.circuits[i].world.step(h);
       c.apres(h);
       if (e.degage > 0) continue;
-      // Le dôme du château : on s'y cogne comme à un mur
-      if (dansLeDome(c.position.x, c.position.y, c.position.z, 1.8) > dansLeDome(avant.x, avant.y, avant.z, 1.8)) {
+      // Le dôme du château : on s'y cogne comme à un mur (du dehors ; qui est déjà dedans y roule librement)
+      const etait = dansLeDome(avant.x, avant.y, avant.z, 1.8);
+      if (etait < 1 && dansLeDome(c.position.x, c.position.y, c.position.z, 1.8) > etait) {
         bute = true;
         const v = Math.hypot(c.velocity.length(), c.vz);
         if (v > 1.5 && this.temps - e.toc > 0.4) {
@@ -498,13 +534,21 @@ export class Parc {
         break;
       }
       const touche = touches();
-      if (touche.length > dedans && !this.percuter(i, c, touche)) {
+      if (touche.length > dedans && !this.sEcarte(c, touche) && !this.percuter(i, c, touche)) {
         bute = true;
         if (this.monde.city.fragiles?.has(this.monde.city.building[touche[0]])) c.rebondir(avant);
         else c.bloquer(avant, 0.25);
         break;
       }
       dedans = Math.min(dedans, touche.length);
+    }
+    if (DEHORS) this.debloquer(i, c, e, dt, k);
+    // Les rampes qui sortent du château lancent toutes seules : même sans élan, on passe la muraille
+    const { sous } = this.circuits[i];
+    if (CHATEAU && c.surRampe && k.gaz > 0 && sous && this.rampes.indexOf(sous) > 4 && Math.cos(c.heading - sous.heading) > 0.8) {
+      const f = c.forward;
+      const v = c.speed;
+      if (v < 15) c.lancer(c.velocity.x + f.x * Math.min(15 - v, 45 * dt), c.velocity.y + f.y * Math.min(15 - v, 45 * dt), c.vz);
     }
     // Une lame bien chargée la freine
     if (e.charge > 25 && c.auSol) c.ralentir(Math.exp(-dt * Math.min(0.9, e.charge / 420)));
@@ -571,6 +615,34 @@ export class Parc {
       c.place(x, y, c.heading, Math.max(0, z) + 0.4);
     }
     if (z < FOND) this.perdre(i, e);
+  }
+
+  /** Ce qu'elle touche est derrière elle : elle s'en va, rien ne la retient. */
+  private sEcarte(c: Voiture, touche: number[]): boolean {
+    if (!DEHORS || c.velocity.length() > 9) return false;
+    let d = 0;
+    const { position } = this.monde.city;
+    for (const u of touche) d += (position[3 * u] - c.position.x) * c.velocity.x + (position[3 * u + 1] - c.position.y) * c.velocity.y;
+    return d < 0;
+  }
+  /** Gaz ouverts et elle n'avance pas : une poussée dans l'autre sens, puis, si rien n'y fait, elle est reposée un peu en arrière. */
+  private debloquer(i: number, c: Voiture, e: Etat, dt: number, k: Commandes): void {
+    const { x, y } = c.position;
+    if (!k.gaz || k.frein || e.gel > 0.5 || Math.hypot(x - e.figeX, y - e.figeY) > 0.9) {
+      e.fige = 0;
+      [e.figeX, e.figeY] = [x, y];
+      return;
+    }
+    const avant = e.fige;
+    e.fige += dt;
+    if (avant < 0.8 && e.fige >= 0.8) {
+      const f = c.forward.multiplyScalar(-Math.sign(k.gaz) * 5);
+      c.lancer(f.x, f.y, 1.2);
+    } else if (e.fige > 2.2) {
+      e.fige = 0;
+      this.reculer(i, c);
+      this.monde.degagee(i);
+    }
   }
 
   /** Elle s'arrache des blocs, vers l'extérieur de la tour (ou en marche arrière si elle est en plein milieu). */
@@ -1050,21 +1122,29 @@ export class Parc {
     });
   }
 
+  /** L'emprise d'un engin : arrière, avant, demi-largeur (m). */
+  emprise(i: number): readonly [number, number, number] {
+    const g = GENRES[i];
+    if (g === 'voiture') return VOITURE_RECT;
+    if (g === 'grue') return GRUE_RECT;
+    if (g === 'belier') return BELIER_RECT;
+    if (g === 'pied') return PIED_RECT;
+    return (this.tous[i] as Bulldozer).mesures === GRAND_BULL ? GRAND_RECT : PETIT_RECT;
+  }
+
   /** Les engins ne se traversent pas : chacun s'écarte, et la vitesse passe de l'un à l'autre. */
   private entreEux(dt: number): void {
     for (let i = 0; i < this.tous.length; i++)
       for (let j = 0; j < this.tous.length; j++) {
         if (i === j || (i >= ENGINS && !this.monde.conduit(i)) || (j >= ENGINS && !this.monde.conduit(j)) || !this.monde.maitre(i) || this.etats[i].mort || this.etats[j].mort) continue;
         const [a, b] = [this.tous[i], this.tous[j]];
-        const [dx, dy] = [a.position.x - b.position.x, a.position.y - b.position.y];
-        const d = Math.hypot(dx, dy) || 0.01;
-        const trop = RAYON[i] + RAYON[j] - d;
+        if (Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) > 14) continue;
+        const [trop, ux, uy] = croise(a, this.emprise(i), b, this.emprise(j));
         if (trop <= 0 || Math.abs(a.position.z - b.position.z) > (i < VOITURES && j < VOITURES ? 0.85 : 2.2)) continue;
         // Le plus léger s'écarte : le piéton devant tout le monde, la voiture devant les engins
         const rang = (n: number) => (n >= ENGINS ? 0 : n < VOITURES ? 1 : 2);
         const part = rang(i) < rang(j) ? 1 : rang(i) > rang(j) ? 0 : 0.5;
         if (!part) continue;
-        const [ux, uy] = [dx / d, dy / d];
         a.position.x += ux * trop * part;
         a.position.y += uy * trop * part;
         const choc = (a.velocity.x - b.velocity.x) * ux + (a.velocity.y - b.velocity.y) * uy;
