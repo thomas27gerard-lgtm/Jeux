@@ -111,7 +111,7 @@ const EQUIPE = [0.7, 0.7, 0.9, 1.1, 1.3, 1.45, 1.6];
 /** Le mur, puis le pilier du milieu : la part d'une rangée à casser pour qu'ils ne portent plus rien. */
 const PILIER = 0.4;
 /** Une brèche tant de fois plus large suffit, même si la voiture n'a jamais atteint le pilier. */
-const LARGE = 1.9;
+const LARGE = 1.45;
 /** Le rayon du pilier du milieu (m). */
 const PILE = 0.6;
 /** Ce bloc est un bout de plancher, entre le pilier et le mur. */
@@ -162,7 +162,7 @@ function manque(f: Fragile): [number, number][] {
   });
   return p.l;
 }
-/** Où en est une tour : 1 et plus, plus rien ne la porte. Il faut avoir percé le mur ET cassé le pilier du milieu, à peu près à la même hauteur (ou ouvert une brèche deux fois plus large) ; c'est la rangée la plus creusée qui décide. */
+/** Où en est une tour : 1 et plus, plus rien ne la porte. Il faut avoir percé le mur ET cassé le pilier du milieu, à peu près à la même hauteur (ou ouvert une brèche moitié plus large) ; c'est la rangée la plus creusée qui décide. */
 export function sape(f: Fragile, joueurs: number): number {
   const e = EQUIPE[Math.min(6, joueurs)];
   const tient = f.seuil * e;
@@ -174,6 +174,29 @@ export function tientEncore(f: Fragile, joueurs: number): 'pilier' | 'mur' | nul
   const tient = f.seuil * e;
   const [m, p] = manque(f).reduce((x, y) => (y[0] / tient + y[1] > x[0] / tient + x[1] ? y : x), [0, 0]);
   return m >= tient * 0.8 && p < PILIER * e ? 'pilier' : p >= PILIER * e && m < tient && m > 0 ? 'mur' : null;
+}
+/**
+ * Ce qui part en plus, là où la tour tient encore. Le mur est bien entamé : le choc atteint le pilier du milieu, même si la
+ * voiture reste au bord. Le pilier a cédé : il élargit la brèche de deux blocs, même si la voiture est passée dedans.
+ */
+export function reste(f: Fragile, joueurs: number, [x, y, z]: number[]): number[] {
+  const e = EQUIPE[Math.min(6, joueurs)];
+  const tient = f.seuil * e;
+  const l = manque(f);
+  const note = ([m, p]: [number, number]) => (m ? 0.7 * Math.min(1, m / tient) + 0.3 * Math.min(1, p / (PILIER * e)) : 0);
+  const r = l.reduce((k, v, i) => (note(v) > note(l[k]) ? i : k), 0);
+  const [m, p] = l[r] ?? [0, 0];
+  const pilier = p < PILIER * e;
+  if (pilier ? m < 0.6 * tient : m >= tient) return [];
+  const { cases } = plans.get(f)!;
+  const n = TRANCHES + 1;
+  const la = [...f.niveaux.keys()].filter((s) => cases[s] >= 0 && f.rangees[s] >= r && f.rangees[s] < r + BANDE);
+  const debout = la.filter((s) => f.niveaux[s] !== CASSE);
+  const loin = (s: number) => Math.hypot(f.milieux[3 * s] - x, f.milieux[3 * s + 1] - y, f.milieux[3 * s + 2] - z);
+  if (pilier) return debout.filter((s) => cases[s] % n === TRANCHES).sort((u, v) => loin(u) - loin(v)).slice(0, 1);
+  // (Pas dans une tranche déjà percée de part en part : cela n'élargirait rien)
+  const percees = new Set(la.filter((s) => !debout.some((o) => cases[o] === cases[s])).map((s) => cases[s] % n));
+  return debout.filter((s) => cases[s] % n !== TRANCHES && !percees.has(cases[s] % n)).sort((u, v) => loin(u) - loin(v)).slice(0, 2);
 }
 /**
  * Ce qu'une voiture touche de plein fouet (`compte` : bloc, combien de cubes) en arrivant en (x, y, z) vers (dx, dy) : `n`
