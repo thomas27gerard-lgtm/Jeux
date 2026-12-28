@@ -11,11 +11,12 @@ import { RAMPE } from './engins.ts';
 import { type City, voxelAt } from './moteur/world.ts';
 import { BELIER_I, ENGINS, GENRES, GRUE_I, type Parc, VOITURES } from './parc.ts';
 import type { Message } from './reseau.ts';
+import { PLANTES } from './nature.ts';
 import { TROU } from './trou.ts';
 import { Voiture } from './conduite.ts';
 
 /** Les tours seules, que les cavaliers contournent : [x, y, rayon]. */
-const PILIERS = [...AVANT.map(([x, y]) => [x, y, 9]), ...RONDE.map(([x, y]) => [x, y, 9])];
+const PILIERS = [...AVANT.map(([x, y]) => [x, y, 9]), ...RONDE.map(([x, y]) => [x, y, 9]), ...PLANTES.filter((p) => p.sorte !== 2).map((p) => [p.x, p.y, 3.5])];
 
 /** Leur portée (m) sur les voitures et sur les rampes ; le temps entre deux flèches (s) ; la vitesse d'une flèche (m/s) ; ce
  * qu'elle blesse ; le temps de bander l'arc (s) : on voit la pointe s'allumer, on entend la corde, on peut esquiver. */

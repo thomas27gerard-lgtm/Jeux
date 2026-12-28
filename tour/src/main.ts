@@ -38,6 +38,7 @@ import { Panne } from './panne.ts';
 import { Carnage } from './carnage.ts';
 import { chargerArchers, chargerCavaliers } from './cavalier.ts';
 import { Roi } from './roi.ts';
+import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
 import { fleche, Siege } from './siege.ts';
 import { horloge, ouvrirZone, reglerPlateau, reglerZone, ZONE } from './zone.ts';
 import { Voiture } from './conduite.ts';
@@ -62,6 +63,12 @@ const carnage = new Carnage(parc, () => city, cavaliers, archers);
 const effets = new Effets(parc, fleche());
 const banniere = new Banniere();
 const roi = new Roi();
+const nature = new Nature();
+nature.percute = (k, x, y, vite) => {
+  const force = Math.min(1, vite / 20);
+  sons.arbre(Math.max(0, 1 - Math.hypot(view.camera.position.x - x, view.camera.position.y - y) / 110), force);
+  if (k === monEngin) secousse = Math.max(secousse, 0.2 + 0.3 * force);
+};
 carnage.onEcrase = (i, at, v) => {
   sons.craquer(distance(at));
   if (i === monEngin) secousse = Math.max(secousse, Math.min(0.5, 0.2 + v / 90));
@@ -255,7 +262,7 @@ let enVol = 0;
 const eclats = new Chips(city);
 const verre = Chips.glass(city);
 const impacts = new Impacts();
-view.scene.add(view.camera, eclats.object, verre.object, impacts.object, parc.object, labo.object, carnage.object, fosse.object, bouclier.object, panne.object, pings.object, disque.object, campagne.object, siege.object, effets.object, banniere.object, roi.object);
+view.scene.add(view.camera, eclats.object, verre.object, impacts.object, parc.object, labo.object, carnage.object, fosse.object, bouclier.object, panne.object, pings.object, disque.object, campagne.object, siege.object, effets.object, banniere.object, roi.object, nature.object);
 
 function construire(n: number, p: number): void {
   niveau = n % NIVEAUX.length;
@@ -271,6 +278,8 @@ function construire(n: number, p: number): void {
   banniere.object.visible = !!ce.siege;
   banniere.neuve();
   roi.installer();
+  nature.object.visible = !!ce.siege;
+  nature.neuve();
   ui.ouvrirBoutique(0, false);
   if (ce.siege) reglerZone(ce.bouclier.sorte, ce.bouclier.haut, FORT.x, FORT.y, FORT.demi + 5);
   else reglerZone(ce.bouclier.sorte, ce.bouclier.haut);
@@ -322,7 +331,7 @@ function construire(n: number, p: number): void {
   parc.installer({
     city,
     tours,
-    obstacles: ce.obstacles ?? [],
+    obstacles: ce.siege ? PLANTES_DURES : (ce.obstacles ?? []),
     glace: !!ce.glace,
     siege: !!ce.siege,
     jet: (i, sens) => {
@@ -420,6 +429,8 @@ function eclairerDehors(): void {
   campagne.soleil.value.copy(view.sunDirection);
   campagne.horizon.value.copy(ambiance.lumiere.brume);
   campagne.lueur.value.copy(ambiance.lumiere.couleur);
+  nature.soleil.value.copy(view.sunDirection);
+  nature.lueur.value.copy(ambiance.lumiere.couleur);
 }
 /** (Hôte) Tout le monde passe au niveau `v`. */
 function allerAuNiveau(v: number): void {
@@ -1443,6 +1454,10 @@ function image(maintenant: number): void {
     roi.image(dt, maintenant / 1000, view.camera.position, reseau.estHote);
     if (roi.phase === 1 || roi.phase === 3 || roi.phase === 6) sons.panique(distance(roi.position));
     if (images % 12 === 0) progres();
+    if (siege.actif) {
+      nature.regler(ambiance.qualite);
+      nature.image(dt, maintenant / 1000, rouler());
+    }
   }
   effets.image(dt, maintenant / 1000, view.camera, camera.dedans && !camera.fixe && enJeu ? monEngin : -1, SONORE, ambiance.fumee, siege.actif);
   const etat = parc.etats[monEngin];
@@ -1506,6 +1521,14 @@ function affichage(): void {
   const jets = AMELIORATIONS.air && m instanceof Voiture ? `<small>air</small>${barre('air', e.jets / 10)}` : '';
   ui.compteur(vie + jets + (m instanceof Voiture ? `${vite}<br>${siege.actif && !AMELIORATIONS.booster ? '' : `<small>${m.roquette > 0 ? 'roquette' : 'pas de roquette'}</small>${barre('', m.roquette / 3)}`}` : GENRES[monEngin] === 'bull' ? `${vite}<br><small>${e.effort >= 0.99 ? 'bien chargé !' : 'charge'}</small>${barre('', e.effort)}` : vite));
 }
+/** Ce que chaque engin écrase : son emprise, l'écart et la demi-largeur de ses roues. */
+const EMPRISE = { voiture: [4.4, 1.9, 0.8, 0.12], grue: [9, 3, 1.25, 0.2], bull: [6, 4, 1.35, 0.26], belier: [6.6, 2.9, 1.2, 0.18], pied: [0, 0, 0, 0] };
+function rouler(): Roulant[] {
+  return parc.tous.slice(0, ENGINS).map((m, i) => {
+    const [long, large, voie, roue] = EMPRISE[GENRES[i]];
+    return { x: m.position.x, y: m.position.y, z: m.position.z, cap: m.heading, vite: m.velocity.length(), long, large, voie, roue, sol: parc.existe(i) && !parc.etats[i].mort && (!(m instanceof Voiture) || m.auSol) };
+  });
+}
 function effetsVoitures(dt: number): void {
   parc.voitures.forEach((c, i) => {
     const e = parc.etats[i];
@@ -1524,7 +1547,7 @@ function effetsVoitures(dt: number): void {
       if (i === monEngin) secousse = Math.max(secousse, 0.28);
     }
     parc.feux[i].update(dt, c.tuyere(), back);
-    if (!e.vol && e.mort === 0) parc.traces[i].update(c.pneus(), c.skid, parc.temps);
+    if (!e.vol && e.mort === 0) parc.traces[i].update(c.pneus(), siege.actif ? 0 : c.skid, parc.temps);
     if (e.mort > 0) return void moteurs[i]?.taire();
     if (i === monEngin && c.skid > 0.05) sons.skid(c.skid);
     fumees[i] -= dt;
@@ -1664,7 +1687,7 @@ view.resize(innerWidth, innerHeight);
 if (essai || import.meta.env.DEV)
   Object.assign(window, {
     jeu: {
-      parc, view, reseau, siege, carnage, roi, effets, banniere, ui, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
+      parc, view, reseau, siege, carnage, roi, effets, banniere, nature, ui, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
       image: (dt: number) => image(dernier + dt * 1000),
       mesures: () => ({ debout: +debout().toFixed(3), avales, objectif, libres: physics.loose, gravats: physics.rubble.size, pans: physics.sections.size, coupsVus, empreinte: empreinte(city), decalages, attente: attente.size, enVol, ips: Math.round(ips), imageMs: +ambiance.imageMs.toFixed(1), hote: reseau.estHote, monEngin, conducteurs, profil: ambiance.profil, octets: reseau.octets, fini, t: parc.temps }),
       marge: (x: number) => (structure.margin = x), refaire: () => { construire(niveau, partie + 1); revoirPlaces(); },

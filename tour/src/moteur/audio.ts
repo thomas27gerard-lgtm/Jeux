@@ -322,6 +322,12 @@ export class Sounds {
   }
   /** One of a family, at random, its pitch a little off each time. */
   private readonly dernierTirage = new Map<string, { k: number; h: number }>();
+  /** Une voiture dans un arbre : le bois, et les feuilles qui tombent. */
+  arbre(near: number, force: number): void {
+    if (near < 0.03) return;
+    this.jouerUn('bois', (0.5 + 0.7 * force) * near, 0.9);
+    this.hiss(0.16 * near * (0.4 + force), 2100 + 900 * Math.random(), 0.45 + 0.3 * Math.random(), 0.04);
+  }
   private jouerUn(nom: string, gain: number, pitch = 1, delay = 0): number {
     const { ctx } = this;
     const l = this.banque.get(nom);

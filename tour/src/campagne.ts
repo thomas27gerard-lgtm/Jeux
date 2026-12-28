@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { abs, float, fwidth, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize, positionLocal, positionWorld, smoothstep, time, uniform, vec3 } from 'three/tsl';
 import { FORT } from './batiments.ts';
 import { PLAINE } from './carte.ts';
+import { faucheEn } from './nature.ts';
 import { TROU } from './trou.ts';
 
 type N = ReturnType<typeof float>;
@@ -18,7 +19,10 @@ export function solDePlaine(): unknown {
   const fin = mx_noise_float(vec3(p.mul(2.6), 3)).mul(smoothstep(float(0.6), float(0.05), aa));
   let c = mix(vec3(0.075, 0.15, 0.032), vec3(0.17, 0.24, 0.055), gros);
   c = mix(c, vec3(0.05, 0.115, 0.026), moyen.mul(0.5)).mul(fin.mul(0.35).add(1));
+  // L'herbe fauchée laisse une bande plus claire
+  c = mix(c, vec3(0.27, 0.29, 0.1).mul(fin.mul(0.4).add(1)), (faucheEn(p) as N).mul(0.55));
   const terre = mix(vec3(0.24, 0.165, 0.095), vec3(0.34, 0.25, 0.15), moyen).mul(fin.mul(0.22).add(1));
+  const cailloux = smoothstep(float(0.42), float(0.6), mx_noise_float(vec3(p.mul(5.5), 11))).mul(smoothstep(float(0.35), float(0.05), aa));
   const r = length(q);
   const flou = moyen.sub(0.5).mul(3.4).add(fin.mul(0.7));
   // La terre battue autour des murs et du trou
@@ -32,7 +36,7 @@ export function solDePlaine(): unknown {
   const [tx, ty] = PLAINE.trou;
   chemin = max(chemin, smoothstep(float(TROU.demi + 13), float(TROU.demi + 8), length(p.sub(vec3(tx, ty, 0).xy)).add(flou))) as unknown as N;
   chemin = max(chemin, smoothstep(float(27), float(20), length(p.sub(vec3(304, FORT.y - 2, 0).xy)).add(flou))) as unknown as N;
-  c = mix(c, terre, chemin);
+  c = mix(c, mix(terre, vec3(0.46, 0.4, 0.32), cailloux.mul(0.55)), chemin);
   return c;
 }
 

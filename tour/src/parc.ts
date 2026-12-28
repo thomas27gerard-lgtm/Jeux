@@ -189,8 +189,10 @@ export class Parc {
       c.city = monde.city;
       c.niveau(monde.obstacles, monde.glace);
     }
-    this.obstacles.poser(monde.obstacles);
-    this.slotsObstacles = monde.obstacles.map((o) => physics.vehicle(o.taille, [o.x, o.y, o.taille[2] / 2]));
+    // (Dehors, ce sont des arbres : `nature.ts` les dessine, et les cubes passent au travers)
+    const blocs = monde.siege ? [] : monde.obstacles;
+    this.obstacles.poser(blocs);
+    this.slotsObstacles = blocs.map((o) => physics.vehicle(o.taille, [o.x, o.y, o.taille[2] / 2]));
     for (const t of this.traces) t.clear();
   }
   auDepart(i: number): void {
@@ -255,7 +257,7 @@ export class Parc {
     const { monde } = this;
     avancerZone(dt);
     for (const c of this.circuits) c.suivre();
-    monde.obstacles.forEach((o, k) => {
+    if (!monde.siege) monde.obstacles.forEach((o, k) => {
       const [x, y, vx, vy] = ou(o);
       if (this.slotsObstacles[k] >= 0 && (o.course || this.temps % 1 < dt)) monde.physics.drive(this.slotsObstacles[k], [x, y, o.taille[2] / 2], [0, 0, Math.sin(o.cap / 2), Math.cos(o.cap / 2)], [vx, vy, 0], [0, 0, 0]);
     });

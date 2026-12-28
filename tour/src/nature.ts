@@ -1,0 +1,498 @@
+// La nature autour du château : l'herbe qui bouge et que les engins fauchent, les ornières creusées dans la terre, les
+// arbres et les buissons qui barrent le passage. L'herbe suit la caméra : quelques dizaines de milliers de touffes,
+// toujours les mêmes, dont chacune se replace dans le carré autour de l'œil. Ce qui est fauché est retenu dans une carte.
+import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { abs, attribute, cameraPosition, cameraViewMatrix, cos, dot, float, fract, length, max, mix, mx_noise_float, normalize, positionGeometry, positionWorld, sin, smoothstep, texture, time, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { AVANT, FORT, RONDE } from './batiments.ts';
+import { PLAINE } from './carte.ts';
+import type { Obstacle } from './obstacles.ts';
+import { TROU } from './trou.ts';
+
+// biome-ignore lint/suspicious/noExplicitAny: les nœuds TSL se typent mal
+type N = any;
+
+/** Où c'est de la terre (1) ou de l'herbe (0), au bruit près : pareil que `solDePlaine`. */
+export function terreEn(x: number, y: number, marge = 0): number {
+  const [qx, qy] = [x - FORT.x, y - FORT.y];
+  const r = Math.hypot(qx, qy);
+  const rampe = (v: number, plein: number, rien: number) => Math.max(0, Math.min(1, (rien + marge - v) / (rien - plein)));
+  let t = rampe(r, 44, 49);
+  for (let k = 0; k < 3; k++) {
+    const a = (k * Math.PI) / 3;
+    t = Math.max(t, r < 308 ? rampe(Math.abs(qy * Math.cos(a) - qx * Math.sin(a)), 7, 8.6) : 0);
+  }
+  const [tx, ty] = PLAINE.trou;
+  t = Math.max(t, rampe(Math.hypot(x - tx, y - ty), TROU.demi + 8, TROU.demi + 13));
+  return Math.max(t, rampe(Math.hypot(x - 304, y - FORT.y + 2), 20, 27));
+}
+
+// ------------------------------------------------------------------ les arbres et les buissons
+interface Plante {
+  x: number;
+  y: number;
+  /** Sa taille, et sa sorte : sapin, feuillu, buisson. */
+  s: number;
+  sorte: 0 | 1 | 2;
+}
+function semer(): Plante[] {
+  let g = 4242;
+  const hasard = () => (g = (g * 16807) % 2147483647) / 2147483647;
+  const l: Plante[] = [];
+  const libre = (x: number, y: number, ecart: number) => {
+    const r = Math.hypot(x - FORT.x, y - FORT.y);
+    if (r < 82 || Math.hypot(x, y) > PLAINE.limite - 6 || terreEn(x, y, 4) > 0) return false;
+    // (Le camp, le trou, les tours et les rampes livrées restent dégagés)
+    if (x > 250 && Math.abs(y - FORT.y) < 74) return false;
+    if (Math.hypot(x - PLAINE.trou[0], y - PLAINE.trou[1]) < 34) return false;
+    if ([...AVANT, ...RONDE].some(([a, b]) => Math.hypot(x - a, y - b) < 18)) return false;
+    return l.every((p) => Math.hypot(p.x - x, p.y - y) > ecart);
+  };
+  // Des bosquets de un à trois arbres, avec leurs buissons au pied
+  for (let k = 0; k < 900 && l.length < 150; k++) {
+    const a = hasard() * Math.PI * 2;
+    const r = Math.sqrt(0.06 + 0.94 * hasard()) * 318;
+    const [x, y] = [FORT.x + Math.cos(a) * r, FORT.y + Math.sin(a) * r];
+    if (!libre(x, y, 24)) continue;
+    const sorte = hasard() < 0.45 ? 0 : hasard() < 0.75 ? 1 : 2;
+    l.push({ x, y, s: 0.85 + hasard() * 0.6, sorte });
+    for (let n = Math.floor(hasard() * 4); n > 0; n--) {
+      const [b, d] = [hasard() * Math.PI * 2, 4.5 + hasard() * 5];
+      const [u, v] = [x + Math.cos(b) * d, y + Math.sin(b) * d];
+      if (libre(u, v, 3.4)) l.push({ x: u, y: v, s: 0.75 + hasard() * 0.6, sorte: hasard() < 0.75 || sorte === 2 ? 2 : sorte });
+    }
+  }
+  return l;
+}
+export const PLANTES = semer();
+/** Les troncs et les buissons, en murets que les engins contournent ou percutent. */
+export const PLANTES_DURES: Obstacle[] = PLANTES.map((p) => {
+  const c = p.sorte === 2 ? 1.9 * p.s : 0.95 * p.s;
+  return { x: p.x, y: p.y, cap: (p.x * 7) % 1.5, taille: [c, c, p.sorte === 2 ? 1.5 * p.s : 6], course: 0, periode: 1, phase: 0 };
+});
+
+const peint = (g: THREE.BufferGeometry, hex: number, haut = 1.35): THREE.BufferGeometry => {
+  const o = g.index ? g.toNonIndexed() : g;
+  o.computeBoundingBox();
+  const { min: bas, max: cime } = o.boundingBox!;
+  const c = new THREE.Color(hex);
+  const p = o.attributes.position;
+  const l = new Float32Array(p.count * 3);
+  // Plus clair vers le haut, et chaque facette un peu différente
+  for (let k = 0; k < p.count; k += 3) {
+    const z = (p.getZ(k) + p.getZ(k + 1) + p.getZ(k + 2)) / 3;
+    const f = (0.72 + (haut - 0.72) * ((z - bas.z) / Math.max(0.01, cime.z - bas.z))) * (0.9 + 0.2 * Math.abs(Math.sin(k * 12.9898)));
+    for (let j = 0; j < 3; j++) l.set([c.r * f, c.g * f, c.b * f], 3 * (k + j));
+  }
+  o.setAttribute('color', new THREE.BufferAttribute(l, 3));
+  o.deleteAttribute('uv');
+  o.computeVertexNormals();
+  return o;
+};
+/** Une boule de feuilles, bosselée. */
+const boule = (r: number, x: number, y: number, z: number, hex: number, plat = 0.85) => {
+  const g = new THREE.IcosahedronGeometry(r, 1);
+  const p = g.attributes.position;
+  for (let k = 0; k < p.count; k++) {
+    const [a, b, c] = [p.getX(k), p.getY(k), p.getZ(k)];
+    const f = 1 + 0.13 * Math.sin(a * 5.1 / r + x) * Math.cos(b * 4.3 / r + y) + 0.07 * Math.sin(c * 7 / r + z);
+    p.setXYZ(k, a * f + x, b * f + y, c * f * plat + z);
+  }
+  return peint(g, hex);
+};
+const cone = (r: number, h: number, z: number, hex: number) => peint(new THREE.ConeGeometry(r, h, 9).rotateX(Math.PI / 2).translate(0, 0, z), hex);
+const tronc = (bas: number, haut: number, h: number) => peint(new THREE.CylinderGeometry(haut, bas, h, 7).rotateX(Math.PI / 2).translate(0, 0, h / 2), 0x5e4027, 1);
+const FORMES = () => [
+  mergeGeometries([tronc(0.42, 0.3, 3), cone(2.9, 4.6, 4.1, 0x2c5a2a), cone(2.3, 4, 6.5, 0x346a30), cone(1.5, 3.4, 8.7, 0x417d3a)])!,
+  mergeGeometries([tronc(0.44, 0.26, 4.4), boule(2.3, 0, 0, 5.7, 0x4f8a30), boule(1.6, 1.5, 0.5, 4.8, 0x477f2c), boule(1.5, -1.3, -0.9, 5, 0x5a9636), boule(1.3, 0.1, -1.4, 6.6, 0x64a23c)])!,
+  mergeGeometries([boule(1.05, 0, 0, 0.62, 0x3f7429), boule(0.8, 0.8, 0.35, 0.48, 0x4a8330), boule(0.72, -0.75, 0.3, 0.45, 0x568f36), boule(0.62, 0.1, -0.8, 0.42, 0x467c2d)])!,
+];
+
+// ------------------------------------------------------------------ l'herbe
+/** Le carré d'herbe autour de l'œil (m), sa hauteur (m), les touffes selon la qualité. */
+const CARRE = 104;
+const HAUT = 0.54;
+const TOUFFES = { high: 90000, medium: 42000, low: 16000 } as Record<string, number>;
+/** La carte de ce qui est fauché : tant de points pour tant de mètres. */
+const POINTS = 2048;
+const ETENDUE = 700;
+const ENGINS_MAX = 8;
+
+/** Le bruit qui ourle les chemins, et la terre : comme `solDePlaine`, sans le grain fin (on est dans les sommets). */
+function terreNoeud(p: N): N {
+  const moyen = mx_noise_float(vec3(p.mul(0.16), 5)).mul(0.5).add(0.5);
+  const flou = moyen.sub(0.5).mul(3.4);
+  const q = p.sub(vec2(FORT.x, FORT.y));
+  const r = length(q);
+  let t: N = smoothstep(float(51), float(45), r.add(flou.mul(1.6)));
+  for (let k = 0; k < 3; k++) {
+    const a = (k * Math.PI) / 3;
+    t = max(t, smoothstep(float(9.6), float(7.6), abs(q.y.mul(Math.cos(a)).sub(q.x.mul(Math.sin(a)))).add(flou)).mul(smoothstep(float(315), float(300), r)));
+  }
+  t = max(t, smoothstep(float(TROU.demi + 14), float(TROU.demi + 9), length(p.sub(vec2(...PLAINE.trou))).add(flou)));
+  return max(t, smoothstep(float(28), float(21), length(p.sub(vec2(304, FORT.y - 2))).add(flou)));
+}
+
+const carte = new Uint8Array(POINTS * POINTS);
+const carteTex = new THREE.DataTexture(carte, POINTS, POINTS, THREE.RedFormat, THREE.UnsignedByteType);
+carteTex.minFilter = carteTex.magFilter = THREE.LinearFilter;
+carteTex.needsUpdate = true;
+/** Ce qui est fauché en `p` (0 à 1). */
+export const faucheEn = (p: N): N => (texture(carteTex, p.div(ETENDUE).add(0.5)) as N).level(0).r;
+
+// ------------------------------------------------------------------ les ornières
+const TRACES = 26000;
+const PAS = 0.5;
+const LARGE = 0.86;
+
+export interface Roulant {
+  x: number;
+  y: number;
+  z: number;
+  cap: number;
+  vite: number;
+  /** Son emprise (long, large), et où ses roues arrière touchent (en travers, m) et leur largeur. */
+  long: number;
+  large: number;
+  voie: number;
+  roue: number;
+  /** Il touche le sol, il est là. */
+  sol: boolean;
+}
+
+export class Nature {
+  readonly object = new THREE.Group();
+  readonly soleil = uniform(new THREE.Vector3(0.5, 0.8, 0.3).normalize());
+  readonly lueur = uniform(new THREE.Color(1, 0.8, 0.5));
+  private readonly herbe: THREE.Mesh<THREE.InstancedBufferGeometry>;
+  private readonly rect = uniformArray(Array.from({ length: ENGINS_MAX }, () => new THREE.Vector4(0, 0, 1, 0)));
+  private readonly demi = uniformArray(Array.from({ length: ENGINS_MAX }, () => new THREE.Vector4(-1, -1, 0, 0)));
+  private sale = false;
+  private quandCarte = 0;
+  private readonly avant: { x: number; y: number }[] = [];
+  private readonly traces: THREE.InstancedMesh;
+  private readonly infos: THREE.InstancedBufferAttribute;
+  private readonly bouts: (THREE.Vector3 | null)[] = [];
+  private readonly longs: number[] = [];
+  private suivante = 0;
+  private readonly vites: number[] = [];
+  private readonly foule: { i: THREE.InstancedMesh; k: number; m: THREE.Matrix4; t: number; ux: number; uy: number }[] = [];
+  /** Un engin vient de percuter un arbre (m/s). */
+  percute: (k: number, x: number, y: number, vite: number) => void = () => {};
+  private readonly brins: { p: THREE.Vector3; v: THREE.Vector3; t: number; r: number; motte: boolean }[] = [];
+  private readonly volants: THREE.InstancedMesh;
+  private brin = 0;
+
+  constructor() {
+    this.planter();
+    this.herbe = this.pousser();
+    // ---- les traces
+    const g = new THREE.PlaneGeometry(1, 1);
+    this.infos = new THREE.InstancedBufferAttribute(new Float32Array(TRACES * 4), 4);
+    this.infos.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('infos', this.infos);
+    this.traces = new THREE.InstancedMesh(g, this.matiereTrace(), TRACES);
+    this.traces.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.traces.count = 1;
+    this.traces.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0));
+    this.traces.frustumCulled = false;
+    this.traces.receiveShadow = true;
+    this.traces.renderOrder = 1;
+    // ---- les brins et les mottes qui volent
+    this.volants = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.05, 0.24), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), 420);
+    this.volants.frustumCulled = false;
+    for (let k = 0; k < 420; k++) {
+      this.brins.push({ p: new THREE.Vector3(0, 0, -9), v: new THREE.Vector3(), t: 0, r: k, motte: false });
+      this.volants.setColorAt(k, new THREE.Color(0x5f8f2c));
+      this.volants.setMatrixAt(k, new THREE.Matrix4().makeTranslation(0, 0, -9));
+    }
+    this.object.add(this.herbe, this.traces, this.volants);
+    this.object.visible = false;
+  }
+
+  private planter(): void {
+    const matiere = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+    FORMES().forEach((forme, sorte) => {
+      const l = PLANTES.filter((p) => p.sorte === sorte);
+      const i = new THREE.InstancedMesh(forme, matiere, l.length);
+      const z = new THREE.Vector3(0, 0, 1);
+      l.forEach((p, k) => {
+        i.setMatrixAt(k, new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, -0.05), new THREE.Quaternion().setFromAxisAngle(z, p.x * 3 + p.y), new THREE.Vector3(p.s, p.s, p.s * (0.92 + ((p.y * 13) % 1) * 0.12))));
+        const m = new THREE.Matrix4();
+        i.getMatrixAt(k, m);
+        this.foule[PLANTES.indexOf(p)] = { i, k, m, t: 0, ux: 0, uy: 0 };
+        i.setColorAt(k, new THREE.Color().setHSL(0.08 + 0.05 * Math.sin(p.x), 0.2, 0.92));
+      });
+      i.castShadow = i.receiveShadow = true;
+      i.frustumCulled = false;
+      this.object.add(i);
+    });
+  }
+
+  private pousser(): THREE.Mesh<THREE.InstancedBufferGeometry> {
+    // Une touffe : cinq brins en éventail, trois triangles chacun
+    const [pos, brin]: number[][] = [[], []];
+    for (let b = 0; b < 5; b++) {
+      const a = b * 2.4 + 0.3;
+      const [ox, oy] = [Math.cos(a * 1.7) * 0.15 * (b ? 1 : 0), Math.sin(a * 1.7) * 0.15 * (b ? 1 : 0)];
+      const s = 0.65 + ((b * 0.37) % 0.4);
+      const [cx, cy] = [Math.cos(a), Math.sin(a)];
+      const pt = (u: number, v: number) => {
+        pos.push(ox + cx * u, oy + cy * u, v);
+        brin.push(-cy * 0.5 + 0.2, cx * 0.5, s);
+      };
+      const w = 0.032;
+      for (const [u, v] of [[-w, 0], [w, 0], [w * 0.75, 0.55], [-w, 0], [w * 0.75, 0.55], [-w * 0.75, 0.55], [-w * 0.75, 0.55], [w * 0.75, 0.55], [0, 1]]) pt(u, v);
+    }
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('brin', new THREE.BufferAttribute(new Float32Array(brin), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).map((_, k) => (k % 3 === 2 ? 1 : 0)), 3));
+    const n = TOUFFES.high;
+    const semis = new Float32Array(n * 4);
+    for (let k = 0; k < n; k++) semis.set([Math.random(), Math.random(), Math.random(), Math.random()], 4 * k);
+    g.setAttribute('semis', new THREE.InstancedBufferAttribute(semis, 4));
+    g.instanceCount = n;
+
+    const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
+    const s: N = attribute('semis', 'vec4');
+    const b: N = attribute('brin', 'vec3');
+    const l: N = positionGeometry;
+    const oeil: N = (cameraPosition as N).xy;
+    const rel: N = fract(s.xy.sub(oeil.div(CARRE)).add(0.5)).sub(0.5).mul(CARRE);
+    const p: N = oeil.add(rel);
+    const loin: N = length(rel);
+    // Sous un engin (et juste derrière), l'herbe est couchée tout de suite : la carte suit un peu après
+    let couche: N = faucheEn(p);
+    for (let k = 0; k < ENGINS_MAX; k++) {
+      const r: N = this.rect.element(k);
+      const d: N = p.sub(r.xy);
+      const u: N = d.x.mul(r.z).add(d.y.mul(r.w));
+      const v: N = d.y.mul(r.z).sub(d.x.mul(r.w));
+      const h: N = this.demi.element(k);
+      couche = max(couche, smoothstep(float(0), float(-0.25), max(abs(u.add(h.z)).sub(h.x), abs(v).sub(h.y))));
+    }
+    const gros: N = mx_noise_float(vec3(p.mul(0.021), 1)).mul(0.5).add(0.5);
+    const touffu: N = mx_noise_float(vec3(p.mul(0.33), 9)).mul(0.5).add(0.5);
+    const reste: N = float(1).sub(terreNoeud(p)).mul(smoothstep(float(CARRE / 2), float(CARRE * 0.36), loin));
+    const haut: N = b.z.mul(s.z.mul(0.5).add(0.65)).mul(touffu.mul(0.75).add(0.5)).mul(HAUT).mul(smoothstep(float(0.02), float(0.4), reste)).mul(float(1).sub(couche.mul(0.86)));
+    // Le vent : de grandes vagues qui traversent le champ, et un frisson par touffe
+    const vague: N = sin(p.x.mul(0.11).add(p.y.mul(0.07)).add(time.mul(1.5))).mul(0.5).add(0.5);
+    const frisson: N = sin(time.mul(3.1).add(s.w.mul(40)).add(p.x)).mul(0.12);
+    const vent: N = vec2(0.8, 0.45).mul(vague.mul(vague).mul(0.42).add(frisson).add(0.1));
+    const v2: N = l.z.mul(l.z);
+    const a: N = s.w.mul(6.283);
+    const tourne = (w: N): N => vec2(w.x.mul(cos(a)).sub(w.y.mul(sin(a))), w.x.mul(sin(a)).add(w.y.mul(cos(a))));
+    const epais: N = loin.mul(0.028).add(0.9).mul(float(1).sub(couche.mul(0.55)));
+    const penche: N = vent.add(tourne(b.xy).mul(0.45)).mul(v2).mul(haut);
+    const sommet: N = vec3(p.add(tourne(l.xy.mul(epais))).add(penche), l.z.mul(haut).mul(float(1).sub(v2.mul(0.12))));
+    // (Ce qui n'a pas de hauteur disparaît)
+    m.positionNode = mix(vec3(0, 0, -50), sommet, smoothstep(float(0.015), float(0.03), haut)) as N;
+    m.normalNode = normalize((cameraViewMatrix as N).mul(vec4(normalize(vec3(penche.mul(0.8), 1)), 0)).xyz) as N;
+    const herbe: N = mix(vec3(0.075, 0.15, 0.032), vec3(0.17, 0.24, 0.055), gros);
+    const pointe: N = mix(vec3(0.2, 0.33, 0.07), vec3(0.42, 0.42, 0.13), s.z.mul(0.6).add(gros.mul(0.4)));
+    m.colorNode = varying(mix(herbe.mul(0.75), pointe, l.z.mul(l.z.mul(0.35).add(0.65)))) as N;
+    // Le soleil passe à travers les brins quand on le regarde
+    const vue: N = normalize(vec3(p, 0.4).sub(cameraPosition as N));
+    const travers: N = max(dot(vue, this.soleil as N), 0);
+    m.emissiveNode = varying(vec3(this.lueur as N).mul(vec3(0.5, 0.62, 0.12)).mul(travers.mul(travers).mul(travers)).mul(l.z).mul(0.55)) as N;
+    const o = new THREE.Mesh(g, m);
+    o.frustumCulled = false;
+    o.receiveShadow = true;
+    return o;
+  }
+
+  /** Une ornière : un creux avec le dessin du pneu, deux bourrelets de terre, éclairés par leur vraie pente. */
+  private matiereTrace(): THREE.MeshStandardNodeMaterial {
+    const m = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const i: N = attribute('infos', 'vec4');
+    // [où elle commence le long de la trace (m), son cap, sa demi-largeur de roue, sa force (terre 1, herbe 0,45)]
+    const le: N = i.x.add(uv().x.mul(PAS));
+    const ca: N = varying(cos(i.y));
+    const sa: N = varying(sin(i.y));
+    const roue: N = varying(i.z);
+    const force: N = varying(i.w);
+    const oeil: N = normalize((cameraPosition as N).sub(positionWorld));
+    // Parallaxe : le fond du creux se décale selon d'où on regarde
+    const enTravers: N = oeil.y.mul(ca).sub(oeil.x.mul(sa)).div(oeil.z.max(0.22));
+    const a0: N = uv().y.sub(0.5).mul(LARGE);
+    const fond0: N = smoothstep(roue.add(0.04), roue.sub(0.03), abs(a0));
+    const a: N = a0.add(enTravers.mul(fond0.mul(0.045)).mul(force));
+    const relief = (x: N, s: N): N => {
+      const creux: N = smoothstep(roue.add(0.05), roue.sub(0.03), abs(x));
+      const bord: N = smoothstep(float(0.13), float(0), abs(abs(x).sub(roue.add(0.075))));
+      // Les crampons : des chevrons dans le fond
+      const chevron: N = smoothstep(float(0.35), float(0.65), fract(s.mul(4.2).add(abs(x).mul(5)))).mul(smoothstep(float(0.012), float(0.03), abs(x)));
+      const motte: N = mx_noise_float(vec3(x.mul(9), s.mul(6), 3)).mul(0.5).add(0.5);
+      return bord.mul(motte.mul(0.035).add(0.03)).sub(creux.mul(0.085)).add(creux.mul(chevron).mul(0.028));
+    };
+    const E = 0.012;
+    const h: N = relief(a, le).toVar();
+    const da: N = relief(a.add(E), le).sub(h).div(E).mul(force);
+    const ds: N = relief(a, le.add(E)).sub(h).div(E).mul(force);
+    const pres: N = smoothstep(float(130), float(25), length((cameraPosition as N).sub(positionWorld)));
+    const n: N = normalize(vec3(sa.mul(da).sub(ca.mul(ds)).mul(pres), ca.mul(da).negate().sub(sa.mul(ds)).mul(pres), 1));
+    m.normalNode = normalize((cameraViewMatrix as N).mul(vec4(n, 0)).xyz) as N;
+    const creux: N = smoothstep(float(0.0), float(-0.07), h);
+    const terre: N = mix(vec3(0.3, 0.215, 0.125), vec3(0.085, 0.055, 0.032), creux);
+    m.colorNode = terre as N;
+    m.roughnessNode = mix(float(0.95), float(0.42), creux.mul(force)) as N;
+    const bout: N = smoothstep(float(LARGE / 2), float(LARGE / 2 - 0.16), abs(a0));
+    const grain: N = mx_noise_float(vec3(positionWorld.xy.mul(5), 2)).mul(0.5).add(0.5);
+    m.opacityNode = bout.mul(mix(max(creux, smoothstep(float(0.01), float(0.05), h).mul(0.75)), float(1), creux)).mul(mix(grain.mul(0.5).add(0.35), float(0.96), force)) as N;
+    return m;
+  }
+
+  /** Un champ tout neuf. */
+  neuve(): void {
+    carte.fill(0);
+    carteTex.needsUpdate = true;
+    this.avant.length = this.bouts.length = 0;
+    this.suivante = 0;
+    this.traces.count = 1;
+    this.traces.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0));
+    this.traces.instanceMatrix.needsUpdate = true;
+  }
+  regler(qualite: string): void {
+    this.herbe.geometry.instanceCount = TOUFFES[qualite] ?? TOUFFES.medium;
+  }
+
+  image(dt: number, temps: number, engins: Roulant[]): void {
+    const [rects, demis] = [this.rect.array as THREE.Vector4[], this.demi.array as THREE.Vector4[]];
+    engins.forEach((e, k) => {
+      const [c, s] = [Math.cos(e.cap), Math.sin(e.cap)];
+      this.heurter(e, k);
+      const posee = e.sol && e.z < 0.6;
+      rects[k].set(e.x, e.y, c, s);
+      // (L'emprise déborde vers l'arrière de ce que la carte ne montre pas encore)
+      const queue = posee ? Math.min(6, e.vite * 0.16) : 0;
+      demis[k].set(posee ? e.long / 2 + queue / 2 : -1, posee ? e.large / 2 : -1, queue / 2, 0);
+      const a = (this.avant[k] ??= { x: e.x, y: e.y });
+      const d = Math.hypot(e.x - a.x, e.y - a.y);
+      if (!posee || d > 6) {
+        [a.x, a.y] = [e.x, e.y];
+        this.bouts[2 * k] = this.bouts[2 * k + 1] = null;
+        return;
+      }
+      if (d > 0.2) {
+        this.faucher(e, d, c, s);
+        [a.x, a.y] = [e.x, e.y];
+      }
+      const terre = terreEn(e.x, e.y);
+      for (const j of [0, 1]) this.creuser(2 * k + j, e.x - c * e.long * 0.3 - s * e.voie * (j ? 1 : -1), e.y - s * e.long * 0.3 + c * e.voie * (j ? 1 : -1), e.roue);
+      // Les roues arrachent des mottes dans la terre
+      if (terre > 0.4 && e.vite > 9 && Math.random() < dt * e.vite * 0.9) this.jeter(e.x - c * 1.6 - s * e.voie * (Math.random() < 0.5 ? 1 : -1), e.y - s * 1.6 + c * e.voie, c, s, e.vite, true);
+    });
+    for (let k = engins.length; k < ENGINS_MAX; k++) demis[k].set(-1, -1, 0, 0);
+    if (this.sale && temps - this.quandCarte > 0.12) {
+      this.sale = false;
+      this.quandCarte = temps;
+      carteTex.needsUpdate = true;
+    }
+    this.voler(dt);
+    this.trembler(dt);
+  }
+  /** Un engin qui perd d'un coup sa vitesse contre une plante : elle tremble et perd des feuilles. Chacun le voit chez lui. */
+  private heurter(e: Roulant, k: number): void {
+    const perdu = (this.vites[k] ?? 0) - e.vite;
+    this.vites[k] = e.vite;
+    if (perdu < 3 || !e.long || e.z > 3) return;
+    const j = PLANTES.findIndex((p) => Math.hypot(p.x - e.x, p.y - e.y) < e.long / 2 + 1.5 * p.s);
+    const p = PLANTES[j];
+    if (!p || this.foule[j].t > 0.6) return;
+    const d = Math.hypot(p.x - e.x, p.y - e.y) || 1;
+    Object.assign(this.foule[j], { t: 1, ux: (p.x - e.x) / d, uy: (p.y - e.y) / d });
+    this.percute(k, p.x, p.y, perdu);
+    for (let n = 0; n < 34; n++) {
+      const [a, r] = [Math.random() * 7, Math.random() * 2.4 * p.s];
+      this.jeter(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0, 0, 0, false, p.sorte === 2 ? 1 : 2.5 + Math.random() * 4 * p.s);
+    }
+  }
+  private trembler(dt: number): void {
+    const z = new THREE.Vector3();
+    for (const f of this.foule) {
+      if (f.t <= 0) continue;
+      f.t = Math.max(0, f.t - dt * 0.9);
+      const m = f.m.clone();
+      const a = Math.sin((1 - f.t) * 26) * 0.16 * f.t * f.t;
+      z.setFromMatrixPosition(f.m);
+      m.setPosition(0, 0, 0).premultiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(-f.uy, f.ux, 0), a)).setPosition(z);
+      f.i.setMatrixAt(f.k, m);
+      f.i.instanceMatrix.needsUpdate = true;
+    }
+  }
+  private faucher(e: Roulant, d: number, c: number, s: number): void {
+    const pas = ETENDUE / POINTS;
+    let coupe = 0;
+    for (let u = -e.long / 2; u < -e.long / 2 + d + pas; u += pas * 0.7)
+      for (let v = -e.large / 2; v <= e.large / 2; v += pas * 0.7) {
+        const [i, j] = [Math.floor((e.x + c * u - s * v) / pas + POINTS / 2), Math.floor((e.y + s * u + c * v) / pas + POINTS / 2)];
+        if (i < 0 || j < 0 || i >= POINTS || j >= POINTS) continue;
+        if (carte[j * POINTS + i] < 200) {
+          coupe++;
+          carte[j * POINTS + i] = 215 + Math.random() * 40;
+        }
+      }
+    if (!coupe) return;
+    this.sale = true;
+    if (terreEn(e.x, e.y) < 0.4) for (let n = Math.min(5, coupe * 0.5); n > 0; n--) {
+      const v = (Math.random() - 0.5) * e.large;
+      this.jeter(e.x + c * e.long * 0.4 - s * v, e.y + s * e.long * 0.4 + c * v, c, s, e.vite, false);
+    }
+  }
+  private creuser(k: number, x: number, y: number, roue: number): void {
+    const de = this.bouts[k];
+    if (!de) {
+      this.bouts[k] = new THREE.Vector3(x, y, 0);
+      this.longs[k] = 0;
+      return;
+    }
+    const d = Math.hypot(x - de.x, y - de.y);
+    if (d < PAS) return;
+    if (d > 6) return void de.set(x, y, 0);
+    const cap = Math.atan2(y - de.y, x - de.x);
+    const n = Math.floor(d / PAS);
+    for (let j = 0; j < n; j++) {
+      const [mx, my] = [de.x + Math.cos(cap) * PAS * 0.5, de.y + Math.sin(cap) * PAS * 0.5];
+      const i = this.suivante;
+      this.suivante = (i + 1) % TRACES;
+      const m = new THREE.Matrix4().makeRotationZ(cap).scale(new THREE.Vector3(PAS * 1.02, LARGE, 1));
+      m.setPosition(mx, my, 0.014);
+      this.traces.setMatrixAt(i, m);
+      this.infos.setXYZW(i, this.longs[k] % 1000, cap, roue, 0.4 + 0.6 * terreEn(mx, my));
+      this.traces.instanceMatrix.addUpdateRange(i * 16, 16);
+      this.infos.addUpdateRange(i * 4, 4);
+      this.traces.count = Math.max(this.traces.count, i + 1);
+      this.longs[k] += PAS;
+      de.x += Math.cos(cap) * PAS;
+      de.y += Math.sin(cap) * PAS;
+    }
+    this.traces.instanceMatrix.needsUpdate = this.infos.needsUpdate = true;
+  }
+  private readonly teinte = new THREE.Color();
+  private jeter(x: number, y: number, c: number, s: number, vite: number, terre: boolean, haut = 0.25): void {
+    const i = (this.brin = (this.brin + 1) % this.brins.length);
+    const b = this.brins[i];
+    b.p.set(x, y, haut);
+    const arriere = terre ? -0.25 : 0.35;
+    b.v.set(c * vite * arriere + (Math.random() - 0.5) * 5, s * vite * arriere + (Math.random() - 0.5) * 5, 2 + Math.random() * (2 + vite * 0.09));
+    b.motte = terre;
+    b.t = haut > 1 ? 2.2 : 1.1;
+    this.volants.setColorAt(i, terre ? this.teinte.setHex(0x5b4027) : this.teinte.setHSL(0.24 + Math.random() * 0.05, 0.55, 0.3 + Math.random() * 0.15));
+    this.volants.instanceColor!.needsUpdate = true;
+  }
+  private voler(dt: number): void {
+    const [m, q, e] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Euler()];
+    const [un, motte] = [new THREE.Vector3(1, 1, 1), new THREE.Vector3(2, 0.4, 1)];
+    this.brins.forEach((b, k) => {
+      if (b.t <= 0) return;
+      b.t -= dt;
+      b.v.z -= 9.8 * dt;
+      b.v.multiplyScalar(Math.exp(-dt * 1.2));
+      b.p.addScaledVector(b.v, dt);
+      if (b.t <= 0 || b.p.z < 0) [b.t, b.p.z] = [0, -9];
+      this.volants.setMatrixAt(k, m.compose(b.p, q.setFromEuler(e.set(b.r + b.t * 9, b.r * 2 + b.t * 7, b.r)), b.motte ? motte : un));
+    });
+    this.volants.instanceMatrix.needsUpdate = true;
+  }
+}
