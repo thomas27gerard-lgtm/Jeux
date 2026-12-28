@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Planche des niveaux du château</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Germania+One&family=Nunito+Sans:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light;--ink:#231f1c;--doux:#6a625a;--ligne:#d9d4cb;--papier:#fff;--pierre:#f1eee8;--pre:#3f6b35;--rouge:#a3211b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--pre);color:var(--ink);font:15px/1.45 'Nunito Sans',system-ui,'Segoe UI',sans-serif;overflow:hidden}
+h1,h2,h3,.num{font-family:'Germania One','Segoe UI',sans-serif;font-weight:400;line-height:1.1;margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--ligne);background:var(--papier);border-radius:7px;padding:7px 12px;min-height:38px}
+button:hover{border-color:#8b8378}
+button.fort{background:#ffd23f;border-color:#ffd23f;font-weight:800}
+button.nu{border-color:transparent;background:transparent;padding:4px 8px;min-height:32px}
+button.nu:hover{background:#0001}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid #2b6fb5;outline-offset:1px}
+input:not([type=range],[type=checkbox]),textarea,select{width:100%;border:1px solid var(--ligne);border-radius:7px;padding:7px 9px;background:#fff}
+textarea{resize:vertical;min-height:62px}
+[hidden]{display:none!important}
+header{background:var(--rouge);color:#fff;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px}
+header input{font:400 26px/1.1 'Germania One','Segoe UI',sans-serif;background:transparent!important;border-color:transparent!important;color:#fff;flex:1 1 260px;width:auto!important;padding:2px 6px!important}
+header input:hover{border-color:#fff6!important}
+header button{color:var(--ink)}
+header .seg{display:flex}header .seg button{border-radius:0;background:#7d1813;color:#fff;border-color:#7d1813}
+header .seg button:first-child{border-radius:7px 0 0 7px}header .seg button:last-child{border-radius:0 7px 7px 0}
+header .seg button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:800}
+main{flex:1;display:flex;min-height:0}
+aside{width:300px;flex:none;background:var(--pierre);display:flex;flex-direction:column;border-right:1px solid #0003}
+aside .haut{padding:12px;display:grid;gap:8px;border-bottom:1px solid var(--ligne)}
+aside .haut p{margin:0;font-size:13px;color:var(--doux)}
+#liste{overflow-y:auto;padding:4px 12px 24px;flex:1}
+#liste h3{font-size:19px;margin:16px 0 7px;display:flex;align-items:center;gap:8px}
+#liste h3 i{width:13px;height:13px;border-radius:3px}
+.carte{display:flex;gap:8px;align-items:center;background:var(--papier);border:1px solid var(--ligne);border-radius:8px;padding:5px 7px;margin-bottom:6px;cursor:grab;user-select:none}
+.carte:hover{border-color:#8b8378}
+.carte.drag{opacity:.4}
+.carte .ic{flex:none;width:34px;height:34px;border-radius:6px;display:grid;place-items:center}
+.carte .ic svg{width:30px;height:30px}
+.carte b{display:block;font-weight:800;font-size:14px;line-height:1.2}
+.carte small{display:block;font-size:13px;line-height:1.3;color:var(--doux)}
+.carte .txt{flex:1}
+.carte button{flex:none;min-height:30px;width:30px;padding:0;border-color:transparent;background:transparent;font-size:18px;line-height:1}
+.carte button:hover{background:#0001}
+.tag{display:inline-block;font-size:13px;line-height:1.2;border-radius:4px;padding:1px 6px;background:#ece8e0;color:#4d463f}
+.tag.neuf{background:#ffe2c9;color:#7a3500}.tag.claude{background:#dcebfb;color:#134a80}
+#planche{flex:1;overflow:auto;display:flex;gap:16px;padding:16px;align-items:flex-start}
+.niv{flex:none;width:330px;background:var(--papier);border-radius:12px;overflow:hidden;box-shadow:0 3px 0 #0003}
+.niv.sur{outline:4px solid #ffd23f}
+.niv .tete{display:flex;align-items:center;gap:4px;padding:8px 8px 6px 12px}
+.niv .num{font-size:34px;color:var(--rouge);flex:none;min-width:22px}
+.niv .tete input{font:400 21px/1.1 'Germania One','Segoe UI',sans-serif;border-color:transparent;padding:4px 6px}
+.niv .tete input:hover{border-color:var(--ligne)}
+.niv .tete button{padding:0;width:28px;min-height:32px}
+.prop{display:flex;justify-content:space-between;align-items:center;background:#dcebfb;color:#134a80;padding:3px 6px 3px 12px;font-size:13px}
+.prop button{font-size:13px;font-weight:800;color:inherit}
+.vue{display:block;width:100%;padding:0;border:0;border-radius:0;position:relative;background:#6f9a4c}
+.vue svg{display:block;width:100%;height:auto;pointer-events:none}
+.vue span{position:absolute;right:8px;bottom:8px;background:#fff;border-radius:6px;padding:4px 10px;font-weight:800;font-size:13px}
+.vue:hover span{background:#ffd23f}
+.corps{padding:10px 12px 14px;display:grid;gap:8px}
+.corps label{font-size:13px;color:var(--doux);display:grid;gap:3px}
+.corps label :is(textarea,select){color:var(--ink);font-size:14px}
+.corps textarea{min-height:44px;field-sizing:content}
+.deux{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.corps h3{font-size:18px;margin-top:4px}
+.depot{border:2px dashed #bdb5a9;border-radius:9px;padding:6px 6px 0;min-height:54px}
+.depot p{margin:6px 4px 12px;color:var(--doux);font-size:13px}
+.puces{display:flex;flex-wrap:wrap;gap:5px}
+.puce{display:inline-flex;align-items:center;border-radius:6px;background:var(--pierre);border-left:4px solid;font-size:13px;padding-left:6px}
+.puce button{min-height:28px;border:0;background:transparent;padding:0 7px 0 4px;text-align:left;line-height:1.2}
+.puce button+button{padding:0 7px;color:var(--doux)}.puce button:hover{text-decoration:underline}
+.puce.non{opacity:.65}.puce.non button:first-child{text-decoration:line-through}
+.alerte{background:#fff1c9;border-radius:8px;padding:7px 10px;font-size:13px}
+.alerte summary{cursor:pointer;font-weight:800}.alerte ul{margin:5px 0 0;padding-left:18px}
+.plus{flex:none;width:200px;align-self:stretch;max-height:360px;background:#ffffff26;border:2px dashed #ffffffa0;color:#fff;border-radius:12px;font-size:17px;font-weight:800}
+.plus:hover{background:#ffffff40;border-color:#fff}
+#tableau{flex:1;overflow:auto;background:var(--papier)}
+table{border-collapse:separate;border-spacing:0}
+th,td{border-bottom:1px solid var(--ligne);border-right:1px solid #ece8e0}
+thead th{position:sticky;top:0;background:var(--pierre);z-index:2;padding:8px;width:104px;min-width:104px;font-size:13px;vertical-align:bottom}
+thead th b{font:400 24px/1 'Germania One','Segoe UI',sans-serif;color:var(--rouge);display:block}
+tbody th,thead th:first-child{position:sticky;left:0;background:var(--papier);text-align:left;padding:4px 12px;width:270px;min-width:270px;z-index:1}
+thead th:first-child{z-index:3;background:var(--pierre);font-weight:400}
+tr.fam th{background:var(--pierre);font:400 19px/1.2 'Germania One','Segoe UI',sans-serif;padding-top:12px}
+tr.fam td{background:var(--pierre)}
+td button{width:100%;border:0;border-radius:0;min-height:34px;padding:0;background:transparent}
+td button:hover{background:#ffd23f66}
+td .n{font-weight:800;color:#fff;border-radius:5px;padding:3px 8px;font-size:13px}
+td .h{display:inline-block;width:13px;height:13px;border-radius:50%;opacity:.55}
+td .x{color:var(--doux);font-size:13px}
+dialog{border:0;border-radius:14px;padding:0;color:inherit;box-shadow:0 12px 50px #0007;max-width:96vw;max-height:96vh}
+dialog::backdrop{background:#1a1613b0}
+.form{width:min(480px,92vw);padding:20px;display:grid;gap:12px}
+.form h2{font-size:27px}.form label{display:grid;gap:4px;font-weight:600}.form label.li{display:flex;gap:9px;align-items:flex-start}
+.form .li input{margin-top:4px;width:18px;height:18px;flex:none}
+.form p{margin:0}.pied{display:flex;gap:8px;flex-wrap:wrap}.pied .fin{margin-left:auto}
+.choix{display:grid;gap:6px;max-height:50vh;overflow:auto}.choix button{text-align:left}
+#dplan{width:min(1180px,96vw);height:94vh}
+#dplan .barre{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--rouge);color:#fff}
+#dplan .barre h2{flex:1;font-size:24px}#dplan .barre button{color:var(--ink)}
+#palette,#regl{overflow-y:auto;padding:10px 12px;background:var(--pierre)}
+#palette h3,#regl h3{font-size:18px;margin:10px 0 6px}
+#palette .g{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#palette button{padding:4px;display:grid;justify-items:center;font-size:13px;line-height:1.15;gap:2px;align-content:start}
+#palette button svg{width:40px;height:40px}
+#palette button[aria-pressed=true]{background:#ffd23f;border-color:#b98f00}
+#regl{display:grid;gap:10px;align-content:start}#regl label{display:grid;gap:3px;font-size:14px}#regl p{margin:0;font-size:14px;color:var(--doux)}
+#toile{background:#557f3b;display:grid;place-items:center;overflow:hidden}
+#toile svg{height:100%;width:100%;touch-action:none}
+#toile .obj{cursor:move}#toile.dessine svg{cursor:crosshair}#toile.dessine .obj{pointer-events:none}
+#mot{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#231f1c;color:#fff;border-radius:9px;padding:10px 16px;z-index:9;max-width:90vw}
+#mot button{color:#ffd23f;font-weight:800;background:none;border:0;min-height:0;padding:0 0 0 10px}
+@media(max-width:800px){body{overflow:auto}main{flex-direction:column;min-height:0}aside{width:100%;max-height:38vh}#planche{min-height:50vh}
+#palette{max-height:22vh}#regl{max-height:24vh}}
+
+header .seg button{padding:7px 11px}
+.mini{display:grid;gap:4px;text-align:left;width:100%;padding:8px 10px;background:var(--pierre);border-color:transparent}
+.mini b{display:flex;justify-content:space-between;gap:8px;font-weight:800}.mini small{font-size:13px;color:var(--doux);line-height:1.3}
+.frise{display:flex;gap:2px;height:14px}.frise i{border-radius:3px;background:#c98a2b;min-width:4px;position:relative}.frise i:nth-child(even){background:#e0aa52}
+.frise.grande{height:52px}.frise.grande i{font-style:normal;font-size:13px;line-height:1.2;padding:5px 7px;overflow:hidden;background:#efc983}.frise.grande i:nth-child(even){background:#f6dcab}
+.frise.grande i b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.frise i.cine::after{content:"";position:absolute;right:0;bottom:0;left:0;height:4px;background:#231f1c;border-radius:0 0 3px 3px}
+#dplan[open]{display:flex;flex-direction:column}#dplan .barre{flex-wrap:wrap;flex:none}
+#dplan .barre .seg{display:flex}#dplan .barre .seg button{border-radius:0;background:#7d1813;color:#fff;border-color:#7d1813}#dplan .barre .seg button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:800}
+#dplan .barre .seg button:first-child{border-radius:7px 0 0 7px}#dplan .barre .seg button:last-child{border-radius:0 7px 7px 0}
+#tplan{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/210px minmax(0,1fr) 230px}
+#tmag,#tder{flex:1;min-height:0;overflow:auto;padding:18px 20px 30px}
+.chiffres{display:flex;flex-wrap:wrap;gap:8px 34px;margin-bottom:12px}.chiffres div{font-size:14px;color:var(--doux)}.chiffres b{display:block;font:400 32px/1.1 'Germania One','Segoe UI',sans-serif;color:var(--ink)}
+.verdict{border-radius:8px;padding:8px 12px;margin:0 0 12px;background:#e2f0d9}.verdict.non{background:#ffe2c9}
+.argent{position:relative;height:26px;display:flex;gap:2px;border-radius:6px;background:#e6e1d8;overflow:hidden}.argent i{font-style:normal;font-size:13px;line-height:26px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#ffd23f}.argent i:nth-child(even){background:#ffe382}
+.reperes{position:relative}.reperes span{position:absolute;top:0;border-left:2px solid #2468ad;padding:0 0 0 5px;font-size:13px;line-height:18px;white-space:nowrap;font-weight:800}.reperes span.g{border-left:0;border-right:2px solid #2468ad;padding:0 5px 0 0;transform:translateX(-100%)}
+.magasin{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;align-items:start}
+.article{display:grid;grid-template-columns:34px minmax(0,1.2fr) 150px minmax(0,1.3fr) auto;gap:10px;align-items:center;border-bottom:1px solid var(--ligne);padding:8px 0}
+.article .ic{width:34px;height:34px;border-radius:6px;display:grid;place-items:center}.article .ic svg{width:30px;height:30px}
+.article small{display:block;font-size:13px;color:var(--doux);line-height:1.3}.article .act{display:flex}.article .act button,.evt .act button,.phase .act button{padding:0;width:28px;min-height:30px;border-color:transparent;background:transparent}
+.jeu{background:#2d3b2a;color:#fff;border-radius:12px;padding:14px;display:grid;gap:10px}.jeu h3{font-size:22px;display:flex;justify-content:space-between}
+.jeu .tuiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tuile{background:#f6f2e8;color:var(--ink);border-radius:8px;padding:8px;font-size:13px;line-height:1.25;display:grid;gap:3px;justify-items:center;text-align:center;align-content:start;border:3px solid #ffd23f}
+.tuile .ic{width:46px;height:46px;border-radius:8px;display:grid;place-items:center}.tuile .ic svg{width:40px;height:40px}.tuile em{font-style:normal;font-weight:800;color:#8a5200}
+.tuile.acquis{border-color:#8fb77a;background:#dfead7}.tuile.tard{border-color:#5a6b55;background:#46553f;color:#dfe6da}.tuile.tard .ic{filter:grayscale(1);opacity:.6}.tuile.tard em{color:#dfe6da}
+.bloc{display:grid;gap:10px;margin-top:16px}.bloc label{display:grid;gap:4px;font-size:14px}.bloc label.li{display:flex;gap:9px}
+.phases{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;padding:14px 2px 10px}
+.phase{flex:none;width:272px;background:var(--pierre);border-radius:10px;padding:10px;display:grid;gap:8px}.phase.sur{outline:3px solid #ffd23f}
+.phase .cap{display:flex;align-items:center;gap:4px}.phase .cap .num{font-size:26px;color:var(--rouge)}.phase .cap input{font-weight:800;border-color:transparent;background:transparent;padding:5px}.phase .cap input:hover{border-color:var(--ligne)}
+.phase label{display:grid;gap:3px;font-size:13px;color:var(--doux)}.phase textarea{min-height:40px;field-sizing:content;font-size:14px;color:var(--ink)}.phase label input{color:var(--ink)}
+.evt{background:#fff;border-radius:7px;border-left:6px solid;padding:5px 6px}.evt.drag{opacity:.4}.evt .l{display:flex;align-items:center;gap:3px}.grip{cursor:grab;padding:3px 5px;color:var(--doux);font-size:17px;line-height:1;flex:none}.evt select{width:auto;flex:1;border-color:transparent;padding:2px;font-size:13px;font-weight:800;min-height:28px}.evt textarea{border-color:transparent;min-height:30px;padding:3px 5px}.evt textarea:hover{border-color:var(--ligne)}
+.evt .sec{width:58px!important;padding:3px 5px!important;font-size:13px}.evt .act,.phase .act{display:flex;flex:none}.evt .act button{width:24px}.evt .sec{width:46px!important}
+.phase .com{background:#fff8d8}.pose{display:flex;flex-wrap:wrap;gap:4px}.pose button{font-size:13px;padding:3px 7px;min-height:30px;border-left:5px solid}
+.large{flex:1;overflow:auto;background:var(--papier);padding:20px 24px 40px}.large h2{font-size:30px;margin-bottom:4px}.large>p{margin:0 0 16px;max-width:75ch}
+.rang{display:grid;grid-template-columns:190px minmax(0,1fr) 150px;gap:16px;align-items:center;padding:10px 0}.rang>button{text-align:left;border:0;padding:4px 0;background:none}.rang>button b{font:400 20px/1.15 'Germania One','Segoe UI',sans-serif;display:block}.rang>button:hover b{color:var(--rouge);text-decoration:underline}
+.rang small{font-size:13px;color:var(--doux)}.rang .frise{height:46px}.rang .frise.grande i{cursor:pointer}
+.entre{display:grid;grid-template-columns:190px minmax(0,1fr) 150px;gap:16px;align-items:center;border-block:1px dashed var(--ligne);padding:6px 0;font-size:13px;color:var(--doux)}.entre input{font-size:14px}.entre label{display:flex;align-items:center;gap:6px}
+.jauge{height:18px;background:#e6e1d8;border-radius:5px;position:relative;overflow:hidden}.jauge i{display:block;height:100%;background:#ffd23f}.jauge i.trop{background:#e2662d}
+#general{min-height:220px;font-size:16px;max-width:900px;background:#fff8d8}.note{display:block;width:100%;max-width:900px;text-align:left;margin-top:8px;white-space:pre-wrap}.note b{display:block;font-size:13px;color:var(--rouge)}
+@media(max-width:900px){.magasin{grid-template-columns:1fr}.article{grid-template-columns:34px 1fr 110px}.rang,.entre{grid-template-columns:1fr;gap:4px}#tplan{grid-template:auto minmax(280px,1fr) auto/1fr}}
+.fichiers{display:flex;justify-content:space-between;font-size:14px}
+#etat{font-size:14px;min-width:150px;text-align:right}#etat.souci{background:#fff;color:var(--rouge);font-weight:800;border-radius:7px;padding:6px 10px}
+.publie{width:min(860px,92vw);padding:22px;display:flex;flex-direction:column;gap:12px}.publie h2{font-size:28px}.publie p{margin:0}
+.publie textarea{height:min(46vh,460px);font:14px/1.5 ui-monospace,Consolas,monospace}.publie .bas{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.publie .bas label{margin-right:auto;display:flex;gap:8px;align-items:center}.publie select{width:auto}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="fl" viewBox="0 0 8 8" refX="5" refY="4" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#fff"/></marker></defs></svg>
+<header>
+<input id="titre" aria-label="Nom du jeu">
+<div class="seg"><button id="v1" aria-pressed="true">Planche</button><button id="v3" aria-pressed="false">Déroulé</button><button id="v4" aria-pressed="false">Magasins</button><button id="v2" aria-pressed="false">Tableau</button><button id="v5" aria-pressed="false">Mot à Claude</button></div>
+<button id="annuler" title="Ctrl+Z">Annuler</button><button id="refaire" title="Ctrl+Y">Refaire</button>
+<span id="etat" role="status"></span>
+<button id="enreg" title="Ctrl+S">Enregistrer</button><button id="publier" class="fort">Publier</button>
+<input id="fichier" type="file" accept=".json" hidden>
+</header>
+<main>
+<aside><div class="haut"><h2 style="font-size:24px">La réserve</h2><p>Glisse une carte dans un niveau. Clique dessus pour la lire ou la changer.</p>
+<input id="cherche" type="search" placeholder="Chercher une carte" aria-label="Chercher une carte">
+<select id="filtre" aria-label="Filtrer les cartes"><option value="tout">Toutes les cartes</option><option value="libre">Pas encore placées</option><option value="neuf">À construire (pas dans le jeu)</option></select>
+<button id="creer" class="fort">Créer une carte</button><div class="fichiers"><button id="ouvrir" class="nu" title="Remplacer la planche par un fichier gardé sur ton PC">Ouvrir un fichier</button><button id="copie" class="nu" title="Garder un fichier de la planche sur ton PC">Copie sur mon PC</button></div></div><div id="liste"></div></aside>
+<div id="planche"></div><div id="tableau" hidden></div><div id="deroule" class="large" hidden></div><div id="magasins" class="large" hidden></div><div id="carnet" class="large" hidden></div>
+</main>
+<dialog id="dcarte"></dialog><dialog id="dplan"><div class="barre"></div><div id="tplan"><div id="palette"></div><div id="toile"></div><div id="regl"></div></div><div id="tmag" hidden></div><div id="tder" hidden></div></dialog>
+<div id="mot" role="status" hidden></div>
+<script>
+{
+const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const FAM={chateau:['Châteaux et tours','#7c7a78'],terrain:['Terrain','#4d8a35'],rampes:['Rampes','#d9731a'],vehicules:['Véhicules','#c22f27'],ennemis:['Ennemis','#7a3fa0'],plus:['Améliorations à acheter','#2468ad'],regles:['Règles et événements','#a87400'],ambiance:['Ambiance','#1d8483']};
+/* Ce qui se passe pendant une phase */
+const EV={action:['Les joueurs','#c22f27'],evt:['Événement','#c98a2b'],cine:['Cinématique','#231f1c'],ennemi:['Ennemis','#7a3fa0'],magasin:['Déblocage','#2468ad'],fin:['Victoire','#4d8a35']};
+/* Débris qui restent au sol, comptés dans le jeu le 28/12 (la moitié des cubes disparaît) */
+const DEBRIS={tourbois:3300,tourpierre:2600},DCHAT={petitchateau:28000,moyenchateau:40000,grandchateau:80000};
+
+/* ---------- Dessins vus du dessus, centrés en 0,0 ; la planche fait 100 x 115 ---------- */
+const O=(d,dx=1.2,dy=1)=>`<g transform="translate(${dx} ${dy})" fill="#000" opacity=".22">${d}</g>`;
+const rond=(x,y,r,toit,mur='#a9a7a3')=>`<circle cx="${x+1}" cy="${y+.8}" r="${r}" opacity=".22"/><circle cx="${x}" cy="${y}" r="${r}" fill="${mur}" stroke="#4a4744" stroke-width=".4" ${''}/><circle cx="${x}" cy="${y}" r="${r*.66}" fill="${toit}"/><path d="M${x} ${y}L${x+r*.66} ${y}A${r*.66} ${r*.66} 0 0 1 ${x} ${y+r*.66}z" opacity=".25"/>`;
+const caisse=(w,h,c,plus='')=>O(`<rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="1"/>`,.7,.6)+`<rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="1" fill="${c}" stroke="#2a2522" stroke-width=".3"/>`+plus;
+const rampe=(c,l=6,h=9)=>O(`<rect x="${-l/2}" y="${-h/2}" width="${l}" height="${h}"/>`)+`<rect x="${-l/2}" y="${-h/2}" width="${l}" height="${h}" fill="${c}" stroke="#4b2a0b" stroke-width=".4"/><path d="M${-l/2} ${-h/2}h${l}v1.5h${-l}z" fill="#4b2a0b"/><path d="M0 -1.5 1.8 1h-1v2.5h-1.6V1h-1z" fill="#fff"/>`;
+const arbre=(x,y,r)=>`<circle cx="${x+.7}" cy="${y+.6}" r="${r}" opacity=".25"/><circle cx="${x}" cy="${y}" r="${r}" fill="#2f6030"/><circle cx="${x-.4}" cy="${y-.4}" r="${r*.55}" fill="#4a8344"/>`;
+const TOITS=['#2f8fb5','#e07a22','#3a3f47','#2f8fb5','#e07a22','#3a3f47','#2f8fb5'];
+const chat=n=>{const R=n<3?8:10,p=Array.from({length:n},(_,k)=>{const a=n<3?(k?0:Math.PI):Math.PI/2+Math.PI/n+k*2*Math.PI/n;return[R*Math.cos(a),R*Math.sin(a)*.86]});
+ const mur=n>2?`<polygon points="${p.map(q=>q.join()).join(' ')}"/>`:`<rect x="-8" y="-6" width="16" height="12"/>`;
+ return`<g fill="none" stroke="#000" stroke-width="3" opacity=".2" transform="translate(1.2 1)">${mur}</g><g fill="#b39b74" stroke="#2c2a2a" stroke-width="3">${mur}</g><g fill="none" stroke="#a9a7a3" stroke-width="1.9">${mur}</g>`+rond(0,-1,4.4,'#3a3f47','#bdbab5')+(n>2?`<rect x="-2" y="${(p.reduce((m,q)=>Math.max(m,q[1]),0)-1.3)}" width="4" height="2.6" fill="#6b4526" stroke="#2c2a2a" stroke-width=".4"/>`:`<rect x="-2" y="4.7" width="4" height="2.6" fill="#6b4526" stroke="#2c2a2a" stroke-width=".4"/>`)+p.map((q,k)=>rond(q[0],q[1],3,TOITS[k%7])).join('')};
+const PIECES={
+chateau:['Château',o=>chat(o.n??4)],
+tourbois:['Tour en bois',()=>O('<rect x="-3" y="-3" width="6" height="6"/>')+'<rect x="-3" y="-3" width="6" height="6" fill="#8a5a2c" stroke="#3b2410" stroke-width=".5"/><path d="M-3 -1h6M-3 1h6" stroke="#5e3a18" stroke-width=".4"/><rect x="-1.5" y="-1.5" width="3" height="3" fill="#a9713c" stroke="#3b2410" stroke-width=".4"/>'],
+tourpierre:['Tour en pierre',()=>rond(0,0,3.6,'#e07a22')],
+rampe:['Rampe',()=>rampe('#e8952f')],
+vrillee:['Rampe vrillée',()=>rampe('#c65fb0')+'<path d="M-3 4.5Q3 0 3 -3" fill="none" stroke="#fff" stroke-width=".5"/>'],
+remorque:['Remorque-rampe',()=>rampe('#f0c33a',4,5.5)],
+pont:['Rampe permanente',()=>rampe('#9a9a9a',6,8)+'<path d="M-3.4 -4v8M3.4 -4v8" stroke="#3b3b3b" stroke-width=".9"/>'],
+camp:['Camp',()=>[[-6,0,'#b3261e'],[0,-1,'#efe6d0'],[6,0,'#b3261e']].map(([x,y,c])=>`<circle cx="${x+.8}" cy="${y+.7}" r="2.8" opacity=".22"/><circle cx="${x}" cy="${y}" r="2.8" fill="${c}" stroke="#4a2020" stroke-width=".3"/><path d="M${x-2.8} ${y}h5.6M${x} ${y-2.8}v5.6" stroke="#fff" stroke-width=".5" opacity=".7"/>`).join('')],
+banniere:['Bannière',()=>'<circle r=".9" fill="#4b2a0b"/><path d="M0 0h6l-1.5 1.7L6 3.4H0z" fill="#c22f27" stroke="#5e120e" stroke-width=".3"/>'],
+trou:['Trou',()=>'<circle r="5" fill="#8a6a45"/><circle r="4.1" fill="#0d0b0a"/><path d="M-2.4 0A2.4 2.4 0 1 1 0 2.4" fill="none" stroke="#6b5d50" stroke-width=".5"/>'],
+voiture:['Voiture',()=>caisse(3,5.4,'#c22f27','<rect x="-1.1" y="-1.4" width="2.2" height="3" fill="#24333f"/>')],
+bull:['Bulldozer',()=>caisse(3.8,5,'#f2b705','<rect x="-3" y="-4" width="6" height="1.3" fill="#5b5b5b"/><rect x="-1.2" y="-.6" width="2.4" height="2.4" fill="#24333f"/>')],
+grue:['Grue',()=>caisse(4,5,'#e8952f','<path d="M0 0 3.5 -9" stroke="#30343a" stroke-width="1"/><circle r="1.3" fill="#24333f"/>')],
+belier:['Voiture-bélier',()=>caisse(4.2,7,'#5a5f66','<rect x="-.7" y="-6" width="1.4" height="9" rx=".5" fill="#8a5a2c" stroke="#2a2522" stroke-width=".3"/>')],
+cavaliers:['Arrivée des cavaliers',()=>[-3,0,3].map(x=>`<ellipse cx="${x}" cy="${x?1:-1}" rx="1" ry="2.4" fill="#5b3a22" stroke="#24150a" stroke-width=".3"/><circle cx="${x}" cy="${x?1:-1}" r=".9" fill="#a9b0b8"/>`).join('')+'<path d="M0 5v4m-1.5-1.5L0 9.2 1.5 7.500" fill="none" stroke="#7a3fa0" stroke-width=".9"/>'],
+charrette:['Charrette d’archers',()=>caisse(4,5,'#9b6b3a',[[-1,-1],[1,-1],[-1,1],[1,1]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r=".7" fill="#7a3fa0"/>`).join('')+'<ellipse cx="-1" cy="-4.5" rx=".8" ry="1.8" fill="#5b3a22"/><ellipse cx="1" cy="-4.5" rx=".8" ry="1.8" fill="#5b3a22"/>')],
+catapulte:['Catapulte',()=>caisse(4.5,5,'#7a5230','<path d="M0 2V-4" stroke="#3b2410" stroke-width="1"/><circle cy="-4" r="1.4" fill="#ff7a1a"/>')],
+archer:['Groupe d’archers',()=>[-2,0,2].map(x=>`<circle cx="${x}" r="1.1" fill="#7a3fa0" stroke="#2c1240" stroke-width=".3"/><path d="M${x-1} -1.6q1-1.2 2 0" fill="none" stroke="#4b2a0b" stroke-width=".4"/>`).join('')],
+colis:['Colis largué',()=>caisse(4.6,4.6,'#c79a5b','<path d="M-2.3 0h4.6M0 -2.3v4.6" stroke="#7a5230" stroke-width=".7"/><circle r="6" fill="none" stroke="#fff" stroke-width=".5" stroke-dasharray="1.5 1.2"/>')],
+boost:['Plaque de boost',()=>'<rect x="-2.5" y="-3" width="5" height="6" rx=".6" fill="#1c5f8f"/><path d="M-1.6 .5 0 -1.300 1.600 .5M-1.600 2.300 0 .5 1.600 2.300" fill="none" stroke="#7fe3ff" stroke-width=".8"/>'],
+foret:['Forêt',()=>arbre(-4,1,2.600)+arbre(0,-2,3)+arbre(4,1.500,2.700)+arbre(-.5,3,2.300)],
+arbre:['Arbre',()=>arbre(0,0,2.500)],
+rocher:['Rocher',()=>O('<path d="M-3 1-1.500-2.500 2-2 3 1 1 2.500-2 2.400z"/>',.8,.7)+'<path d="M-3 1-1.500-2.500 2-2 3 1 1 2.500-2 2.400z" fill="#8f8b86" stroke="#4a4744" stroke-width=".4"/><path d="M-1.500-2.500 2-2 0 0z" fill="#b8b4ae"/>'],
+colline:['Colline',()=>'<ellipse rx="10" ry="7" fill="#87ad58"/><ellipse rx="7" ry="4.700" fill="#9bbf68"/><ellipse rx="3.500" ry="2.200" fill="#b3d17d"/>'],
+boue:['Boue',()=>'<path d="M-8 1Q-7-4-1-3.500 6-5 8 0 7 4 1 3.500-6 5-8 1z" fill="#6b4a2c"/><ellipse cx="1" rx="3" ry="1.200" fill="#8c6b4a"/>'],
+texte:['Texte',()=>'<path d="M-2.500-2.500h5M0-2.500v5.500" stroke="#fff" stroke-width="1.200"/>'],
+};
+const TRAITS={riviere:'Rivière',chemin:'Chemin',muraille:'Muraille',trajet:'Trajet (flèche)',crayon:'Crayon'};
+const voie=p=>p.length<3?'M'+p.map(q=>q.join(' ')).join('L'):`M${p[0].join(' ')}`+p.slice(1,-1).map((q,i)=>{const n=i==p.length-3?p[p.length-1]:[(q[0]+p[i+2][0])/2,(q[1]+p[i+2][1])/2];return`Q${q.join(' ')} ${n.map(v=>+v.toFixed(1)).join(' ')}`}).join('');
+const trait=t=>{const d=voie(t.pts),l=(c,w,x='')=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${x}/>`;
+ return{riviere:()=>l('#c9ad78',9.500)+l('#3c8dc2',7.500)+l('#8cc8ea',.7,'stroke-dasharray="5 6"'),chemin:()=>l('#b48d5c',5),muraille:()=>l('#2c2a2a',3.200)+l('#a9a7a3',2,'stroke-dasharray="1.500 2.500"'),trajet:()=>l('#0000',4)+l('#fff',.9,'stroke-dasharray="2.500 2" marker-end="url(#fl)"'),crayon:()=>l('#0000',4)+l('#231f1c',.8)}[t.t]()};
+const dessinPiece=o=>o.t=='texte'?`<text text-anchor="middle" font-size="4.500" font-weight="800" fill="#fff" stroke="#231f1c" stroke-width="1" paint-order="stroke" font-family="Nunito Sans,Segoe UI,sans-serif">${E(o.txt||'Texte')}</text>`:PIECES[o.t][1](o);
+const poser=o=>`translate(${o.x} ${o.y}) rotate(${o.r||0}) scale(${o.s||1})`;
+const etiquette=o=>o.txt&&o.t!='texte'?`<text x="${o.x}" y="${o.y+6+5*(o.s||1)}" text-anchor="middle" font-size="3.300" font-weight="800" fill="#fff" stroke="#231f1c" stroke-width=".9" paint-order="stroke" font-family="Nunito Sans,Segoe UI,sans-serif">${E(o.txt)}</text>`:'';
+const ORDRE={riviere:1,chemin:0,muraille:2,trajet:4,crayon:4},SOL=['colline','boue','trou'];
+const domeDe=p=>{const k=p.pieces.find(o=>o.t=='chateau');if(!k)return'';let t=p.pieces.filter(o=>o.t=='tourbois');if(!t.length)t=p.pieces.filter(o=>o.t=='tourpierre');return`<g pointer-events="none">${t.map(o=>`<path d="M${o.x} ${o.y}L${k.x} ${k.y}" stroke="#7fe3ff" stroke-width="1.6" opacity=".45"/><path d="M${o.x} ${o.y}L${k.x} ${k.y}" stroke="#fff" stroke-width=".5"/>`).join('')}<circle cx="${k.x}" cy="${k.y}" r="${15.5*(k.s||1)}" fill="#7fe3ff" fill-opacity=".28" stroke="#d6f7ff" stroke-width=".7"/></g>`};
+function dessinPlan(p,sel,dome){const obj=(o,h)=>`<g class="obj" data-o="${E(o.id)}">${h}</g>`,tr=k=>p.traits.filter(t=>k(ORDRE[t.t])).sort((a,b)=>ORDRE[a.t]-ORDRE[b.t]).map(t=>obj(t,trait(t))).join(''),pi=k=>p.pieces.filter(o=>k==SOL.includes(o.t)).map(o=>obj(o,`<g transform="${poser(o)}">${dessinPiece(o)}</g>`+etiquette(o))).join('');
+ const s=sel&&p.pieces.find(o=>o.id==sel),st=sel&&p.traits.find(o=>o.id==sel);
+ return`<rect width="100" height="115" fill="#6f9a4c"/><path d="M0 0h100v30Q50 42 0 26zM0 80q50 14 100-4v39H0z" fill="#7aa655" opacity=".6"/>`+pi(true)+tr(k=>k<4)+pi(false)+(dome?domeDe(p):'')+tr(k=>k==4)+(s?`<circle cx="${s.x}" cy="${s.y}" r="${s.t=='chateau'?15*(s.s||1):s.t=='colline'||s.t=='boue'||s.t=='camp'?11*(s.s||1):7*(s.s||1)}" fill="none" stroke="#ffd23f" stroke-width=".7" stroke-dasharray="2 1.200" pointer-events="none"/>`:st?`<path d="${voie(st.pts)}" fill="none" stroke="#ffd23f" stroke-width=".9" stroke-dasharray="2 1.200" pointer-events="none"/>`:'')}
+const svgPiece=(t,b=14)=>`<svg viewBox="${-b/2} ${-b/2} ${b} ${b}" aria-hidden="true">${PIECES[t][1]({n:4})}</svg>`;
+const BOITE={colis:15,chateau:28,camp:19,colline:22,boue:18,foret:15,cavaliers:18,grue:20,rampe:13,trou:12,texte:9,belier:15};
+/* Un signe pour les cartes qui n'ont pas de dessin sur le plan */
+const SIGNES={chateau:'M4 20V8h3v3h3V8h4v3h3V8h3v12z',terrain:'M2 19 9 7l4 6 3-4 6 10z',rampes:'M3 19h18V7z',vehicules:'M3 16v-4l3-1 2-4h8l2 4 3 1v4zM7 18.500a2 2 0 1 0 0-.1M17 18.500a2 2 0 1 0 0-.1',ennemis:'M5 3q12 9 0 18M5 3v18M3 12h17l-4-3m4 3-4 3',plus:'M12 3l7 8h-4v9H9v-9H5z',regles:'M6 3v18M6 4h13l-3 4 3 4H6',ambiance:'M12 7a5 5 0 1 0 .01 0M12 1v3M12 20v3M1 12h3M20 12h3'};
+const signe=c=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGNES[c.f]}" fill="${['ennemis','regles','ambiance'].includes(c.f)?'none':'#fff'}" stroke="#fff" stroke-width="1.800" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+const SG={blindage:'M12 3l8 3v6q0 6-8 9-8-3-8-9V6z',booster:'M12 2q5 5 4 12H8Q7 7 12 2zM9 17l3 5 3-5',air:'M3 8h11a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h8',lame:'M4 6q6 6 0 12h4q5-6 0-12zM12 12h9',parechocs:'M3 9h18v6H3zM7 15v4M17 15v4',bombe:'M12 8a7 7 0 1 0 .1 0M14 8l2-4 4 1',charge:'M12 2l2 6 6-2-3 6 5 3-6 1 1 6-5-4-5 4 1-6-6-1 5-3-3-6 6 2z',leurre:'M12 3a9 9 0 1 0 .1 0M12 8a4 4 0 1 0 .1 0M12 11v2',bullgrand:'M3 17h13v-6h-4V6H6v5H3zM20 7v11',bullplaques:'M5 5v14h14V5M9 9v6h6V9',moteurbull:'M13 2 5 13h6l-1 9 9-12h-6z',belierrapide:'M13 2 5 13h6l-1 9 9-12h-6z',belierfort:'M3 9h13v6H3zM16 7l5 5-5 5z',reparer:'M15 4a5 5 0 0 0-5 7l-7 7 3 3 7-7a5 5 0 0 0 7-6l-3 3-3-3 3-3z',rampeplus:'M2 19h14V9zM19 3v8M15 7h8',rampelongue:'M2 19h20V5z'};
+const icone=(c,x)=>{const p=c.piece&&PIECES[c.piece];return p?`<span class="ic" style="background:#7aa655">${svgPiece(c.piece,BOITE[c.piece]||12)}</span>`:c.piece=='riviere'?`<span class="ic" style="background:#7aa655"><svg viewBox="0 0 24 24"><path d="M-2 16Q8 4 26 9" fill="none" stroke="#c9ad78" stroke-width="10"/><path d="M-2 16Q8 4 26 9" fill="none" stroke="#3c8dc2" stroke-width="7"/></svg></span>`:`<span class="ic" style="background:${FAM[c.f][1]}">${signe(c).replace(/d="[^"]*"/,m=>SG[x]?`d="${SG[x]}"`:m).replace(/fill="#fff"/,m=>SG[x]?'fill="none"':m)}</span>`};
+
+/* ---------- Les cartes : id | famille | nom | explication | état (jeu, bientot, neuf) | options ---------- */
+const C=(f,n,d,etat='jeu',o={})=>({f,n,d,etat,reste:true,...o});
+const CARTES={
+petitchateau:C('chateau','Petit château','Murs bas en pierre grise, pas d’obsidienne ni de porte ferrée : un bon saut suffit à le casser.','jeu',{piece:'chateau',reste:false}),
+moyenchateau:C('chateau','Château moyen','Un peu plus grand, avec des tours d’angle. Le pied des murs devient incassable : il faut sauter.','neuf',{piece:'chateau',reste:false}),
+grandchateau:C('chateau','Grand château','Le château actuel : sept tours, une grande porte, un donjon.','jeu',{piece:'chateau',reste:false}),
+tourbois:C('chateau','Tour en bois','La voiture rebondit dessus. Environ deux cubes cassent par choc, couche par couche. Le haut tombe quand le dernier pilier casse.','jeu',{piece:'tourbois'}),
+tourpierre:C('chateau','Tour en pierre','Le pied en obsidienne est incassable : il faut sauter pour la toucher plus haut.','jeu',{piece:'tourpierre'}),
+tourschateau:C('chateau','Tours blindées du château','En pierre cerclée de métal. Seules la bombe et la voiture-bélier les abattent.','jeu',{besoin:['bombe']}),
+porte:C('chateau','Porte ferrée','La grande porte du château, que seule la voiture-bélier enfonce.','jeu',{besoin:['belier']}),
+donjon:C('chateau','Donjon','La grosse tour du milieu, à casser en dernier.'),
+tourroles:C('chateau','Tours avec un rôle','Alarme (appelle les cavaliers), armurerie (archers plus rapides), forge (répare les murs). L’ordre des cibles compte.','neuf'),
+pontlevis:C('chateau','Pont-levis','Il se relève quand on approche. Il faut casser ses chaînes ou passer pendant qu’il est baissé.','neuf',{reste:false}),
+riviere:C('terrain','Rivière','Coupe le terrain en deux. Une voiture qui tombe à l’eau revient au camp.','neuf',{piece:'riviere',reste:false}),
+douves:C('terrain','Douves autour du château','De l’eau tout autour des murs : on ne peut arriver qu’en sautant ou par le pont.','neuf',{reste:false}),
+foret:C('terrain','Forêt','Les arbres et les buissons arrêtent les voitures et cachent des flèches.','jeu',{piece:'foret'}),
+boue:C('terrain','Boue et ornières','L’herbe devient terre puis boue à force de passages, et ça glisse.','jeu',{piece:'boue'}),
+colline:C('terrain','Colline','Un relief qui sert de tremplin naturel ou qui cache le château.','neuf',{piece:'colline',reste:false}),
+rochers:C('terrain','Rochers','Des obstacles à contourner sur le chemin de l’élan.','neuf',{piece:'rocher'}),
+glace:C('terrain','Sol gelé','Freiner tôt, prendre son élan de loin. Vient du « Château de glace ».','jeu',{reste:false}),
+boost:C('terrain','Plaques de boost','Des plaques au sol qui accélèrent les voitures vers la cible.','jeu',{piece:'boost'}),
+rampe:C('rampes','Rampe déjà posée','Une grande rampe installée face à la cible. Pas besoin de grue.','jeu',{piece:'rampe'}),
+rampegrue:C('rampes','Rampes à déplacer','Les grandes rampes attendent au camp, la grue les pose où on veut.','jeu',{piece:'rampe',besoin:['grue']}),
+pont:C('rampes','Rampe permanente','Fixée dans le niveau, par exemple au bord d’une rivière. Rien ne la détruit.','jeu',{piece:'pont',reste:false}),
+vrillee:C('rampes','Rampe vrillée','Elle couche la voiture sur le côté, à 90°.','jeu',{piece:'vrillee'}),
+fantome:C('rampes','Rampe fantôme','Une rampe détruite laisse un fantôme : la grue la reconstruit.','jeu',{besoin:['grue']}),
+voiture:C('vehicules','Voiture','Pour foncer et sauter. Vue du conducteur ou vue de derrière.','jeu',{piece:'voiture'}),
+bull:C('vehicules','Bulldozer','Petit, il pousse les débris dans le trou. Il s’achète au magasin.','jeu',{piece:'bull',besoin:['trou'],vendu:true,prix:'0'}),
+grue:C('vehicules','Grue','Pose, déplace et répare les grandes rampes.','jeu',{piece:'grue'}),
+belier:C('vehicules','Voiture-bélier','Très lente et blindée. Elle seule enfonce la porte. Il faut l’escorter.','jeu',{piece:'belier'}),
+archers:C('ennemis','Archers','Perchés sur les tours. Leurs flèches se plantent dans le pare-brise et bouchent la vue.','jeu',{piece:'archer'}),
+archersol:C('ennemis','Archers au sol','Ils apparaissent sur le chemin. On leur roule dessus.','jeu',{piece:'archer'}),
+archersfeu:C('ennemis','Archers de feu','Des flèches enflammées qui continuent de brûler. Toit orange.'),
+archersglace:C('ennemis','Archers de glace','Le pare-brise gèle et la voiture ralentit beaucoup. Toit bleu.'),
+cavaliers:C('ennemis','Cavaliers','Ils attaquent les rampes, la grue, puis les joueurs. On les écrase.','jeu',{piece:'cavaliers'}),
+charrette:C('ennemis','Charrette d’archers','Tirée par deux chevaux, elle tourne autour des joueurs en tirant.','jeu',{piece:'charrette'}),
+boulet:C('ennemis','Boulet de feu','Une rampe laissée 30 secondes au même endroit se fait viser : décompte, puis énorme boulet.','jeu',{besoin:['rampegrue']}),
+catapulte:C('ennemis','Catapulte','Le château tire sur le camp. À détruire vite.','neuf',{piece:'catapulte'}),
+huile:C('ennemis','Huile bouillante','Versée du haut des murs sur les voitures qui restent collées au château.','neuf'),
+geant:C('ennemis','Chevalier géant','Un gros ennemi qui sort du château et arrête les voitures à la main.','neuf',{reste:false}),
+rampelongue:C('plus','Rampe améliorée','La première rampe devient plus haute et plus longue : on saute plus loin.','neuf',{prix:'200',besoin:['trou']}),
+remorque:C('plus','Petite rampe mobile','Une voiture la tire, une autre saute dessus. Elle permet de passer par-dessus les murailles.','jeu',{prix:'2000',piece:'remorque',besoin:['trou']}),
+lame:C('plus','Chasse-neige','Une lame devant ta voiture pour pousser les cubes.','jeu',{prix:'150 / 450 / 900',besoin:['trou']}),
+blindage:C('plus','Blindage','Les voitures encaissent mieux les flèches.','jeu',{prix:'300 / 700 / 1200',besoin:['archers']}),
+bullgrand:C('plus','Gros bulldozer','Le bulldozer grandit et pousse plus de cubes à la fois.','neuf',{prix:'2500',besoin:['bull']}),
+bullplaques:C('plus','Plaques latérales','Des plaques sur les côtés de la pelle, pour ne plus perdre de cubes.','neuf',{prix:'2000',besoin:['bull']}),
+moteurbull:C('plus','Moteur de bulldozer','Les bulldozers vont plus vite.','jeu',{prix:'300 / 600',besoin:['bull']}),
+booster:C('plus','Booster','Une fusée au dos de la voiture. Un choc avec le booster compte double.','jeu',{prix:'250',besoin:['trou']}),
+air:C('plus','Propulseurs d’air','En plein saut, des petits jets poussent la voiture. Pshit !','jeu',{prix:'350',besoin:['booster']}),
+rampeplus:C('plus','Rampe en plus','Une grande rampe de plus, livrée au camp.','jeu',{prix:'400 / 700',besoin:['grue']}),
+reparer:C('plus','Réparer les rampes','Toutes les rampes remises à neuf.','jeu',{prix:'250',besoin:['rampegrue']}),
+parechocs:C('plus','Pare-chocs lourds','Chaque choc fait un plus gros trou.','jeu',{prix:'500 / 900 / 1400',besoin:['trou']}),
+bombe:C('plus','Voiture piégée','L’un conduit, son passager appuie sur le gros bouton BOUM.','jeu',{prix:'200',besoin:['trou']}),
+charge:C('plus','Grosse charge','La voiture piégée explose plus loin.','jeu',{prix:'500 / 1000',besoin:['bombe']}),
+leurre:C('plus','Leurre','Ta voiture attire toutes les flèches pendant que les autres avancent.','jeu',{prix:'150',besoin:['archers']}),
+belierfort:C('plus','Bélier renforcé','Il résiste mieux et frappe plus large.','jeu',{prix:'500 / 1000',besoin:['belier']}),
+belierrapide:C('plus','Moteur du bélier','Il avance plus vite.','jeu',{prix:'350 / 700',besoin:['belier']}),
+trou:C('regles','Le trou aux points','Chaque cube poussé dedans rapporte des pièces pour le magasin.','jeu',{piece:'trou'}),
+couleurs:C('regles','Couleurs des dégâts','Tout est gris au départ. Un bloc abîmé passe au jaune, à l’orange, au rouge, puis casse.','jeu'),
+banniere:C('regles','Bannière à défendre','Si les cavaliers brûlent la bannière du camp, c’est perdu.','jeu',{piece:'banniere',besoin:['cavaliers']}),
+dome:C('regles','Dôme et lasers','Un dôme protège le château. Chaque tour en bois l’alimente avec un laser. Il éclate quand la dernière tour tombe.','bientot'),
+avion:C('regles','Largage par avion','Un achat arrive dans un gros colis qui tombe du ciel et s’ouvre, avec sa cinématique et sa musique.','jeu',{piece:'colis'}),
+corne:C('regles','Corne de brume','Elle annonce les cavaliers, de plus en plus nombreux.','jeu',{besoin:['cavaliers']}),
+roi:C('regles','Le roi s’enfuit','À la toute fin, le roi est éjecté des ruines et détale. Il faut le rattraper.','jeu',{reste:false}),
+chrono:C('regles','Contre la montre','Finir avant la fin du temps pour gagner une étoile.','neuf',{reste:false}),
+etoiles:C('regles','Étoiles de fin de niveau','Une à trois étoiles selon le temps, les voitures perdues et les débris poussés.','neuf'),
+soleil:C('ambiance','Soleil rasant','La belle lumière basse d’aujourd’hui.'),
+nuit:C('ambiance','Nuit et projecteur','Tout est noir, un joueur à pied éclaire la cible. Vient de « La panne de courant ».','jeu',{reste:false}),
+brouillard:C('ambiance','Brouillard','On découvre les tours au dernier moment.','neuf',{reste:false}),
+pluie:C('ambiance','Orage','La pluie rend la terre glissante, les éclairs montrent le château.','neuf',{reste:false}),
+neige:C('ambiance','Neige','Terrain blanc, traces très visibles, voitures qui glissent.','neuf',{reste:false}),
+herbe:C('ambiance','Hautes herbes et fleurs','L’herbe est fauchée derrière les véhicules.'),
+};
+Object.values(CARTES).forEach(c=>c.par='base');
+
+/* ---------- Les niveaux de départ ---------- */
+let no=0;const id=()=>'o'+Date.now().toString(36)+(no++).toString(36);
+const P=(t,x,y,o={})=>({id:id(),t,x,y,r:0,s:1,...o}),T=(t,...pts)=>({id:id(),t,pts});
+const N=(nom,but,perdu,dur,terrain,moi,claude,pieces,traits=[],o={})=>({id:id(),nom,but,perdu,dur,terrain,prop:!moi.length,notes:'',ajouts:[...moi.map(c=>({c,par:'toi'})),...claude.map(c=>({c,par:'claude'}))],sans:[],ici:{},plan:{pieces,traits},prix:{},mag:VIDE(),phases:TROIS(),apres:{txt:'',sec:0},...o});
+const base=(b=1)=>[P('camp',50,105),P('voiture',44,94),P('voiture',56,94),...(b?[P('trou',80,92),P('bull',68,96)]:[])];
+/* Un événement s'écrit [genre, texte, secondes] ; une phase [nom, minutes, cubes poussés, condition, événements] */
+const PH=(nom,min,cubes,fin,...e)=>({id:id(),nom,min,cubes,fin,note:'',evts:e.map(([t,txt,sec])=>({id:id(),t,txt,...(sec&&{sec})}))});
+const DEROULES={
+'La première tour':()=>[PH('Découverte',.5,0,'Un joueur roule vers la tour.',['evt','On voit le château sous son dôme, et le laser qui part de la tour en bois.'],['action','Prendre la voiture : une par joueur.']),
+ PH('Casser la tour',3,0,'Le dernier pilier de la tour casse.',['action','Sauter de la rampe et taper la tour, couche par couche.'],['ennemi','Des archers tirent depuis le château.'],['evt','La tour tombe, le laser s’éteint et le dôme éclate.']),
+ PH('Casser le château',4,0,'Le château est par terre.',['action','Passer par les rampes fixes et casser le petit château.'],['evt','Une voiture coincée est remise un peu en arrière.'],['fin','Niveau gagné.'])],
+'Les deux tours':()=>[PH('La première tour',3,0,'La première tour tombe.',['action','Sauter de la rampe fixe pour casser la première tour.'],['evt','Son laser s’éteint, le dôme tient encore.']),
+ PH('Le trou s’ouvre',.25,0,'Un joueur ouvre le magasin.',['cine','Le sol tremble et le trou noir s’ouvre.',7],['magasin','Le magasin est débloqué : « Appuie sur B ».']),
+ PH('Le bulldozer arrive',.25,0,'Le colis est ouvert.',['magasin','On prend le bulldozer, il est gratuit.'],['cine','Un avion largue un énorme colis qui s’ouvre. Il a sa propre musique.',15]),
+ PH('Récolter les débris',5,2000,'Assez de cubes pour la petite rampe mobile.',['action','Pousser les débris de la tour dans le trou avec le petit bulldozer.'],['ennemi','Des archers apparaissent sur le chemin du trou : les voitures leur roulent dessus.']),
+ PH('La rampe mobile',.25,0,'La rampe est au camp.',['magasin','On achète la petite rampe mobile.'],['cine','Un avion la largue, comme le bulldozer.',13]),
+ PH('La deuxième tour',3,0,'La deuxième tour tombe.',['action','Une voiture tire la rampe, une autre saute dessus.'],['evt','Le dernier laser s’éteint et le dôme éclate.']),
+ PH('Le château',4,0,'Le château est par terre.',['action','Sauter par-dessus les murailles et tout casser.'],['fin','Niveau gagné.'])],
+'La rivière':()=>[PH('Franchir la rivière',2,0,'Une voiture est passée de l’autre côté.',['cine','La caméra survole la rivière et les quatre tours.',8],['action','Prendre son élan et sauter avec la rampe permanente.'],['evt','Une voiture tombée à l’eau revient au camp.']),
+ PH('Les deux premières tours',4,2500,'Deux tours sont tombées.',['action','Casser deux tours et pousser leurs débris.'],['magasin','Le gros bulldozer est en vente.']),
+ PH('Les premiers cavaliers',2,0,'La vague est passée.',['cine','Les cavaliers sortent du château.',6],['ennemi','Première vague de cavaliers : on les écrase.']),
+ PH('Les deux dernières tours',4,0,'Les quatre tours sont tombées.',['action','Casser les deux dernières tours.'],['evt','Le dôme éclate.']),
+ PH('Le château',4,0,'Le château est par terre.',['fin','Niveau gagné.'])],
+'Sous les flèches':()=>[PH('S’approcher à couvert',2,0,'La première tour tombe.',['action','Rouler derrière les arbres pour éviter les flèches.'],['ennemi','Des archers sur chaque tour.']),
+ PH('S’équiper',5,6500,'Le blindage est acheté.',['action','Pousser les débris pendant que les autres occupent les archers.'],['magasin','Blindage et plaques latérales au magasin.']),
+ PH('Les tours qui restent',5,0,'Les cinq tours sont tombées.',['ennemi','Une vague de cavaliers arrive au milieu.'],['evt','Le dôme éclate.']),
+ PH('Le château',4,0,'Le château est par terre.',['fin','Niveau gagné.'])],
+'La grue arrive':()=>[PH('La grue',.5,0,'La grue est au camp.',['cine','L’avion largue la grue en pièces, elle se monte toute seule.',14]),
+ PH('Les tours en bois',4,3000,'Les deux tours en bois sont tombées.',['action','Poser une grande rampe avec la grue, puis sauter.'],['magasin','Le booster est en vente.'],['evt','Le dôme éclate.']),
+ PH('Les tours en pierre',5,0,'Les trois tours en pierre sont tombées.',['action','Leur pied est incassable : il faut taper plus haut, avec le booster.']),
+ PH('Le château',4,0,'Le château est par terre.',['fin','Niveau gagné.'])],
+'La corne de brume':()=>[PH('Le calme',3,2000,'La première tour tombe.',['action','Casser une tour et pousser les débris.'],['magasin','Le chasse-neige est en vente.']),
+ PH('La corne',2,0,'La première vague est passée.',['cine','La corne sonne, on voit la bannière du camp puis les cavaliers au loin.',8],['ennemi','Les cavaliers foncent sur la bannière.']),
+ PH('Tenir et casser',6,4000,'Toutes les tours sont tombées.',['ennemi','Une vague toutes les deux minutes, de plus en plus grosse.'],['action','Une partie de l’équipe défend, l’autre casse.']),
+ PH('Le château',4,0,'Le château est par terre.',['fin','Niveau gagné.'])],
+'Feu et glace':()=>[PH('Première flèche de glace',3,3500,'La tour en bois tombe.',['ennemi','Archers de glace d’un côté, archers de feu de l’autre.'],['magasin','Propulseurs d’air au magasin.'],['evt','Le dôme éclate.']),
+ PH('Le boulet de feu',5,0,'Deux tours en pierre sont tombées.',['cine','Le château lance son premier boulet, au ralenti.',8],['evt','Une rampe laissée 30 secondes au même endroit est visée.']),
+ PH('Dernières tours',4,0,'Toutes les tours sont tombées.',['action','Utiliser la rampe vrillée.']),
+ PH('Le château',5,0,'Le château est par terre.',['fin','Niveau gagné.'])],
+'La voiture piégée':()=>[PH('Ouvrir la voie',4,9000,'Les tours en bois sont tombées.',['action','Casser les tours en bois et pousser les débris.'],['evt','Le dôme éclate.'],['magasin','La voiture piégée est en vente.']),
+ PH('Premier BOUM',2,0,'Une tour blindée explose.',['cine','Le gros bouton rouge arrive dans la voiture.',7],['action','L’un conduit, son passager appuie.']),
+ PH('Les tours blindées',7,0,'Les tours du château sont tombées.',['ennemi','Des charrettes d’archers tournent autour des joueurs.']),
+ PH('Le château',4,0,'Le château est par terre.',['fin','Niveau gagné.'])],
+'L’escorte':()=>[PH('Nettoyer la route',5,4500,'Les deux tours en pierre sont tombées.',['action','Dégager le chemin du bélier.'],['magasin','Leurre et améliorations du bélier.']),
+ PH('Le bélier part',.5,0,'Le bélier démarre.',['cine','Le bélier sort du camp, la porte se ferme.',10]),
+ PH('L’escorte',5,0,'Le bélier touche la porte.',['action','Se relayer avec le leurre pour attirer les flèches.'],['ennemi','Archers, cavaliers et charrettes visent le bélier.']),
+ PH('La porte',2,0,'La porte cède.',['cine','La porte explose au ralenti.',6],['fin','Niveau gagné.'])],
+'Le roi':()=>[PH('L’assaut',6,0,'La tour en bois est tombée.',['cine','L’orage éclate au-dessus du plus grand château.',10],['action','Franchir la rivière et casser les tours.'],['evt','Le dôme éclate.']),
+ PH('Le donjon',6,0,'Le donjon s’écroule.',['ennemi','Tous les ennemis à la fois.'],['action','Bélier, voiture piégée et rampes ensemble.']),
+ PH('Le roi s’enfuit',2,0,'Le roi est rattrapé.',['cine','Le roi est éjecté des ruines, se relève et détale.',8],['action','Lui courir après, à pied ou en voiture.'],['fin','Jeu terminé, confettis.'])]};
+const TROIS=()=>[PH('Début',2,0,''),PH('Milieu',5,0,''),PH('Fin',3,0,'',['fin','Niveau gagné.'])];
+const VIDE=()=>({ouvert:true,quand:'',garde:true,note:''});
+/* Un planning de la première version : tout est gardé, on ajoute le magasin, le déroulé et les règles décidées depuis */
+function migre(d){const L=d.niveaux,par=nom=>L.find(n=>n.nom.trim()==nom);
+ const met=(c,nom,par2,x={})=>{const n=par(nom);if(!n||!d.cartes[c])return;const la=L.filter(m=>m.ajouts.some(a=>a.c==c));if(la.some(m=>m.ajouts.some(a=>a.c==c&&a.par=='toi')))return;if(d.cartes[c].reste)la.forEach(m=>m.ajouts=m.ajouts.filter(a=>a.c!=c));if(!n.ajouts.some(a=>a.c==c))n.ajouts.push({c,par:par2});if(x.ici&&!n.ici[c])n.ici[c]=x.ici;if(x.prix)n.prix[c]=x.prix;if(x.p&&!n.plan.pieces.some(o=>o.t==x.p.t))n.plan.pieces.push(x.p)};
+ if(d.cartes.petitchateau)d.cartes.petitchateau.etat='jeu';
+ for(const c of['tourbois','pont','bull','remorque','couleurs','trou'])if(d.cartes[c])for(const k of['n','d','etat','prix','vendu','besoin'])if(CARTES[c][k]!==undefined)d.cartes[c][k]=structuredClone(CARTES[c][k]);
+ if(d.cartes.croix){delete d.cartes.croix;(d.retirees??=[]).push('croix');L.forEach(n=>{n.ajouts=n.ajouts.filter(a=>a.c!='croix');n.sans=n.sans.filter(c=>c!='croix')})}
+ L.forEach((n,i)=>{n.phases=(DEROULES[n.nom.trim()]||TROIS)();n.mag=VIDE();n.mag.ouvert=i>0});
+ met('dome','La première tour','toi');met('archers','La première tour','toi',{ici:'Sur les tours du château.'});
+ const deux=par('Les deux tours');if(deux){deux.mag.quand='Le trou s’ouvre, une fois la première tour tombée.';for(const o of deux.plan.pieces){if(o.t=='cavaliers'){o.t='archer';o.x=70;o.y=84;o.r=0}if(o.t=='trou'&&o.x<50){o.x=88;o.y=76}}if(deux.ici.trou?.startsWith('Ajouté pour'))deux.ici.trou='Plus loin et plus à droite, avec des archers sur le chemin.'}
+ met('bull','Les deux tours','toi');met('remorque','Les deux tours','toi',{p:P('remorque',32,94)});met('avion','Les deux tours','toi',{p:P('colis',18,90)});met('archersol','Les deux tours','toi');
+ met('cavaliers','La rivière','toi',{ici:'Première vague.',p:P('cavaliers',90,14,{r:20})});met('bullgrand','La rivière','claude',{prix:'2500'});
+ met('blindage','Sous les flèches','claude',{prix:'1500 / 3000'});met('bullplaques','Sous les flèches','claude',{prix:'2000'});met('booster','La grue arrive','claude',{prix:'3000'});met('lame','La corne de brume','claude',{prix:'2000 / 4000'});met('air','Feu et glace','claude',{prix:'3500'});met('bombe','La voiture piégée','claude',{prix:'1000'});met('charge','La voiture piégée','claude',{prix:'3000 / 5000'});met('leurre','L’escorte','claude',{prix:'1000'});met('belierfort','L’escorte','claude',{prix:'2000'});met('belierrapide','L’escorte','claude',{prix:'1500'});
+ return d}
+
+/* ---------- État, annuler, sauvegarde automatique ---------- */
+let S,avant,passe=[],futur=[],vue='planche';
+function valide(d){if(d?.format!='planche-chateau'||!Array.isArray(d.niveaux)||!d.cartes||typeof d.cartes!='object')throw 0;
+ const txt=v=>typeof v=='string'?v:'',nb=(v,a,b,s)=>Number.isFinite(+v)?Math.min(b,Math.max(a,+v)):s,cartes={};
+ for(const[k,c]of Object.entries(d.cartes))if(c&&txt(c.n))cartes[k]={f:FAM[c.f]?c.f:'regles',n:c.n,d:txt(c.d),etat:['jeu','bientot','neuf'].includes(c.etat)?c.etat:'neuf',reste:c.reste!==false,par:txt(c.par)||'toi',...(txt(c.prix)&&{prix:c.prix}),...(c.vendu&&{vendu:true}),...((PIECES[c.piece]||c.piece=='riviere')&&{piece:c.piece}),...(Array.isArray(c.besoin)&&{besoin:c.besoin.filter(b=>typeof b=='string')})};
+ for(const[k,c]of Object.entries(CARTES))if(!(k in cartes)&&!(d.retirees||[]).includes(k))cartes[k]=structuredClone(c);
+ const sortie={format:'planche-chateau',version:2,general:txt(d.general),parCube:nb(d.parCube,.1,1000,1),titre:txt(d.titre),retirees:(d.retirees||[]).filter(r=>typeof r=='string'),cartes,niveaux:d.niveaux.map(n=>({id:txt(n.id)||id(),nom:txt(n.nom),but:txt(n.but),perdu:txt(n.perdu),dur:nb(n.dur,1,5,1),terrain:nb(n.terrain,100,600,240),prop:!!n.prop,notes:txt(n.notes),ajouts:(n.ajouts||[]).filter(a=>cartes[a?.c]).map(a=>({c:a.c,par:a.par=='claude'?'claude':'toi'})),sans:(n.sans||[]).filter(c=>cartes[c]),ici:Object.fromEntries(Object.entries(n.ici||{}).filter(([k,v])=>cartes[k]&&txt(v))),prix:Object.fromEntries(Object.entries(n.prix||{}).filter(([k,v])=>cartes[k]&&typeof v=='string')),mag:{ouvert:n.mag?.ouvert!==false,quand:txt(n.mag?.quand),garde:n.mag?.garde!==false,note:txt(n.mag?.note)},apres:{txt:txt(n.apres?.txt),sec:nb(n.apres?.sec,0,3600,0)},
+  phases:(Array.isArray(n.phases)?n.phases:[]).map(p=>({id:txt(p.id)||id(),nom:txt(p.nom),min:nb(p.min,0,600,1),cubes:nb(p.cubes,0,1e7,0),fin:txt(p.fin),note:txt(p.note),evts:(p.evts||[]).filter(e=>EV[e?.t]).map(e=>({id:txt(e.id)||id(),t:e.t,txt:txt(e.txt),...(e.sec&&{sec:nb(e.sec,0,3600,0)})}))})),
+  plan:{pieces:(n.plan?.pieces||[]).filter(o=>PIECES[o?.t]).map(o=>({id:txt(o.id)||id(),t:o.t,x:nb(o.x,0,100,50),y:nb(o.y,0,115,57),r:nb(o.r,-360,360,0),s:nb(o.s,.3,3,1),...(o.n!=null&&{n:nb(o.n,0,7,4)}),...(txt(o.txt)&&{txt:o.txt})})),traits:(n.plan?.traits||[]).filter(t=>TRAITS[t?.t]&&Array.isArray(t.pts)&&t.pts.length>1).map(t=>({id:txt(t.id)||id(),t:t.t,pts:t.pts.map(q=>[nb(q?.[0],-10,110,0),nb(q?.[1],-10,125,0)])}))}}))};return(d.version||1)<2?migre(sortie):sortie}
+const range=()=>{avant=JSON.stringify(S);noter()};
+function fait(redessine=true){const j=JSON.stringify(S);if(j!=avant){passe.push(avant);if(passe.length>150)passe.shift();futur=[];range()}if(redessine)tout();boutons()}
+function va(de,vers){if(!de.length)return;vers.push(avant);S=JSON.parse(de.pop());range();tout();if($('dplan').open&&!niv(edit.n))$('dplan').close()}
+const boutons=()=>{$('annuler').disabled=!passe.length;$('refaire').disabled=!futur.length};
+let minuteur;function mot(t,annule){$('mot').innerHTML=E(t)+(annule?'<button id="motA">Annuler</button>':'');$('mot').hidden=false;const h=[...document.querySelectorAll('dialog[open]')].pop()||document.body;h.append($('mot'));if(annule)$('motA').onclick=()=>{va(passe,futur);$('mot').hidden=true};clearTimeout(minuteur);minuteur=setTimeout(()=>$('mot').hidden=true,6000)}
+
+/* ---------- Les règles de la planche ---------- */
+const niv=i=>S.niveaux.find(n=>n.id==i),ou=c=>S.niveaux.flatMap((n,i)=>n.ajouts.some(a=>a.c==c)?[i]:[]);
+const herite=i=>{const moi=new Set(S.niveaux[i].ajouts.map(a=>a.c));return[...new Set(S.niveaux.slice(0,i).flatMap(n=>n.ajouts.map(a=>a.c)))].filter(c=>S.cartes[c].reste&&!moi.has(c))};
+const actifs=i=>[...S.niveaux[i].ajouts.map(a=>a.c),...herite(i).filter(c=>!S.niveaux[i].sans.includes(c))];
+function placer(c,i,de){const n=S.niveaux[i],k=S.cartes[c],av=ou(c);if(n.ajouts.some(a=>a.c==c))return mot(`« ${k.n} » est déjà dans ce niveau.`);
+ const src=k.reste?av:de!=null?[de]:[];src.forEach(j=>S.niveaux[j].ajouts=S.niveaux[j].ajouts.filter(a=>a.c!=c));
+ n.ajouts.push({c,par:'toi'});if(k.reste)S.niveaux.forEach(m=>m.sans=m.sans.filter(x=>x!=c));fait();
+ mot(src.length?`« ${k.n} » passe du niveau ${src[0]+1} au niveau ${i+1}.`:`« ${k.n} » arrive au niveau ${i+1}.`,true)}
+function oter(c,i){S.niveaux[i].ajouts=S.niveaux[i].ajouts.filter(a=>a.c!=c);fait();mot(`« ${S.cartes[c].n} » retourne dans la réserve.`,true)}
+const basculer=(c,i)=>{const s=S.niveaux[i].sans;s.includes(c)?s.splice(s.indexOf(c),1):s.push(c);fait()};
+function alertes(i){const n=S.niveaux[i],a=actifs(i),r=[],pl=new Set([...n.plan.pieces.map(p=>p.t),...n.plan.traits.map(t=>t.t)]),nom=c=>S.cartes[c]?.n;
+ for(const c of a)for(const b of S.cartes[c].besoin||[])if(S.cartes[b]&&!a.includes(b))r.push(`« ${nom(c)} » a besoin de « ${nom(b)} », absent ici.`);
+ if(pl.has('pont'))pl.add('rampe');const vus=pl.has('pont')&&!n.plan.pieces.some(p=>p.t=='rampe');
+ for(const{c}of n.ajouts){const p=S.cartes[c].piece;if(p&&!pl.has(p))r.push(`« ${nom(c)} » n’est pas encore sur le plan.`)}
+ for(const p of pl){if(['foret','boue','rocher','boost'].includes(p)||p=='pont'&&a.includes('rampe')||p=='rampe'&&vus)continue;const cs=Object.keys(S.cartes).filter(c=>S.cartes[c].piece==p);if(cs.length&&!cs.some(c=>a.includes(c)))r.push(`Le plan montre « ${PIECES[p]?.[0]||TRAITS[p]} », mais la carte n’est pas dans le niveau.`)}
+ const nv=n.ajouts.filter(x=>S.cartes[x.c].f!='chateau').length;if(nv>6)r.push(`${nv} nouveautés d’un coup, c’est beaucoup pour un joueur.`);
+ const b=bilan(i);if(b.neufs.length&&!n.mag.ouvert)r.push('Il y a des objets à vendre, mais le magasin est fermé.');if(n.mag.ouvert&&b.manque>0)r.push(`Il manque ${F(b.manque)} pièces dans le déroulé pour tout acheter.`);return r}
+/* ---------- L'argent et le temps ---------- */
+const F=v=>Math.round(v).toLocaleString('fr-FR'),H=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?`${h} h ${String(m).padStart(2,'0')}`:`${m}:${x}`};
+const vendu=c=>S.cartes[c].f=='plus'||S.cartes[c].vendu,prixTxt=(n,c)=>n.prix[c]??S.cartes[c].prix??'',prix=(n,c)=>prixTxt(n,c).split('/').map(v=>parseInt(v.replace(/[^0-9]/g,''))).filter(v=>v>=0);
+const cineDe=p=>p.evts.reduce((a,e)=>a+(e.t=='cine'?e.sec||0:0),0),dureeP=p=>p.min*60+cineDe(p),duree=n=>n.phases.reduce((a,p)=>a+dureeP(p),0);
+function bilan(i){const n=S.niveaux[i],neufs=n.ajouts.map(a=>a.c).filter(vendu),anciens=herite(i).filter(c=>vendu(c)&&!n.sans.includes(c)),etapes=[];let cumul=0;
+ for(const c of[...neufs,...(n.mag.garde?[]:anciens)])prix(n,c).forEach((p,k,l)=>etapes.push({c,nom:S.cartes[c].n+(l.length>1?` ${k+1}`:''),prix:p,cumul:cumul+=p}));
+ let t=0,or=0;const ph=n.phases.map(p=>{const x={p,t,or,d:dureeP(p),g:p.cubes*S.parCube};t+=x.d;or+=x.g;return x});
+ for(const e of etapes){const x=ph.find(x=>e.cumul<=x.or+x.g&&(e.cumul>x.or||e.cumul==0));e.phase=x?.p.nom;e.quand=e.cumul==0?null:x?x.t+x.d*(e.cumul-x.or)/x.g:NaN}
+ const compte=t=>n.plan.pieces.filter(p=>p.t==t).length,tours=compte('tourbois')*DEBRIS.tourbois+compte('tourpierre')*DEBRIS.tourpierre,chateau=DCHAT[n.ajouts.map(a=>a.c).find(c=>DCHAT[c])]||0;
+ return{neufs,anciens,etapes,total:cumul,cubes:Math.ceil(cumul/S.parCube),gagne:or,pousse:n.phases.reduce((a,p)=>a+p.cubes,0),manque:cumul-or,ph,temps:t,tours,chateau}}
+
+/* ---------- Affichage ---------- */
+const etat=c=>c.etat=='neuf'?'<span class="tag neuf">à construire</span>':c.etat=='bientot'?'<span class="tag">en cours</span>':'';
+function carte(c,i,par){const k=S.cartes[c],note=i!=null&&S.niveaux[i].ici[c],o=i==null?ou(c):[];
+ return`<div class="carte" draggable="true" tabindex="0" role="button" data-c="${E(c)}" ${i!=null?`data-i="${i}"`:''}>${icone(k,c)}<div class="txt"><b>${E(k.n)}</b>${note?`<small>${E(note)}</small>`:''}${i==null&&o.length?`<small>Niveau ${o.map(x=>x+1).join(', ')}</small>`:''}${i!=null&&vendu(c)?`<small>Au magasin : ${prix(S.niveaux[i],c).join()=='0'?'gratuit':E(prixTxt(S.niveaux[i],c)||'prix à fixer')+' pièces'}</small>`:''}${etat(k)}${par=='claude'?' <span class="tag claude">idée de Claude</span>':''}</div>${i==null?`<button data-a="vers" title="Mettre dans un niveau" aria-label="Mettre ${E(k.n)} dans un niveau">+</button>`:`<button data-a="oter" title="Retirer de ce niveau" aria-label="Retirer ${E(k.n)}">×</button>`}</div>`}
+function reserve(){const q=$('cherche').value.toLowerCase(),f=$('filtre').value;
+ $('liste').innerHTML=Object.entries(FAM).map(([k,[n,col]])=>{const l=Object.keys(S.cartes).filter(c=>{const x=S.cartes[c];return x.f==k&&(x.n+' '+x.d).toLowerCase().includes(q)&&(f=='tout'||(f=='libre'?!ou(c).length:x.etat=='neuf'))});return l.length?`<h3><i style="background:${col}"></i>${n}</h3>`+l.map(c=>carte(c)).join(''):''}).join('')||'<p>Aucune carte ne correspond.</p>'}
+const TAILLES={150:'Tout petit (150 m)',180:'Petit (180 m)',220:'Moyen (220 m)',240:'Moyen (240 m)',280:'Grand (280 m)',300:'Grand (300 m)',340:'Très grand (340 m)',360:'Très grand (360 m)',380:'Immense (380 m)',420:'Immense (420 m)'};
+const frise=(n,max)=>{const t=duree(n)||1;return n.phases.map((p,k)=>`<i class="${cineDe(p)?'cine':''}" data-ph="${k}" title="${E(p.nom)} : ${H(dureeP(p))}" style="flex:${Math.max(.02,dureeP(p)/t)} 1 0">${max?`<b>${E(p.nom)}</b>${H(dureeP(p))}`:''}</i>`).join('')};
+function bref(n,i){const b=bilan(i);return`<button class="mini" data-a="deroule"><b><span>Déroulé</span><span>${H(b.temps)}</span></b><span class="frise">${frise(n)}</span><small>${n.phases.length} phase${n.phases.length>1?'s':''}, ${n.phases.flatMap(p=>p.evts).filter(e=>e.t=='cine').length} cinématique(s)</small></button>
+<button class="mini" data-a="magasin"><b><span>Magasin</span><span>${n.mag.ouvert?F(b.cubes)+' cubes':'fermé'}</span></b><small>${n.mag.ouvert?(b.neufs.length?'Nouveau : '+b.neufs.map(c=>E(S.cartes[c].n)).join(', '):'Rien de nouveau à vendre.'):'Pas de magasin dans ce niveau.'}</small></button>`}
+function niveau(n,i){const h=herite(i),al=alertes(i);return`<section class="niv" data-n="${E(n.id)}" data-i="${i}">
+<div class="tete"><span class="num">${i+1}</span><input data-k="nom" value="${E(n.nom)}" aria-label="Nom du niveau ${i+1}"><button class="nu" data-a="gauche" title="Avancer ce niveau" aria-label="Déplacer à gauche" ${i?'':'disabled'}>◀</button><button class="nu" data-a="droite" title="Reculer ce niveau" aria-label="Déplacer à droite" ${i<S.niveaux.length-1?'':'disabled'}>▶</button></div>
+${n.prop?'<div class="prop">Proposition de Claude<button class="nu" data-a="garder">Je garde</button></div>':''}
+<button class="vue" data-a="plan" aria-label="Modifier le plan du niveau ${i+1}"><svg viewBox="0 0 100 115">${dessinPlan(n.plan,null,actifs(i).includes('dome'))}</svg><span>Modifier le plan</span></button>
+<div class="corps">${bref(n,i)}<label>But du niveau<textarea data-k="but" rows="2">${E(n.but)}</textarea></label>
+<h3>Nouveau dans ce niveau</h3><div class="depot">${n.ajouts.map(a=>carte(a.c,i,n.prop?'':a.par)).join('')||'<p>Dépose des cartes ici.</p>'}</div>
+${h.length?`<h3>Toujours là</h3><div class="puces">${h.map(c=>{const non=n.sans.includes(c),k=S.cartes[c];return`<span class="puce ${non?'non':''}" data-c="${E(c)}" style="border-color:${FAM[k.f][1]}"><button data-a="lire">${E(k.n)}${n.ici[c]?' : '+E(n.ici[c]):''}</button><button data-a="bascule" title="${non?'Remettre':'Pas dans ce niveau'}" aria-label="${non?'Remettre':'Enlever'} ${E(k.n)}">${non?'+':'×'}</button></span>`}).join('')}</div>`:''}
+${al.length?`<details class="alerte"><summary>${al.length} chose${al.length>1?'s':''} à vérifier</summary><ul>${al.map(a=>`<li>${E(a)}</li>`).join('')}</ul></details>`:''}
+<div class="deux"><label>Difficulté<select data-k="dur">${['Très facile','Facile','Moyen','Difficile','Très difficile'].map((t,k)=>`<option value="${k+1}" ${n.dur==k+1?'selected':''}>${t}</option>`).join('')}</select></label>
+<label>Largeur du terrain<select data-k="terrain">${Object.entries(TAILLES[n.terrain]?TAILLES:{...TAILLES,[n.terrain]:n.terrain+' m'}).map(([v,t])=>`<option value="${v}" ${n.terrain==v?'selected':''}>${t}</option>`).join('')}</select></label></div>
+<label>On perd si…<textarea data-k="perdu" rows="1" placeholder="On ne peut pas perdre">${E(n.perdu)}</textarea></label>
+<label>Notes pour Claude<textarea data-k="notes" rows="2" placeholder="Tout ce qui ne rentre pas dans une carte">${E(n.notes)}</textarea></label>
+<div class="pied"><button data-a="copier">Dupliquer</button><button data-a="suppr">Supprimer</button></div></div></section>`}
+function planche(){$('planche').innerHTML=S.niveaux.map(niveau).join('')+'<button class="plus" data-a="nouveau">Ajouter un niveau</button>'}
+function tableau(){const L=S.niveaux,A=L.map((_,i)=>[new Set(L[i].ajouts.map(a=>a.c)),new Set(herite(i))]);
+ $('tableau').innerHTML=`<table><thead><tr><th>Clique une case pour ajouter ou enlever. La case pleine dit où la mécanique arrive, le rond qu’elle est toujours là.</th>${L.map((n,i)=>`<th><b>${i+1}</b>${E(n.nom)}</th>`).join('')}</tr></thead><tbody>${Object.entries(FAM).map(([f,[t,col]])=>`<tr class="fam"><th>${t}</th>${L.map(()=>'<td></td>').join('')}</tr>`+Object.keys(S.cartes).filter(c=>S.cartes[c].f==f).map(c=>`<tr><th><button class="nu" data-a="lire" data-c="${E(c)}">${E(S.cartes[c].n)}</button></th>${L.map((n,i)=>{const neuf=A[i][0].has(c),h=A[i][1].has(c),non=h&&n.sans.includes(c);return`<td><button data-a="case" data-c="${E(c)}" data-i="${i}" aria-label="${E(S.cartes[c].n)}, niveau ${i+1} : ${neuf?'nouveau':non?'enlevé':h?'présent':'absent'}">${neuf?`<span class="n" style="background:${col}">${S.cartes[c].reste?'arrive':'ici'}</span>`:non?'<span class="x">sans</span>':h?`<span class="h" style="background:${col}"></span>`:''}</button></td>`}).join('')}</tr>`).join('')).join('')}</tbody></table>`}
+/* ---------- Vues sur tout le jeu ---------- */
+function deroule(){let t=0;const max=Math.max(1,...S.niveaux.map(duree)),tot=S.niveaux.reduce((a,n,i)=>a+duree(n)+(i<S.niveaux.length-1?n.apres.sec:0),0);
+ $('deroule').innerHTML=`<h2>Tout le jeu dure environ ${H(tot)}</h2><p>Chaque barre est un niveau, découpé en phases. Un trait noir dessous signale une cinématique. Clique une phase pour la changer ou la commenter.</p>`+S.niveaux.map((n,i)=>{const d=duree(n),h=`<div class="rang" data-i="${i}"><button data-a="deroule"><b>${i+1}. ${E(n.nom)}</b><small>commence à ${H(t)}</small></button><div class="frise grande" style="width:${Math.max(6,d/max*100)}%">${frise(n,1)}</div><div><b>${H(d)}</b><br><small>${n.phases.filter(p=>p.note).length} commentaire(s)</small></div></div>`;t+=d;
+ const e=i<S.niveaux.length-1?`<div class="entre" data-i="${i}"><span>Entre ${i+1} et ${i+2}</span><input data-k="apres.txt" value="${E(n.apres.txt)}" placeholder="Que se passe-t-il entre les deux niveaux ?" aria-label="Transition après le niveau ${i+1}"><label><input type="number" min="0" data-k="apres.sec" value="${n.apres.sec}" aria-label="Durée en secondes">secondes</label></div>`:'';t+=n.apres.sec;return h+e}).join('')}
+function magasins(){const B=S.niveaux.map((_,i)=>bilan(i)),max=Math.max(1,...B.map(b=>Math.max(b.cubes,b.tours)));
+ $('magasins').innerHTML=`<h2>Le magasin, niveau par niveau</h2><p>La barre jaune montre les cubes à pousser pour tout acheter, comparés aux débris que les tours laissent au sol. Elle devient orange quand il n’y en a pas assez.</p><label style="display:inline-flex;gap:8px;align-items:center">Un cube poussé dans le trou rapporte<input type="number" id="parCube" min="0.1" step="0.1" value="${S.parCube}" style="width:90px">pièce(s)</label>`+S.niveaux.map((n,i)=>{const b=B[i];return`<div class="rang" data-i="${i}" style="border-top:1px solid var(--ligne)"><button data-a="magasin"><b>${i+1}. ${E(n.nom)}</b><small>${n.mag.ouvert?b.neufs.length+' nouvel objet'.replace('nouvel objet',b.neufs.length>1?'nouveaux objets':'nouvel objet'):'magasin fermé'}</small></button><div>${n.mag.ouvert?`<div class="jauge" style="width:${Math.max(3,Math.max(b.tours,b.cubes)/max*100)}%"><i class="${b.cubes>b.tours?'trop':''}" style="width:${Math.min(100,b.cubes/Math.max(1,b.tours)*100)}%"></i></div>${b.neufs.map(c=>`${E(S.cartes[c].n)} (${prix(n,c).join()=='0'?'gratuit':E(prixTxt(n,c)||'?')})`).join(', ')||'Rien de nouveau'}<br><small>${F(b.cubes)} cubes à pousser, environ ${F(b.tours)} laissés par les tours</small>`:'<small>Pas de magasin.</small>'}</div><div><b>${F(b.total)}</b> pièces</div></div>`}).join('')}
+function carnet(){const l=S.niveaux.flatMap((n,i)=>[n.notes&&[i,'plan','Niveau '+(i+1),n.notes],...n.phases.map(p=>p.note&&[i,'deroule',`Niveau ${i+1}, phase « ${p.nom} »`,p.note]),n.mag.note&&[i,'magasin',`Niveau ${i+1}, magasin`,n.mag.note]].filter(Boolean));
+ $('carnet').innerHTML=`<h2>Mot à Claude</h2><p>Écris ici tout ce qui concerne le jeu en général. Claude le lira quand tu publieras.</p><textarea id="general" aria-label="Commentaires généraux" placeholder="Par exemple : je veux que chaque niveau dure environ dix minutes…">${E(S.general)}</textarea><h2 style="margin-top:26px">Tes autres commentaires</h2>${l.map(([i,a,t,x])=>`<button class="note" data-a="${a}" data-i="${i}"><b>${E(t)}</b>${E(x)}</button>`).join('')||'<p>Aucun pour l’instant. Tu peux commenter chaque niveau, chaque phase et chaque magasin.</p>'}`}
+const VUES={planche:['v1','planche',()=>planche()],tableau:['v2','tableau',()=>tableau()],deroule:['v3','deroule',()=>deroule()],magasins:['v4','magasins',()=>magasins()],carnet:['v5','carnet',()=>carnet()]};
+function tout(){if(document.activeElement!=$('titre'))$('titre').value=S.titre;reserve();VUES[vue][2]();for(const[k,[b,z]]of Object.entries(VUES)){$(z).hidden=k!=vue;$(b).setAttribute('aria-pressed',k==vue)}document.querySelector('aside').hidden=!['planche','tableau'].includes(vue);if($('dplan').open&&niv(edit.n))rendNiv();boutons()}
+
+/* ---------- Fiche d'une carte ---------- */
+const modale=h=>{document.body.append($('mot'));$('dcarte').innerHTML=h;$('dcarte').showModal()};
+function fiche(c,i,apres){const neuve=!c,k=c?S.cartes[c]:C('regles','','','neuf',{par:'toi'}),d=$('dcarte');
+ modale(`<form class="form" method="dialog"><h2>${neuve?'Nouvelle carte':E(k.n)}</h2>
+<label>Nom<input id="cn" required value="${E(k.n)}"></label><label>Comment ça marche<textarea id="cd" rows="3">${E(k.d)}</textarea></label>
+<div class="deux"><label>Famille<select id="cf">${Object.entries(FAM).map(([f,[t]])=>`<option value="${f}" ${f==k.f?'selected':''}>${t}</option>`).join('')}</select></label><label>Prix en pièces<input id="cp" value="${E(k.prix)}" placeholder="Gratuit"></label></div>
+<label class="li"><input type="checkbox" id="cr" ${k.reste?'checked':''}>Une fois arrivée, elle reste dans les niveaux suivants</label>
+${i!=null?`<label>Réglage pour le niveau ${i+1} seulement<input id="ci" value="${E(S.niveaux[i].ici[c])}" placeholder="Par exemple : deux seulement"></label>`:''}<label class="li"><input type="checkbox" id="cv" ${k.vendu||k.f=='plus'||apres?'checked':''}>Elle s’achète au magasin</label>
+<p>${k.etat=='jeu'?'Existe déjà dans le jeu.':k.etat=='bientot'?'En cours d’ajout dans le jeu.':'N’existe pas encore : Claude devra la construire.'}</p>
+<div class="pied">${neuve?'':'<button type="button" id="cx">Supprimer la carte</button>'}<button type="button" id="cq" class="fin">Fermer</button><button class="fort">${neuve?'Créer':'Valider'}</button></div></form>`);
+ if(neuve)$('cn').focus();$('cq').onclick=()=>d.close();
+ if(!neuve)$('cx').onclick=()=>{delete S.cartes[c];(S.retirees??=[]).push(c);S.niveaux.forEach(n=>{n.ajouts=n.ajouts.filter(a=>a.c!=c);n.sans=n.sans.filter(x=>x!=c);delete n.ici[c]});d.close();fait();mot('Carte supprimée.',true)};
+ d.querySelector('form').onsubmit=e=>{e.preventDefault();const nom=$('cn').value.trim();if(!nom)return;const x=c||'perso-'+id();S.cartes[x]={...k,n:nom,d:$('cd').value.trim(),f:$('cf').value,prix:$('cp').value.trim(),reste:$('cr').checked,vendu:$('cv').checked};if(!$('cv').checked)delete S.cartes[x].vendu;if(!S.cartes[x].prix)delete S.cartes[x].prix;
+  if(S.cartes[x].reste)ou(x).slice(1).forEach(j=>S.niveaux[j].ajouts=S.niveaux[j].ajouts.filter(a=>a.c!=x));
+  if(i!=null){const v=$('ci').value.trim();v?S.niveaux[i].ici[c]=v:delete S.niveaux[i].ici[c]}
+  d.close();if(neuve){$('cherche').value='';$('filtre').value='tout'}fait();if(neuve){const el=document.querySelector(`#liste [data-c="${x}"]`);el?.scrollIntoView({block:'center'});apres?apres(x):mot('Carte créée. Glisse-la dans un niveau.')}}}
+function vers(c){const d=$('dcarte');modale(`<div class="form"><h2>Mettre « ${E(S.cartes[c].n)} » dans…</h2><div class="choix">${S.niveaux.map((n,i)=>`<button data-j="${i}">Niveau ${i+1} : ${E(n.nom)}</button>`).join('')}</div><div class="pied"><button id="cq" class="fin">Fermer</button></div></div>`);$('cq').onclick=()=>d.close();d.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{d.close();placer(c,+b.dataset.j)})}
+
+/* ---------- Éditeur de plan ---------- */
+const edit={n:null,sel:null,outil:null,onglet:'plan'},rang=()=>S.niveaux.findIndex(x=>x.id==edit.n);
+$('palette').innerHTML=`<h3>Dessiner</h3><div class="g">${Object.entries(TRAITS).map(([t,l])=>`<button data-t="${t}" aria-pressed="false"><svg viewBox="0 0 24 24" style="background:#7aa655;border-radius:5px;height:28px">${trait({t,pts:[[3,17],[10,8],[19,12]]})}</svg>${l}</button>`).join('')}</div><h3>Poser</h3><div class="g">${Object.keys(PIECES).map(t=>`<button data-piece="${t}">${t=='texte'?`<svg viewBox="-5 -5 10 10" style="background:#7aa655;border-radius:5px">${PIECES.texte[1]()}</svg>`:svgPiece(t,BOITE[t]||13)}${PIECES[t][0]}</button>`).join('')}</div>`;
+function ouvreNiv(n,onglet,ph){Object.assign(edit,{n,sel:null,outil:null,onglet});rendNiv();if(!$('dplan').open)$('dplan').showModal();if(ph!=null)document.querySelectorAll('.phase')[ph]?.scrollIntoView({inline:'center',block:'nearest'})}
+function rendNiv(){const i=rang(),n=S.niveaux[i],o=edit.onglet;
+ $('dplan').querySelector('.barre').innerHTML=`<h2>Niveau ${i+1} : ${E(n.nom)}</h2><div class="seg">${[['plan','Plan'],['magasin','Magasin'],['deroule','Déroulé']].map(([k,t])=>`<button data-o="${k}" aria-pressed="${k==o}">${t}</button>`).join('')}</div><button data-p="avant" ${i?'':'disabled'} aria-label="Niveau précédent">◀</button><button data-p="suivant" ${i<S.niveaux.length-1?'':'disabled'} aria-label="Niveau suivant">▶</button><button data-p="annuler">Annuler</button><button class="fort" data-p="fini">Terminé</button>`;
+ $('tplan').hidden=o!='plan';$('tmag').hidden=o!='magasin';$('tder').hidden=o!='deroule';if(o=='plan')rendPlan();if(o=='magasin')rendMag();if(o=='deroule')rendDer()}
+const image=c=>icone(S.cartes[c],c);
+/* Le magasin d'un niveau */
+function comptes(i){const b=bilan(i),n=S.niveaux[i],max=Math.max(b.total,b.gagne,1),min=b.ph.filter(x=>x.g).reduce((a,x)=>a+x.d,0)/60;let droite=0;
+ const ok=b.total<=b.gagne&&b.cubes<=b.tours,dit=b.cubes>b.tours?`Les tours ne laissent qu’environ ${F(b.tours)} cubes au sol : il en manque ${F(b.cubes-b.tours)}. Baisse un prix ou ajoute une tour.`:b.manque>0?`Le déroulé prévoit ${F(b.pousse)} cubes poussés : il manque ${F(b.manque)} pièces. Change « cubes poussés » dans une phase.`:b.total?`C’est cohérent : les tours laissent environ ${F(b.tours)} cubes, il en faut ${F(b.cubes)}.`:'Tout est gratuit dans ce niveau.';
+ return`<div class="chiffres"><div><b>${b.neufs.length}</b>objet${b.neufs.length>1?'s':''} à débloquer</div><div><b>${F(b.total)}</b>pièces pour tout acheter</div><div><b>${F(b.cubes)}</b>cubes à pousser</div><div><b>${F(b.tours)}</b>cubes laissés par les tours (estimé)</div>${min&&b.pousse?`<div><b>${F(b.pousse/min)}</b>cubes à pousser par minute</div>`:''}</div>
+ <p class="verdict ${ok?'':'non'}">${dit}</p>
+ ${b.total?`<div class="argent" aria-hidden="true">${b.ph.filter(x=>x.g).map(x=>`<i style="width:${x.g/max*100}%">${E(x.p.nom)} : +${F(x.g)}</i>`).join('')}</div><div class="reperes" style="height:${20*b.etapes.filter(e=>e.cumul).length+6}px">${b.etapes.filter(e=>e.cumul).map((e,k)=>`<span class="${e.cumul/max>.55?'g':''}" style="left:${e.cumul/max*100}%;top:${k*20}px">${E(e.nom)}, à ${F(e.cumul)} pièces${e.quand>=0?`, vers ${H(e.quand)}`:', jamais atteint'}</span>`).join('')}</div>`:''}`}
+function apercu(i){const n=S.niveaux[i],b=bilan(i),tard=S.niveaux.slice(i+1).flatMap((m,k)=>m.ajouts.filter(a=>vendu(a.c)&&!b.neufs.includes(a.c)&&!b.anciens.includes(a.c)).map(a=>[a.c,i+k+2])).slice(0,4);
+ const T=(c,cl,em)=>`<div class="tuile ${cl}">${image(c)}${E(S.cartes[c].n)}<em>${em}</em></div>`;
+ return`<div class="jeu"><h3><span>Magasin (B)</span><span>${F(b.gagne)} pièces</span></h3><div class="tuiles">${b.neufs.map(c=>T(c,'',prix(n,c).join()=='0'?'Gratuit':E(prixTxt(n,c)||'Prix ?'))).join('')}${b.anciens.map(c=>T(c,'acquis',n.mag.garde?'Déjà acquis':E(prixTxt(n,c)))).join('')}${tard.map(([c,k])=>T(c,'tard','Niveau '+k)).join('')}</div></div>`}
+function rendMag(){const i=rang(),n=S.niveaux[i],b=bilan(i);
+ if(!n.mag.ouvert){$('tmag').innerHTML='<h2 style="font-size:28px">Pas de magasin dans ce niveau</h2><p>Les joueurs font avec ce qu’ils ont au départ.</p><button class="fort" data-m="ouvrir">Ouvrir un magasin ici</button>';return}
+ $('tmag').innerHTML=`<div id="comptes">${comptes(i)}</div><div class="magasin"><div><h3 style="font-size:22px">En vente pour la première fois</h3>${b.neufs.map((c,k)=>`<div class="article" data-c="${E(c)}">${image(c)}<div><b>${E(S.cartes[c].n)}</b><small>${E(S.cartes[c].d)}</small></div><label><small>Prix en pièces</small><input data-prix="${E(c)}" value="${E(prixTxt(n,c))}" placeholder="0 = gratuit" aria-label="Prix de ${E(S.cartes[c].n)}"></label><label><small>Commentaire</small><input data-ici="${E(c)}" value="${E(n.ici[c])}" aria-label="Commentaire sur ${E(S.cartes[c].n)}"></label><div class="act"><button data-m="monter" ${k?'':'disabled'} title="Acheté plus tôt" aria-label="Acheté plus tôt">▲</button><button data-m="descendre" ${k<b.neufs.length-1?'':'disabled'} title="Acheté plus tard" aria-label="Acheté plus tard">▼</button><button data-m="retirer" title="Retirer du niveau" aria-label="Retirer">×</button></div></div>`).join('')||'<p>Rien de nouveau. Ajoute un objet, ou laisse les joueurs profiter de ce qu’ils ont.</p>'}
+ <p><small>Pour un objet en plusieurs étapes, sépare les prix par une barre : 1500 / 3000.</small></p><div class="pied"><button class="fort" data-m="ajouter">Ajouter un objet</button><button data-m="fermer">Fermer le magasin de ce niveau</button></div>
+ <div class="bloc"><label>Le magasin s’ouvre quand…<input data-m2="quand" value="${E(n.mag.quand)}" placeholder="Dès le début du niveau"></label><label class="li"><input type="checkbox" data-m2="garde" ${n.mag.garde?'checked':''}>Les achats des niveaux d’avant sont gardés</label><label>Commentaire sur ce magasin<textarea data-m2="note" class="com">${E(n.mag.note)}</textarea></label></div></div><div id="apercu">${apercu(i)}</div></div>`}
+function choisirObjet(){const i=rang(),b=bilan(i),l=Object.keys(S.cartes).filter(c=>vendu(c)&&!b.neufs.includes(c)&&!b.anciens.includes(c)),d=$('dcarte');
+ modale(`<div class="form"><h2>Ajouter un objet au magasin</h2><div class="choix">${l.map(c=>`<button data-j="${E(c)}"><b>${E(S.cartes[c].n)}</b>${ou(c).length?` (niveau ${ou(c)[0]+1} pour l’instant)`:''}<br><small>${E(S.cartes[c].d)}</small></button>`).join('')}</div><div class="pied"><button class="fort" id="cneuf">Inventer un objet</button><button id="cq" class="fin">Fermer</button></div></div>`);
+ $('cq').onclick=()=>d.close();$('cneuf').onclick=()=>{d.close();fiche(null,null,x=>placer(x,i))};d.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{d.close();placer(b.dataset.j,i)})}
+/* Le déroulé d'un niveau */
+const grande=n=>{let t=0;return`<div class="chiffres"><div><b>${H(duree(n))}</b>du début à la fin</div><div><b>${n.phases.length}</b>phases</div><div><b>${H(n.phases.reduce((a,p)=>a+cineDe(p),0))}</b>de cinématiques</div><div><b>${F(n.phases.reduce((a,p)=>a+p.cubes,0))}</b>cubes poussés dans le trou</div></div><div class="frise grande">${n.phases.map(p=>{const h=`<i class="${cineDe(p)?'cine':''}" title="${E(p.nom)}" style="flex:${Math.max(.03,dureeP(p)/(duree(n)||1))} 1 0"><b>${E(p.nom)}</b>${H(t)}</i>`;t+=dureeP(p);return h}).join('')}</div>`};
+const evt=e=>`<div class="evt" data-e="${E(e.id)}" style="border-color:${EV[e.t][1]}"><div class="l"><span class="grip" draggable="true" title="Glisser vers une autre phase" aria-hidden="true">⠿</span><select data-e2="t" aria-label="Genre">${Object.entries(EV).map(([k,[t]])=>`<option value="${k}" ${k==e.t?'selected':''}>${t}</option>`).join('')}</select>${e.t=='cine'?`<input type="number" class="sec" min="0" data-e2="sec" value="${e.sec||0}" aria-label="Secondes">s`:''}<span class="act"><button data-d="haut" aria-label="Plus tôt" title="Plus tôt">▲</button><button data-d="bas" aria-label="Plus tard" title="Plus tard">▼</button><button data-d="xe" aria-label="Supprimer" title="Supprimer">×</button></span></div><textarea rows="1" data-e2="txt" placeholder="Que se passe-t-il ?" aria-label="Ce qui se passe">${E(e.txt)}</textarea></div>`;
+function rendDer(){const n=niv(edit.n),x=$('tder').querySelector('.phases')?.scrollLeft||0;
+ $('tder').innerHTML=`<div id="synthese">${grande(n)}</div><div class="phases">${n.phases.map((p,k)=>`<section class="phase" data-ph="${k}"><div class="cap"><span class="num">${k+1}</span><input data-f="nom" value="${E(p.nom)}" aria-label="Nom de la phase ${k+1}"><span class="act"><button data-d="gauche" ${k?'':'disabled'} aria-label="Phase plus tôt" title="Plus tôt">◀</button><button data-d="droite" ${k<n.phases.length-1?'':'disabled'} aria-label="Phase plus tard" title="Plus tard">▶</button><button data-d="xp" aria-label="Supprimer la phase" title="Supprimer">×</button></span></div>
+ <div class="deux"><label>Minutes de jeu<input type="number" min="0" step="0.25" data-f="min" value="${p.min}"></label><label>Cubes poussés<input type="number" min="0" step="100" data-f="cubes" value="${p.cubes}"></label></div>
+ ${p.evts.map(evt).join('')}<div class="pose">${Object.entries(EV).map(([t,[l,c]])=>`<button data-d="ev" data-t2="${t}" style="border-left-color:${c}">+ ${l}</button>`).join('')}</div>
+ <label>On passe à la suite quand…<textarea rows="1" data-f="fin">${E(p.fin)}</textarea></label><label>Ton commentaire<textarea rows="2" class="com" data-f="note" placeholder="Ce que tu veux dire à Claude sur cette phase">${E(p.note)}</textarea></label></section>`).join('')}<button data-d="np" style="flex:none;width:150px;min-height:120px;border-style:dashed">Ajouter une phase</button></div>`;$('tder').querySelector('.phases').scrollLeft=x}
+const plan=()=>niv(edit.n).plan,choisi=()=>[...plan().pieces,...plan().traits].find(o=>o.id==edit.sel);
+function toile(){$('toile').className=edit.outil?'dessine':'';$('toile').innerHTML=`<svg viewBox="0 0 100 115" role="img" aria-label="Plan vu du dessus">${dessinPlan(plan(),edit.sel,actifs(rang()).includes('dome'))}</svg>`}
+function rendPlan(){toile();document.querySelectorAll('#palette [data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t==edit.outil));const o=choisi(),R=$('regl');
+ if(!o){R.innerHTML=edit.outil?`<h3>${TRAITS[edit.outil]}</h3><p>Garde le bouton de la souris appuyé et trace sur le plan. Reclique sur l’outil pour l’arrêter.</p>`:'<h3>Vu du dessus</h3><p>Le camp est en bas, le château en haut. Clique une pièce à gauche pour la poser, puis déplace-la à la souris.</p><p>Clique une pièce du plan pour la tourner, l’agrandir, lui donner un nom ou la supprimer.</p>';return}
+ R.innerHTML=`<h3>${PIECES[o.t]?.[0]||TRAITS[o.t]}</h3>`+(o.pts?'':`${o.t=='chateau'?`<label>Tours du château : ${o.n??4}<input type="range" data-r="n" min="0" max="7" value="${o.n??4}"></label>`:''}<label>Taille<input type="range" data-r="s" min=".4" max="2.500" step=".05" value="${o.s}"></label><label>Tourner<input type="range" data-r="r" min="-180" max="180" step="5" value="${o.r}"></label><label>${o.t=='texte'?'Texte':'Nom affiché'}<input data-r="txt" value="${E(o.txt)}"></label><button data-p="double">Dupliquer</button>`)+'<button data-p="suppr">Supprimer</button>'}
+const pt=e=>{const s=$('toile').firstChild,p=new DOMPoint(e.clientX,e.clientY).matrixTransform(s.getScreenCTM().inverse());return[Math.min(100,Math.max(0,+p.x.toFixed(1))),Math.min(115,Math.max(0,+p.y.toFixed(1)))]};
+let geste=null;
+$('dplan').addEventListener('pointerdown',e=>{if(!e.target.closest('#toile')||e.button)return;e.preventDefault();document.activeElement?.blur();const p=pt(e);
+ if(edit.outil){const t={id:id(),t:edit.outil,pts:[p]};geste={trait:t};edit.sel=null}
+ else{const o=e.target.closest('.obj')?.dataset.o;edit.sel=o||null;rendPlan();if(o){const x=choisi();geste={o:x,p,de:x.pts?x.pts.map(q=>[...q]):[x.x,x.y]}}}
+ if(geste)$('toile').setPointerCapture(e.pointerId)});
+$('dplan').addEventListener('pointermove',e=>{if(!geste)return;const p=pt(e);
+ if(geste.trait){const l=geste.trait.pts,q=l[l.length-1];if(Math.hypot(p[0]-q[0],p[1]-q[1])<2)return;l.push(p);if(l.length==2)plan().traits.push(geste.trait)}
+ else{const o=geste.o,dx=p[0]-geste.p[0],dy=p[1]-geste.p[1];if(o.pts)o.pts=geste.de.map(q=>[+(q[0]+dx).toFixed(1),+(q[1]+dy).toFixed(1)]);else{o.x=Math.min(100,Math.max(0,+(geste.de[0]+dx).toFixed(1)));o.y=Math.min(115,Math.max(0,+(geste.de[1]+dy).toFixed(1)))}}toile()});
+for(const v of['pointerup','pointercancel'])$('dplan').addEventListener(v,()=>{if(!geste)return;geste=null;fait(false);rendPlan()});
+$('dplan').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const{t,piece,p}=b.dataset;
+ if(t){edit.outil=edit.outil==t?null:t;edit.sel=null;rendPlan()}
+ if(piece){const n=plan().pieces.length,o=P(piece,50+(n*7)%22-11,62+(n*5)%16-8);if(piece=='chateau')o.n=4;if(piece=='texte')o.txt='Texte';plan().pieces.push(o);edit.sel=o.id;edit.outil=null;fait(false);rendPlan()}
+ if(p=='annuler'){document.activeElement?.blur();va(passe,futur)}if(p=='fini')$('dplan').close();if(p=='suppr')supprime();if(p=='double')double()});
+function supprime(){const l=plan();if(!edit.sel)return;l.pieces=l.pieces.filter(o=>o.id!=edit.sel);l.traits=l.traits.filter(o=>o.id!=edit.sel);edit.sel=null;fait(false);rendPlan()}
+function double(){const o=choisi();if(!o||o.pts)return;const c={...o,id:id(),x:Math.min(100,o.x+6),y:Math.min(115,o.y+4)};plan().pieces.push(c);edit.sel=c.id;fait(false);rendPlan()}
+$('dplan').addEventListener('input',e=>{const t=e.target,D=t.dataset,n=niv(edit.n),nb=v=>Math.max(0,+v||0);
+ if(D.prix)n.prix[D.prix]=t.value;else if(D.ici){t.value.trim()?n.ici[D.ici]=t.value:delete n.ici[D.ici]}else if(D.m2)n.mag[D.m2]=D.m2=='garde'?t.checked:t.value;
+ else if(D.f){const p=n.phases[+t.closest('.phase').dataset.ph];p[D.f]=D.f=='min'||D.f=='cubes'?nb(t.value):t.value}
+ else if(D.e2){const v=n.phases.flatMap(p=>p.evts).find(x=>x.id==t.closest('.evt').dataset.e);v[D.e2]=D.e2=='sec'?nb(t.value):t.value;if(D.e2=='t'&&v.t=='cine')v.sec??=8}
+ else return;if(D.prix||D.m2=='garde'){$('comptes').innerHTML=comptes(rang());$('apercu').innerHTML=apercu(rang())}if(D.f||D.e2=='sec')$('synthese').innerHTML=grande(n)});
+$('dplan').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const{o,p,m,d}=b.dataset,i=rang(),n=S.niveaux[i];
+ if(o){edit.onglet=o;edit.sel=edit.outil=null;return rendNiv()}if(p=='avant'||p=='suivant')return ouvreNiv(S.niveaux[i+(p=='avant'?-1:1)].id,edit.onglet);
+ const c=b.closest('.article')?.dataset.c;if(m=='ouvrir'||m=='fermer'){n.mag.ouvert=m=='ouvrir';fait()}if(m=='ajouter')choisirObjet();if(m=='retirer')oter(c,i);
+ if(m=='monter'||m=='descendre'){const l=bilan(i).neufs,v=l[l.indexOf(c)+(m=='monter'?-1:1)],A=n.ajouts,x=A.findIndex(a=>a.c==c),y=A.findIndex(a=>a.c==v);[A[x],A[y]]=[A[y],A[x]];fait()}
+ if(!d)return;const k=+b.closest('.phase')?.dataset.ph,P2=n.phases,ph=P2[k],ei=b.closest('.evt')?.dataset.e,x=ph?.evts.findIndex(v=>v.id==ei);
+ if(d=='np')P2.push(PH('Nouvelle phase',2,0,''));if(d=='xp')P2.splice(k,1);if(d=='gauche'||d=='droite'){const j=k+(d=='gauche'?-1:1);[P2[k],P2[j]]=[P2[j],P2[k]]}
+ if(d=='ev')ph.evts.push({id:id(),t:b.dataset.t2,txt:'',...(b.dataset.t2=='cine'&&{sec:8})});if(d=='xe')ph.evts.splice(x,1);
+ if(d=='haut'){if(x)[ph.evts[x-1],ph.evts[x]]=[ph.evts[x],ph.evts[x-1]];else if(k)P2[k-1].evts.push(...ph.evts.splice(0,1))}
+ if(d=='bas'){if(x<ph.evts.length-1)[ph.evts[x+1],ph.evts[x]]=[ph.evts[x],ph.evts[x+1]];else if(P2[k+1])P2[k+1].evts.unshift(...ph.evts.splice(x,1))}
+ fait(false);rendDer();if(d=='xp')mot('Phase supprimée.',true);if(d=='ev'){const t=document.querySelectorAll('.phase')[k].querySelectorAll('.evt textarea');t[t.length-1].focus()}if(d=='np')$('tder').querySelector('.phases').scrollLeft=1e6});
+/* Glisser un événement vers une autre phase */
+let tenuE=null;
+$('dplan').addEventListener('dragstart',e=>{const v=e.target.closest?.('.evt');if(!v)return;tenuE=v.dataset.e;v.classList.add('drag');e.dataTransfer.setData('text/plain','evt');e.dataTransfer.effectAllowed='move'});
+$('dplan').addEventListener('dragend',()=>{tenuE=null});
+$('dplan').addEventListener('dragover',e=>{if(!tenuE)return;e.preventDefault();const f=e.target.closest('.phase');document.querySelectorAll('.phase.sur').forEach(x=>x!=f&&x.classList.remove('sur'));f?.classList.add('sur')});
+$('dplan').addEventListener('drop',e=>{const f=e.target.closest('.phase');if(!tenuE||!f)return;e.preventDefault();const P2=niv(edit.n).phases,de=P2.find(p=>p.evts.some(v=>v.id==tenuE)),v=de.evts.splice(de.evts.findIndex(v=>v.id==tenuE),1)[0],s=e.target.closest('.evt')?.dataset.e,vers=P2[+f.dataset.ph].evts,j=vers.findIndex(x=>x.id==s);j<0?vers.push(v):vers.splice(j,0,v);tenuE=null;fait(false);rendDer()});
+$('dplan').addEventListener('input',e=>{const r=e.target.dataset.r,o=choisi();if(!r||!o)return;if(r=='txt')o.txt=e.target.value;else o[r]=+e.target.value;if(r=='n')e.target.parentNode.firstChild.data='Tours du château : '+o.n;toile()});
+$('dplan').addEventListener('change',e=>{fait(false);if(e.target.dataset.e2=='t')rendDer()});
+$('dplan').addEventListener('close',()=>{edit.n=null;fait()});
+
+/* ---------- Actions de la planche ---------- */
+function agit(e){const fr=e.target.closest('.rang [data-ph]');if(fr)return ouvreNiv(S.niveaux[+fr.closest('.rang').dataset.i].id,'deroule',+fr.dataset.ph);const el=e.target.closest('[data-a],.carte');if(!el)return;const a=el.dataset.a,k=el.closest('[data-c]'),c=k?.dataset.c,ni=el.closest('[data-i]'),i=ni?+ni.dataset.i:null,L=S.niveaux;
+ if(!a)return fiche(c,i);
+ if(a=='lire')fiche(c,i);if(a=='vers')vers(c);if(a=='oter')oter(c,i);if(a=='bascule')basculer(c,i);if(a=='plan'||a=='deroule'||a=='magasin')ouvreNiv(L[i].id,a);if(a=='garder'){L[i].prop=false;L[i].ajouts.forEach(x=>x.par='toi');fait()}
+ if(a=='gauche'||a=='droite'){const j=i+(a=='droite'?1:-1);[L[i],L[j]]=[L[j],L[i]];ordre();fait();document.querySelector(`.niv[data-i="${j}"]`).scrollIntoView({inline:'nearest',block:'nearest'})}
+ if(a=='copier'){const n=structuredClone(L[i]);n.id=id();n.phases.forEach(p=>{p.id=id();p.evts.forEach(e=>e.id=id())});n.nom+=' (copie)';n.ajouts=n.ajouts.filter(x=>!S.cartes[x.c].reste);L.splice(i+1,0,n);fait();mot('Niveau dupliqué.',true)}
+ if(a=='suppr'){const n=L.splice(i,1)[0],perdues=n.ajouts.filter(x=>S.cartes[x.c].reste).length;fait();mot(`Niveau supprimé${perdues?`, ses ${perdues} cartes durables retournent dans la réserve`:''}.`,true)}
+ if(a=='nouveau'){L.push(N('Nouveau niveau','','',3,280,['x'],[],[P('chateau',50,22,{n:4}),...base(actifsFin().includes('bull')?1:0)]));L[L.length-1].ajouts=[];fait();$('planche').scrollLeft=1e6}
+ if(a=='case'){const n=L[i];if(n.ajouts.some(x=>x.c==c))oter(c,i);else if(herite(i).includes(c))basculer(c,i);else placer(c,i)}}
+const actifsFin=()=>S.niveaux.length?actifs(S.niveaux.length-1):[];
+const ordre=()=>{const vu=new Set;S.niveaux.forEach(n=>n.ajouts=n.ajouts.filter(a=>!S.cartes[a.c].reste||!vu.has(a.c)&&vu.add(a.c)))};
+for(const z of['liste','planche','tableau','deroule','magasins','carnet']){$(z).addEventListener('click',agit);$(z).addEventListener('keydown',e=>{if((e.key=='Enter'||e.key==' ')&&e.target.classList.contains('carte')){e.preventDefault();agit(e)}})}
+$('planche').addEventListener('input',e=>{const k=e.target.dataset.k;if(k)S.niveaux[+e.target.closest('.niv').dataset.i][k]=k=='dur'||k=='terrain'?+e.target.value:e.target.value});
+$('planche').addEventListener('change',e=>{if(e.target.dataset.k)fait(false)});
+$('deroule').addEventListener('change',e=>{const k=e.target.dataset.k;if(!k)return;const n=S.niveaux[+e.target.closest('.entre').dataset.i];if(k=='apres.txt')n.apres.txt=e.target.value;else n.apres.sec=Math.max(0,+e.target.value||0);fait(false);const t=$('deroule').querySelector('h2');t.textContent=`Tout le jeu dure environ ${H(S.niveaux.reduce((a,n,i)=>a+duree(n)+(i<S.niveaux.length-1?n.apres.sec:0),0))}`});
+$('magasins').addEventListener('change',e=>{if(e.target.id=='parCube'){S.parCube=Math.max(.1,+e.target.value||1);fait()}});
+$('carnet').addEventListener('input',e=>{if(e.target.id=='general')S.general=e.target.value});$('carnet').addEventListener('change',()=>fait(false));
+/* Glisser-déposer */
+let tenu=null;
+addEventListener('dragstart',e=>{const k=e.target.closest?.('.carte');if(!k)return;tenu={c:k.dataset.c,i:k.dataset.i!=null?+k.dataset.i:null};k.classList.add('drag');e.dataTransfer.setData('text/plain',tenu.c);e.dataTransfer.effectAllowed='move'});
+addEventListener('dragend',()=>{tenu=null;document.querySelectorAll('.drag,.sur').forEach(x=>x.classList.remove('drag','sur'))});
+addEventListener('dragover',e=>{const f=e.dataTransfer.types.includes('Files');if(!tenu&&!f)return;e.preventDefault();if(f)return;const z=$('planche'),r=z.getBoundingClientRect();if(e.clientX>r.right-70)z.scrollLeft+=18;else if(e.clientX>r.left&&e.clientX<r.left+70)z.scrollLeft-=18;const n=e.target.closest?.('.niv');document.querySelectorAll('.sur').forEach(x=>x!=n&&x.classList.remove('sur'));n?.classList.add('sur')});
+addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();lire(e.dataTransfer.files[0]);return}if(!tenu)return;e.preventDefault();const n=e.target.closest('.niv'),t=tenu;if(n){if(+n.dataset.i!==t.i)placer(t.c,+n.dataset.i,t.i)}else if(e.target.closest('aside')&&t.i!=null)oter(t.c,t.i)});
+
+/* ---------- Enregistrer, ouvrir ---------- */
+function exporte(){const d=structuredClone(S);d.enregistre=new Date().toISOString();
+ d.pourClaude='version 2. general = commentaires généraux de Thomas. Par niveau : mag (magasin : ouvert, quand il s’ouvre, garde = achats précédents conservés, note), prix (par carte, en pièces, étapes séparées par /), phases (dans l’ordre : min = minutes de jeu, cubes = cubes poussés, evts avec sec pour les cinématiques, fin = condition de passage, note = commentaire de Thomas), apres = transition vers le niveau suivant, calcul = totaux. parCube = pièces par cube. Les cartes par:claude et les niveaux prop:true sont des propositions de Claude. x va vers la droite, y vers le bas, sur une planche de 100 x 115 ; metres donne la position en mètres depuis le centre du château (droite, vers le camp). Dans tour/src/carte.ts : jeu.x = metres[1], jeu.y = metres[0] + 14. presentes = nouveautés + cartes héritées des niveaux précédents. Les tailles dessinées sont exagérées.';
+ d.niveaux.forEach((n,i)=>{const m=n.terrain/100,k=n.plan.pieces.find(o=>o.t=='chateau')||{x:50,y:24},M=(x,y)=>[Math.round((x-k.x)*m),Math.round((y-k.y)*m)];n.numero=i+1;n.presentes=actifs(i);const b=bilan(i);n.calcul={objetsNouveaux:b.neufs,piecesPourToutAcheter:b.total,cubesAPousser:b.cubes,cubesLaissesParLesTours:b.tours,secondes:b.temps};n.plan.pieces.forEach(o=>o.metres=M(o.x,o.y));n.plan.traits.forEach(t=>t.metres=t.pts.map(q=>M(...q)))});return d}
+/* Un fichier gardé sur le PC, en plus de ce qui est sur le site */
+function copie(){document.activeElement?.blur();const d=new Date,z=v=>String(v).padStart(2,'0'),nom=`planche-chateau-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}-${z(d.getHours())}h${z(d.getMinutes())}.json`,a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(exporte(),null,1)],{type:'application/json'}));a.download=nom;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000);mot(`Copie gardée dans Téléchargements : ${nom}.`)}
+async function lire(f){if(!S)return;try{S=valide(JSON.parse(await f.text()));fait();mot('Planche ouverte.',true)}catch{mot('Ce fichier n’est pas une planche enregistrée ici.')}}
+$('enreg').onclick=enregistrer;$('publier').onclick=publier;$('copie').onclick=copie;$('ouvrir').onclick=()=>$('fichier').click();$('fichier').onchange=e=>{if(e.target.files[0])lire(e.target.files[0]);e.target.value=''};
+$('annuler').onclick=()=>va(passe,futur);$('refaire').onclick=()=>va(futur,passe);
+for(const[k,[b]]of Object.entries(VUES))$(b).onclick=()=>{vue=k;tout()};
+$('cherche').oninput=reserve;$('filtre').onchange=reserve;$('creer').onclick=()=>fiche();
+$('titre').oninput=e=>S.titre=e.target.value;$('titre').onchange=()=>fait(false);
+addEventListener('keydown',e=>{const k=e.key.toLowerCase(),t=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&e.target.type!='range';if((e.ctrlKey||e.metaKey)&&k=='s'){e.preventDefault();return enregistrer()}if(t)return;
+ if((e.ctrlKey||e.metaKey)&&(k=='z'||k=='y')){e.preventDefault();return k=='y'||e.shiftKey?va(futur,passe):va(passe,futur)}
+ if($('dplan').open&&edit.sel&&edit.onglet=='plan'){if(k=='delete'||k=='backspace'){e.preventDefault();supprime()}const m={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}[k],o=choisi();if(m&&o&&!o.pts&&e.target.type!='range'){e.preventDefault();o.x=Math.min(100,Math.max(0,o.x+m[0]));o.y=Math.min(115,Math.max(0,o.y+m[1]));fait(false);rendPlan()}}});
+
+/* ---------- Enregistrer dans ce navigateur ----------
+   La planche est gardée sur l'appareil de Thomas (localStorage) : { date, planning }. Le site ne fait que donner la page
+   et le planning de départ (depart.json). « Copie sur mon PC » sert de secours. */
+const LOCAL='planche-chateau-site',PUBLICATIONS='planche-chateau-publications',PUBLICATIONS_MAX=15;
+let date=null,publications=[],souci='';
+const quand=d=>{const D=new Date(d),h=D.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'});return D.toDateString()==new Date().toDateString()?`à ${h}`:`le ${D.toLocaleDateString('fr')} à ${h}`};
+const lireIci=nom=>{try{return JSON.parse(localStorage.getItem(nom))}catch{return null}};
+function afficherEtat(){
+  $('etat').className=souci?'souci':'';
+  $('etat').textContent=souci||(date?`Enregistré ${quand(date)}`:'');
+}
+/* Appelé à chaque changement. Renvoie false si le navigateur refuse de garder la planche. */
+function noter(){
+  const maintenant=new Date().toISOString();
+  try{localStorage.setItem(LOCAL,JSON.stringify({date:maintenant,planning:S}));date=maintenant;souci=''}
+  catch{souci='Pas enregistré : fais une copie sur ton PC'}
+  afficherEtat();return!souci;
+}
+function enregistrer(){
+  if(!S)return;
+  document.activeElement?.blur();
+  if(JSON.stringify(S)!=avant)fait(false);
+  if(noter())mot('C’est enregistré dans ce navigateur, sur cet appareil.');
+}
+function montrer(planning){S=valide(planning);avant=JSON.stringify(S);passe=[];futur=[];document.body.inert=false;tout();boutons();afficherEtat()}
+
+/* ---------- Publier : le texte des changements, à coller à Claude ---------- */
+const avecPlanning=(planning,f)=>{const memoire=S;S=planning;try{return f()}finally{S=memoire}};
+const plat=t=>String(t).trim().replace(/\s*\n\s*/g,' / ');
+const cite=t=>t===''||t==null?'(vide)':typeof t=='boolean'?(t?'oui':'non'):Array.isArray(t)?(t.length?t.join(', '):'(rien)'):typeof t=='number'?String(t):`« ${plat(t)} »`;
+const pareil=(a,b)=>JSON.stringify(a)==JSON.stringify(b);
+const nomPiece=o=>(o.pts?TRAITS[o.t]:PIECES[o.t][0])+(o.txt?` « ${plat(o.txt)} »`:'');
+const lieu=o=>o.pts?`qui passe par ${allege(o.metres).map(q=>`(${q.join(' ; ')})`).join(' ')}`:`en (${o.metres.join(' ; ')})${o.r?`, tourné de ${o.r}°`:''}${(o.s||1)!=1?`, taille x${o.s}`:''}${o.n!=null?`, ${o.n} tours`:''}`;
+/* Un trait dessiné à la main a des dizaines de points : une douzaine suffit pour le refaire */
+function allege(pts,max=12){if(pts.length<=max)return pts;return Array.from({length:max},(_,k)=>pts[Math.round(k*(pts.length-1)/(max-1))])}
+function comparer(titre,a,b,champs){return champs.filter(([k])=>!pareil(a[k]??'',b[k]??'')).map(([k,nom])=>`- ${titre}${nom} : ${cite(b[k])} (avant : ${cite(a[k])})`)}
+function direPhase(p){return`« ${plat(p.nom)} » : ${p.min} min de jeu${p.cubes?`, ${p.cubes} cubes à pousser`:''}${p.fin?`, se termine quand : ${plat(p.fin).replace(/\.$/,'')}`:''}${p.note?`. COMMENTAIRE : ${cite(p.note)}`:''}`}
+const direEvt=e=>`${EV[e.t][0]} : ${cite(e.txt)}${e.sec?` (${e.sec} s)`:''}`;
+function changementsPhases(a,b){
+  const l=[],place=(L,id)=>L.findIndex(p=>p.id==id);
+  b.phases.forEach((p,i)=>{
+    const q=a.phases.find(x=>x.id==p.id),titre=`Phase ${i+1} « ${plat(p.nom)} », `;
+    if(!q){l.push(`- Nouvelle phase ${i+1} ${direPhase(p)}`,...p.evts.map(e=>`  - ${direEvt(e)}`));return}
+    l.push(...comparer(titre,q,p,[['nom','nom'],['min','minutes de jeu'],['cubes','cubes à pousser'],['fin','se termine quand'],['note','COMMENTAIRE']]));
+    for(const e of p.evts){const f=q.evts.find(x=>x.id==e.id);if(!f)l.push(`- ${titre}ajouté : ${direEvt(e)}`);else if(!pareil(f,e))l.push(`- ${titre}changé : ${direEvt(e)} (avant : ${direEvt(f)})`)}
+    for(const f of q.evts)if(!p.evts.some(e=>e.id==f.id))l.push(`- ${titre}enlevé : ${direEvt(f)}`);
+    const communs=p.evts.filter(e=>q.evts.some(f=>f.id==e.id)).map(e=>e.id);
+    if(!pareil(communs,q.evts.map(f=>f.id).filter(x=>communs.includes(x))))l.push(`- ${titre}nouvel ordre : ${p.evts.map(direEvt).join(' puis ')}`);
+  });
+  for(const q of a.phases)if(place(b.phases,q.id)<0)l.push(`- Phase enlevée : « ${plat(q.nom)} »`);
+  const communes=b.phases.map(p=>p.id).filter(x=>place(a.phases,x)>=0);
+  if(!pareil(communes,a.phases.map(p=>p.id).filter(x=>communes.includes(x))))l.push(`- Nouvel ordre des phases : ${b.phases.map(p=>`« ${plat(p.nom)} »`).join(', ')}`);
+  return l;
+}
+function changementsPlan(a,b){
+  const l=[],sansMetres=o=>{const{metres,...reste}=o;return reste};
+  for(const k of['pieces','traits']){
+    const avantIds=new Map(a.plan[k].map(o=>[o.id,o])),restants=a.plan[k].filter(o=>!b.plan[k].some(x=>x.id==o.id));
+    for(const o of b.plan[k]){
+      const q=avantIds.get(o.id);
+      if(q){if(!pareil(sansMetres(q),sansMetres(o)))l.push(`- Plan, ${nomPiece(o)} : maintenant ${lieu(o)} (avant : ${lieu(q)})`);continue}
+      const i=restants.findIndex(x=>x.t==o.t); // enlevé puis remis : c'est un déplacement
+      if(i>=0){const p=restants.splice(i,1)[0];if(!pareil({...sansMetres(p),id:0},{...sansMetres(o),id:0}))l.push(`- Plan, ${nomPiece(o)} : maintenant ${lieu(o)} (avant : ${lieu(p)})`)}
+      else l.push(`- Plan, ajouté : ${nomPiece(o)} ${lieu(o)}`);
+    }
+    for(const o of restants)l.push(`- Plan, enlevé : ${nomPiece(o)} ${lieu(o)}`);
+  }
+  return l;
+}
+function changementsNiveau(a,b,cartes){
+  const nom=c=>`« ${plat(cartes[c]?.n||c)} »`,l=comparer('',a,b,[['nom','Nom'],['but','But'],['perdu','C’est perdu si'],['notes','COMMENTAIRE du niveau'],['dur','Difficulté sur 5'],['terrain','Largeur du terrain en mètres']]);
+  if(a.prop&&!b.prop)l.push('- J’ai validé ce niveau, qui était une proposition de Claude.');
+  for(const x of b.ajouts)if(!a.ajouts.some(y=>y.c==x.c))l.push(`- Nouvelle carte ${nom(x.c)} : ${plat(cartes[x.c].d)}${cartes[x.c].etat=='neuf'?' (à construire, pas dans le jeu)':''}`);
+  for(const x of a.ajouts)if(!b.ajouts.some(y=>y.c==x.c))l.push(`- Carte enlevée ${nom(x.c)}`);
+  for(const c of b.sans)if(!a.sans.includes(c))l.push(`- ${nom(c)} ne sert pas dans ce niveau`);
+  for(const c of a.sans)if(!b.sans.includes(c))l.push(`- ${nom(c)} sert de nouveau dans ce niveau`);
+  for(const c of new Set([...Object.keys(a.ici),...Object.keys(b.ici)]))if((a.ici[c]||'')!=(b.ici[c]||''))l.push(`- Réglage de ${nom(c)} dans ce niveau : ${cite(b.ici[c])} (avant : ${cite(a.ici[c])})`);
+  l.push(...comparer('Magasin, ',a.mag,b.mag,[['ouvert','ouvert'],['quand','s’ouvre quand'],['garde','achats précédents gardés'],['note','COMMENTAIRE']]));
+  for(const c of new Set([...Object.keys(a.prix),...Object.keys(b.prix)]))if((a.prix[c]||'')!=(b.prix[c]||''))l.push(`- Magasin, prix de ${nom(c)} : ${b.prix[c]||cartes[c]?.prix||'(vide)'} pièces (avant : ${a.prix[c]||cartes[c]?.prix||'(vide)'})`);
+  l.push(...changementsPhases(a,b),...comparer('Passage au niveau suivant, ',a.apres,b.apres,[['txt','ce qui se passe'],['sec','secondes']]),...changementsPlan(a,b));
+  return l;
+}
+const VIERGE={nom:'',but:'',perdu:'',notes:'',dur:'',terrain:'',prop:false,ajouts:[],sans:[],ici:{},prix:{},mag:{ouvert:'',quand:'',garde:'',note:''},phases:[],apres:{txt:'',sec:0},plan:{pieces:[],traits:[]}};
+const decrire=(n,cartes)=>changementsNiveau(VIERGE,n,cartes).map(l=>l.replace(/ \(avant : (\(vide\)|[\d /]+)\)$/,''));
+/* Les changements entre deux plannings, un bloc par niveau. Vide si rien n'a changé. */
+function changements(avantP,apresP){
+  const a=avecPlanning(avantP,exporte),b=avecPlanning(apresP,exporte),blocs=[],bloc=(titre,l)=>l.length&&blocs.push(`## ${titre}\n${l.join('\n')}`);
+  bloc('Tout le jeu',comparer('',a,b,[['titre','Nom du jeu'],['general','COMMENTAIRE GÉNÉRAL'],['parCube','Pièces gagnées par cube']]));
+  const cartes=[];
+  for(const[c,k]of Object.entries(b.cartes)){const q=a.cartes[c],besoin=x=>({...x,besoin:(x.besoin||[]).map(z=>b.cartes[z]?.n||a.cartes[z]?.n||z)});
+    if(!q)cartes.push(`- Nouvelle carte « ${plat(k.n)} » : ${cite(k.d)}${k.prix?`, prix ${k.prix}`:''}`);
+    else cartes.push(...comparer(`« ${plat(k.n)} », `,besoin(q),besoin(k),[['n','nom'],['d','explication'],['prix','prix'],['besoin','a besoin de'],['reste','reste pour les niveaux suivants'],['vendu','se vend au magasin']]))}
+  for(const[c,q]of Object.entries(a.cartes))if(!b.cartes[c])cartes.push(`- Carte supprimée « ${plat(q.n)} »`);
+  bloc('Les cartes (valable dans tous les niveaux)',cartes);
+  const communs=b.niveaux.map(n=>n.id).filter(x=>a.niveaux.some(n=>n.id==x));
+  if(!pareil(communs,a.niveaux.map(n=>n.id).filter(x=>communs.includes(x))))bloc('Nouvel ordre des niveaux',b.niveaux.map(n=>`${n.numero}. ${plat(n.nom)}`));
+  for(const n of b.niveaux){const q=a.niveaux.find(x=>x.id==n.id);
+    bloc(`Niveau ${n.numero} « ${plat(n.nom)} »${q?'':' (NOUVEAU)'}`,q?changementsNiveau(q,n,b.cartes):decrire(n,b.cartes))}
+  bloc('Niveaux supprimés',a.niveaux.filter(q=>!b.niveaux.some(n=>n.id==q.id)).map(q=>`- « ${plat(q.nom)} »`));
+  return blocs;
+}
+/* Les niveaux changés, décrits en entier : Claude n'a rien d'autre à aller chercher */
+function niveauxEntiers(avantP,apresP){
+  const a=avecPlanning(avantP,exporte),b=avecPlanning(apresP,exporte);
+  return b.niveaux.filter(n=>{const q=a.niveaux.find(x=>x.id==n.id);return q&&changementsNiveau(q,n,b.cartes).length}).map(n=>`## Niveau ${n.numero} « ${plat(n.nom)} »\n${decrire(n,b.cartes).map(l=>l.replace('- Nouvelle phase','- Phase').replace('- Nouvelle carte','- Carte').replace('- Plan, ajouté :','- Plan :')).join('\n')}\n- Cartes gardées des niveaux précédents : ${n.presentes.filter(c=>!n.ajouts.some(x=>x.c==c)).map(c=>plat(b.cartes[c].n)).join(', ')||'aucune'}`);
+}
+function textePourClaude(avantP,apresP,publication,depuis){
+  const blocs=changements(avantP,apresP),entiers=niveauxEntiers(avantP,apresP);
+  return`J’ai publié la planche des niveaux du « Jeu du château » (publication ${publication.n}, ${quand(publication.date).replace(/^à/,`le ${new Date(publication.date).toLocaleDateString('fr')} à`)}). Lis ce que j’ai changé ${depuis.n?`depuis la publication ${depuis.n}`:'depuis la version que Claude m’avait donnée'} et ajuste les niveaux du jeu en conséquence.
+
+Comment faire :
+- Le jeu est ${location.origin}/chateau/, son code est dans le dossier tour/ et ses niveaux dans tour/src/carte.ts. Regarde d’abord quels niveaux y existent déjà.
+- Change seulement ce qui est écrit ci-dessous. Lis en premier les lignes COMMENTAIRE.
+- Si un niveau n’existe pas encore dans le jeu, garde mes changements pour plus tard et ne le construis pas sans me le demander.
+- Les positions du plan sont en mètres depuis le centre du château : (vers la droite ; vers le camp). Dans carte.ts : x = le deuxième nombre, y = le premier + 14. Les tailles dessinées sont exagérées.
+- Tout ce qu’il te faut est dans ce texte : d’abord ce que j’ai changé, puis chaque niveau changé en entier.
+- À la fin, dis-moi avec des mots simples ce que tu as changé et ce que tu n’as pas pu faire.
+
+# Ce que j’ai changé
+
+${blocs.join('\n\n')}
+${entiers.length?`\n# Les niveaux changés, en entier\n\n${entiers.join('\n\n')}\n`:''}`;
+}
+function publier(){
+  if(!S)return;
+  document.activeElement?.blur();
+  if(JSON.stringify(S)!=avant)fait(false);
+  noter();
+  let derniere=publications.at(-1);
+  const nouveau=changements(valide(derniere.planning),S).length>0;
+  if(nouveau){
+    derniere={n:derniere.n+1,date:new Date().toISOString(),planning:structuredClone(S)};
+    publications=[publications[0],...publications.slice(1).slice(1-PUBLICATIONS_MAX),derniere]; // le point de départ reste toujours
+    try{localStorage.setItem(PUBLICATIONS,JSON.stringify(publications))}catch{mot('Copie bien ce texte : le navigateur n’a pas pu garder cette publication.')}
+  }else if(!derniere.n)return mot('Tu n’as encore rien changé, il n’y a rien à publier.');
+  montrerTexte(derniere,nouveau);
+}
+function montrerTexte(derniere,nouveau){
+  const anciennes=publications.filter(p=>p.n<derniere.n).reverse();
+  modale(`<div class="publie"><h2>${nouveau?`Publication ${derniere.n}`:'Rien de nouveau à publier'}</h2><p>${nouveau?'Copie ce texte et colle-le dans une conversation avec Claude.':`Voici de nouveau le texte de ta dernière publication, faite ${E(quand(derniere.date))}.`}</p><textarea id="texte" readonly aria-label="Texte pour Claude"></textarea><div class="bas"><label>Changements depuis <select id="depuis">${anciennes.map(p=>`<option value="${p.n}">${p.n?`la publication ${p.n}, ${E(quand(p.date))}`:'le tout début'}</option>`).join('')}</select></label><button id="fermer">Fermer</button><button id="copier" class="fort">Copier le texte</button></div></div>`);
+  const remplir=()=>{const depuis=anciennes.find(p=>p.n==$('depuis').value);$('texte').value=textePourClaude(valide(depuis.planning),valide(derniere.planning),derniere,depuis);$('copier').textContent='Copier le texte'};
+  $('fermer').onclick=()=>$('dcarte').close();
+  $('depuis').onchange=remplir;
+  $('copier').onclick=async()=>{try{await navigator.clipboard.writeText($('texte').value)}catch{$('texte').select();document.execCommand('copy')}$('copier').textContent='Copié';mot('Texte copié. Colle-le à Claude avec Ctrl+V.')};
+  remplir();
+}
+
+/* ---------- Démarrage ---------- */
+document.body.inert=true; // rien à toucher tant que la planche n'est pas arrivée
+addEventListener('pagehide',()=>{if(S&&JSON.stringify(S)!=avant)range()});
+/* La planche ouverte dans un autre onglet a changé : on suit */
+addEventListener('storage',e=>{
+  if(e.key==PUBLICATIONS)publications=lireIci(PUBLICATIONS)||publications;
+  if(e.key!=LOCAL||!e.newValue||document.querySelector('dialog[open]')||S&&JSON.stringify(S)!=avant)return;
+  const d=lireIci(LOCAL);date=d.date;montrer(d.planning);
+});
+(async()=>{
+  const ici=lireIci(LOCAL);publications=lireIci(PUBLICATIONS)||[];
+  try{
+    if(!ici||!publications.length){
+      const r=await fetch('depart.json');if(!r.ok)throw 0;
+      const depart=await r.json();
+      if(!publications.length)publications=[{n:0,date:depart.date,planning:depart.publiee}];
+      if(!ici)return montrer(depart.planning);
+    }
+    date=ici.date;montrer(ici.planning);
+  }catch{souci='La planche ne s’ouvre pas, recharge la page';afficherEtat()}
+  navigator.storage?.persist?.();
+})();
+}
+</script></body></html>

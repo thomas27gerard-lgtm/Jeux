@@ -23,8 +23,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/sante') { res.end('ok'); return; }
+  if (url.pathname === '/planche') { res.writeHead(302, { Location: '/planche/' + url.search }); res.end(); return; }
   let p = path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
-  let file = path.join(DIST, p), accueil = path.join(DIST, 'index.html');
+  let file = path.join(DIST, p), accueil = path.join(DIST, url.pathname.startsWith('/planche/') ? 'planche' : '', 'index.html');
   if (!file.startsWith(DIST)) { res.writeHead(403); res.end(); return; }
   const page = url.pathname.match(/^\/(tour|chateau)(\/.*)?$/);
   if (page && !page[2]) { res.writeHead(302, { Location: url.pathname + '/' + url.search }); res.end(); return; }
