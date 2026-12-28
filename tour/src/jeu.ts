@@ -149,7 +149,8 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     but: 'Saute par-dessus la rivière avec la rampe, casse les quatre tours, puis le château.',
     dur: 2,
     limite: 220,
-    chateau: { tours: [45, 135, -135, -45], echelle: 1.1 },
+    // (La tour du fond à droite est ramenée vers le camp : derrière elle, la rivière ne laisse pas la place de s’élancer)
+    chateau: { tours: [45, 115, -135, -45], echelle: 1.1 },
     tours: [[3, -37], [-35, -88], [-99, 131], [-133, 116]],
     archers: [],
     garnison: { bois: [5, 3], chateau: 4 },
@@ -157,7 +158,7 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     camp: [186, 14],
     departs: [[164, 5], [164, 23]],
     rampes: [[66, 123, PI], [-42, 14, PI]],
-    sorties: [90, -90],
+    sorties: [75, -90],
     arbres: [],
     forets: [[96, -74], [84, 62], [-62, -160], [-30, 178]],
     boue: [],

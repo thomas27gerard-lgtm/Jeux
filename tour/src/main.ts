@@ -1279,7 +1279,11 @@ function ordonner(coups: Coup[], i: number, de: number): void {
   }
   coups = abimer(coups);
   if (i >= 0) {
-    const cubes = coups.reduce((n, c) => n + (c[6] === 6 && c[3] >= NET ? (city.fragiles?.get(c[0])?.sections[c[1]]?.length ?? 0) : 0), 0);
+    // (Après abimer(), un bloc cassé est un bloc usé jusqu'au bout)
+    const cubes = coups.reduce((n, c) => {
+      const f = c[6] === 6 ? city.fragiles?.get(c[0]) : undefined;
+      return f && c[2] >= SOLIDE[f.matieres[c[1]]] ? n + (f.sections[c[1]]?.length ?? 0) : n;
+    }, 0);
     if (cubes) stats.ajouter(reseau.joueurs.find((j) => j.id === de), 'degats', cubes);
   }
   valider(coups.length ? coups : [[0, 0, -400, 0.1, 0, 0, 0]], de);
@@ -2183,7 +2187,7 @@ function finir(st?: ReturnType<Stats['bilan']>): void {
   const dernierNiveau = CHATEAU && (niveau === NIVEAUX.length - 1 || !!NIVEAUX[niveau + 1].plan?.essai);
   film.vider();
   ui.cine(false);
-  ui.fin(`${NIVEAUX[niveau].nom} : ${CHATEAU ? 'réussi' : siege.actif ? 'conquis' : 'démoli'} en ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}${CHATEAU && !TROU.ouvert ? '' : `<br>${avales.toLocaleString('fr')} cubes jetés dans le trou`}${record ? '<br>Ton meilleur temps !' : ''}${dernierNiveau && !NIVEAUX[niveau].plan?.essai ? '<br>La suite est en cours de construction.' : ''}${tableau(st)}`, reseau.estHote, () => allerAuNiveau((niveau + 1) % NIVEAUX.length), false, dernierNiveau);
+  ui.fin(`${NIVEAUX[niveau].nom} : ${CHATEAU ? 'réussi' : siege.actif ? 'conquis' : 'démoli'} en ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}${CHATEAU && !TROU.ouvert ? '' : `<br>${avales.toLocaleString('fr')} cubes jetés dans le trou`}${record ? '<br>Ton meilleur temps !' : ''}${dernierNiveau && !NIVEAUX[niveau].plan?.essai ? '<br>La suite est en cours de construction.' : ''}${tableau(st)}`, reseau.estHote, () => allerAuNiveau(dernierNiveau ? 0 : (niveau + 1) % NIVEAUX.length), false, dernierNiveau);
 }
 let compteEnCours = false;
 function compter(): void {
