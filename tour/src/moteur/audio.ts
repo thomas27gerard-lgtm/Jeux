@@ -246,6 +246,14 @@ export class Sounds {
     this.tone(0.6 * near, 90, 40, 0.2);
     this.hiss(0.3 * near, 4000, 0.12);
   }
+  /** Too slow against stone: a dull knock, never quite the same. */
+  mat(distance: number): void {
+    const near = 1 / (1 + distance / 20);
+    const k = 0.9 + 0.25 * Math.random();
+    this.tone(0.5 * near, 190 * k, 95 * k, 0.09, 'triangle');
+    this.rumble(0.3 * near, 900 * k, 200, 0.07);
+    this.tone(0.2 * near, 130 * k, 80 * k, 0.08, 'triangle', 0.1);
+  }
   /** The great door: a boom, and wood splitting. */
   porte(distance: number): void {
     const near = 1 / (1 + distance / 60);

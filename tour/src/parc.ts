@@ -3,6 +3,7 @@
 // une boîte dans le solveur, pour bousculer les gravats.
 import * as THREE from 'three/webgpu';
 import { BELIER, VoitureBelier } from './belier.ts';
+import { COUP, SOLIDE, TROP_LENT } from './casse.ts';
 import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
 import { Circuit, ELAN, JET, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
 import { BULL, Bulldozer, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe, Remorque } from './engins.ts';
@@ -27,7 +28,7 @@ export const NOMS = ['Voiture rouge', 'Voiture bleue', 'Voiture verte', 'Voiture
 const COULEURS = [0xd8322a, 0x2b7de0, 0x2fa84f, 0x8a45d6];
 /** Rayon d'encombrement (m), pour que les engins se poussent entre eux. */
 const RAYON = GENRES.map((g) => ({ voiture: 1.9, grue: 3.8, bull: 4.1, belier: 2.9, pied: 0.6 })[g]);
-/** Ce que pèse un cube debout quand une voiture le percute : les blocs jaunes cèdent, les colonnes rouges arrêtent tout. */
+/** Ce que pèse un cube debout quand une voiture le percute : le point faible cède, les colonnes de métal arrêtent tout. */
 const POIDS: Partial<Record<number, number>> = { [Mat.Leaf]: 2, [Mat.Wood]: 6, [Mat.Jaune]: 9, [Mat.Rouge]: 220, [Mat.Obsidienne]: 4000, [Mat.Porte]: 1500 };
 /** Ce qu'une voiture a surtout touché : le son et les éclats en dépendent. */
 export type Matiere = 'gris' | 'rouge' | 'obsidienne' | 'porte';
@@ -51,7 +52,7 @@ export interface Commandes {
 }
 export const REPOS: Commandes = { gaz: 0, tourne: 0, frein: false, boost: false, a: 0, b: 0 };
 
-/** Un choc, tel qu'il voyage : x, y, z, rayon, poussée (m/s), part réduite en poussière, genre (0 choc, 1 explosion, 2 chute, 3 bélier, 5 la tour en bois `poussée` s'écroule, 6 une section de tour en bois s'use : [tour, section, cran (0 : à l'hôte de le dire)]). */
+/** Un choc, tel qu'il voyage : x, y, z, rayon, poussée (m/s), part réduite en poussière, genre (0 choc, 1 explosion, 2 chute, 3 bélier, 5 la tour `poussée` s'écroule, 6 une section s'abîme (casse.ts) : [bâtiment, section, niveau (0 : à l'hôte de le dire), points]). */
 export type Coup = [number, number, number, number, number, number, number];
 /** L'état d'un engin, tel qu'il voyage. */
 export type Pose = { i: number; e: number[]; m?: number };
@@ -70,8 +71,9 @@ export interface Monde {
   tremplin(i: number): void;
   /** Un joueur donne une bouffée de propulseur (0 gauche, 1 droite, 2 haut, 3 bas). */
   jet(i: number, sens: number): void;
-  /** Une tour du château, que seule la voiture piégée abat ; une voiture vient de s'y cogner. */
-  scellee(b: number): boolean;
+  /** Trop lente contre la pierre : elle ne l'abîme pas. */
+  toc(i: number, at: THREE.Vector3): void;
+  /** Une tour cerclée de métal, que seule la voiture piégée abat ; une voiture vient de s'y cogner. */
   blindee(i: number, at: THREE.Vector3, vitesse: number): void;
   /** Au château, tout ce qui est bâti est trop lourd pour un bulldozer. */
   siege: boolean;
@@ -102,8 +104,11 @@ interface Etat {
   /** Depuis quand (s) elle est coincée dans la tour, ou perchée sans bouger ; et le temps qui reste pour s'en dégager. */
   coince: number;
   perche: number;
-  /** Quand elle a touché chaque section de tour en bois pour la dernière fois. */
+  /** Quand elle a touché chaque section pour la dernière fois (4096 × bâtiment + section) ; la pierre qui cède et qu'elle traverse ; en l'air pour la dernière fois ; son dernier choc trop lent (s). */
   fendu: Map<number, number>;
+  traverse: Set<number>;
+  air: number;
+  toc: number;
   degage: number;
   plaque: number;
   /** Hors jeu jusqu'à (s) : explosé ou avalé. */
@@ -160,7 +165,7 @@ export class Parc {
   readonly belier = new VoitureBelier();
   readonly pietons = [0, 1, 2, 3, 4, 5].map((k) => new Pieton(k));
   readonly tous: Machine[] = [...this.voitures, this.grue, ...this.bulls, this.belier, ...this.pietons];
-  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, coince: 0, perche: 0, fendu: new Map(), degage: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetQuand: 0, jetAu: null, jet: 0, garee: 0 }));
+  readonly etats: Etat[] = this.tous.map(() => ({ vz: 0, vol: false, toit: 0, coince: 0, perche: 0, fendu: new Map(), traverse: new Set(), air: -9, toc: -9, degage: 0, plaque: -9, mort: 0, tombe: false, slots: [], charge: 0, effort: 0, cible: null, dernierLourd: -9, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetQuand: 0, jetAu: null, jet: 0, garee: 0 }));
   readonly flammes = this.voitures.map(() => new Flames(2));
   readonly feux = this.voitures.map(() => new Flames(1));
   readonly traces = this.voitures.map(() => new SkidMarks(2));
@@ -230,7 +235,7 @@ export class Parc {
     if (m instanceof Voiture || m instanceof VoitureBelier) m.gel = 0;
     if (m instanceof Bulldozer) m.leve = 0;
     if (m instanceof Grue) Object.assign(m, { fleche: 0.6, portee: 12, crochet: 9 });
-    Object.assign(e, { vz: 0, vol: false, toit: 0, coince: 0, perche: 0, fendu: new Map(), degage: 0, mort: absent ? JAMAIS : 0, tombe: false, charge: 0, cible: null, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetAu: null, garee: 0 });
+    Object.assign(e, { vz: 0, vol: false, toit: 0, coince: 0, perche: 0, fendu: new Map(), traverse: new Set(), air: -9, toc: -9, degage: 0, mort: absent ? JAMAIS : 0, tombe: false, charge: 0, cible: null, vie: 1, blesse: -99, feu: 0, gel: 0, vitre: 0, jets: 0, jetAu: null, garee: 0 });
   }
   /** Cet engin fait partie du niveau. */
   existe(i: number): boolean {
@@ -428,10 +433,11 @@ export class Parc {
       c.apres(h);
       if (e.degage > 0) continue;
       const touche = touches();
-      // Tant qu'elle est dans une tour en bois, c'est toujours le même passage
+      if (!touche.length) e.traverse.clear();
+      // Tant qu'elle est dans un mur, c'est toujours le même passage
       if (e.fendu.size && touche.length) {
         const t = this.monde.city.building[touche[0]];
-        for (const [cle, quand] of e.fendu) if (Math.floor(cle / 100) === t && this.temps - quand < 0.8) e.fendu.set(cle, this.temps);
+        for (const [cle, quand] of e.fendu) if (Math.floor(cle / 4096) === t && this.temps - quand < 0.8) e.fendu.set(cle, this.temps);
       }
       if (touche.length > dedans && !this.percuter(i, c, touche)) {
         bute = true;
@@ -443,6 +449,7 @@ export class Parc {
     // Une lame bien chargée la freine
     if (e.charge > 25 && c.auSol) c.ralentir(Math.exp(-dt * Math.min(0.9, e.charge / 420)));
     e.vol = !c.auSol;
+    if (e.vol && c.position.z > 0.8) e.air = this.temps;
     if (c.saute) {
       c.saute = false;
       this.monde.tremplin(i);
@@ -504,18 +511,12 @@ export class Parc {
     if (!dedans && e.degage < 1.35) e.degage = 0;
   }
 
-  /** Le château ouvert, chaque choc creuse plus gros : c'est l'assaut. */
-  puissance = 1;
   /** La voiture rentre dans des cubes debout : elle passe à travers si elle a assez d'élan, sinon elle les entame. */
   private percuter(i: number, c: Voiture, touche: number[]): boolean {
     const { city } = this.monde;
     const v = Math.hypot(c.velocity.length(), c.vz);
-    const bois = this.traverserBois(i, c, touche, v);
-    if (bois !== null) return bois;
-    if (this.monde.scellee(city.building[touche[0]])) {
-      if (v > 3) this.monde.blindee(i, new THREE.Vector3(c.position.x + c.forward.x * 2.2, c.position.y + c.forward.y * 2.2, c.position.z + 0.7), v);
-      return false;
-    }
+    const passee = this.traverser(i, c, touche, v);
+    if (passee !== null) return passee;
     let masse = 0;
     const nez = new THREE.Vector3();
     const compte: Record<Matiere, number> = { gris: 0, rouge: 0, obsidienne: 0, porte: 0 };
@@ -539,7 +540,7 @@ export class Parc {
       if (!passe) return false;
     }
     // Plus elle va vite, plus le trou est gros
-    const gros = (0.72 + borne((v - 10) / 40, 0, 1) * 1.1) * (passe ? 1 : 0.9) * this.puissance * (1 + 0.2 * AMELIORATIONS.chocs);
+    const gros = (0.72 + borne((v - 10) / 40, 0, 1) * 1.1) * (passe ? 1 : 0.9) * (1 + 0.2 * AMELIORATIONS.chocs);
     const coups: Coup[] = [[cm(nez.x), cm(nez.y), cm(nez.z), cm(gros), cm(v * 0.5), 0.15, 0]];
     if (passe) for (const o of [-0.8, 0.8]) coups.push([cm(nez.x - f.y * o), cm(nez.y + f.x * o), cm(nez.z), cm(Math.max(0.7, gros * 0.75)), cm(v * 0.45), 0.12, 0]);
     this.monde.frapper(coups, i);
@@ -549,39 +550,68 @@ export class Parc {
   }
 
   /**
-   * Une tour en bois : la voiture passe au travers, mais chaque section touchée s'use d'un cran. Un même passage ne compte
-   * qu'une fois par section. La pierre, elle, l'arrête net : là, rend null.
+   * Au château, la règle de casse (casse.ts) : un choc abîme la section touchée, deux fois plus avec le booster ou en
+   * retombant d'un saut, pas du tout s'il est trop lent. La voiture traverse le bois ; la pierre l'arrête, sauf si elle
+   * cède. Un même passage ne compte qu'une fois par section.
    */
-  private traverserBois(i: number, c: Voiture, touche: number[], v: number): boolean | null {
+  private traverser(i: number, c: Voiture, touche: number[], v: number): boolean | null {
     const { city } = this.monde;
     if (!city.fragiles || !touche.length) return null;
     const t = city.building[touche[0]];
     const f = city.fragiles.get(t);
     if (!f) return null;
-    const { fendu } = this.etats[i];
+    const e = this.etats[i];
+    const { fendu, traverse } = e;
+    const nez = c.position.clone().add(new THREE.Vector3(c.forward.x * 2, c.forward.y * 2, 0.7));
     const compte = new Map<number, number>();
-    let pierre = 0;
+    let obsidienne = 0;
     for (const u of touche) {
       const s = f.de.get(u);
-      if (s === undefined) pierre++;
+      if (s === undefined) obsidienne++;
       else compte.set(s, (compte.get(s) ?? 0) + 1);
     }
-    if (pierre > 2 && pierre > (compte.get(0) ?? 0)) return null;
-    // (Trop lente, elle n'abîme rien, mais ne reste pas accrochée)
-    if (v < 9) return true;
+    const [s0, n0] = [...compte].reduce((m, x) => (x[1] > m[1] ? x : m), [-1, 0]);
+    const cogner = (quoi: Matiere) => {
+      if (v > 2) this.monde.heurt(i, nez, v, false, quoi);
+      return false;
+    };
+    if (s0 < 0 || (obsidienne > 2 && obsidienne > n0)) return cogner('obsidienne');
+    const m = f.matieres[s0];
+    if (m === 'porte') return cogner('porte');
+    if (m === 'metal') {
+      if (v > 3) this.monde.blindee(i, nez, v);
+      return false;
+    }
+    if (v < TROP_LENT) {
+      // (Du bois, elle ne reste pas accrochée dedans)
+      const passe = m === 'bois' || traverse.has(4096 * t + s0);
+      if (!passe && v > 2 && this.temps - e.toc > 0.7) {
+        e.toc = this.temps;
+        this.monde.toc(i, nez);
+      }
+      return passe;
+    }
+    const double = c.allumee || this.temps - e.plaque < 2 || this.temps - e.air < 0.5 ? 2 : 1;
+    const points = (COUP + AMELIORATIONS.chocs) * double;
     const coups: Coup[] = [];
+    let passe = true;
     for (const [s, n] of compte) {
-      const cle = t * 100 + s;
+      const cle = 4096 * t + s;
       const neuf = this.temps - (fendu.get(cle) ?? -9) > 0.8;
       if (!neuf || n > 2) fendu.set(cle, this.temps);
-      if (neuf && n > 2) coups.push([t, s, 0, 0, 0, 0, 6]);
+      if (neuf && n > 2) {
+        coups.push([t, s, 0, points, 0, 0, 6]);
+        // De la pierre au bout de sa vie : on passe au travers
+        if (f.niveaux[s] + points >= SOLIDE[f.matieres[s]]) traverse.add(cle);
+      }
+      if (n > 2 && f.matieres[s] !== 'bois' && !traverse.has(cle)) passe = false;
     }
     if (coups.length) {
       this.monde.frapper(coups, i);
-      this.monde.heurt(i, c.position.clone().add(new THREE.Vector3(c.forward.x * 1.8, c.forward.y * 1.8, 0.7)), v, true, 'gris');
-      c.ralentir(0.92);
+      this.monde.heurt(i, nez, v, passe, 'gris');
+      if (passe) c.ralentir(m === 'bois' ? 0.92 : 0.7);
     }
-    return true;
+    return passe;
   }
   /** Un joueur à pied : il marche, court, saute, et pousse les gravats avec sa pelle. Le bouclier ne l'arrête pas. */
   private marcher(i: number, p: Pieton, e: Etat, dt: number, k: Commandes): void {

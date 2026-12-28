@@ -59,7 +59,7 @@ const PRESSURE = 3;
 const TOUGH: Partial<Record<number, number>> = { [Mat.Rouge]: 0.42, [Mat.Jaune]: 1.5, [Mat.Obsidienne]: 0, [Mat.Porte]: 0 };
 
 /** Fixed voxels within `radius` of `at`. */
-function within(city: City, at: ArrayLike<number>, reach: number, ram = false): number[] {
+export function within(city: City, at: ArrayLike<number>, reach: number, ram = false): number[] {
   const radius = reach * 1.5;
   const out: number[] = [];
   const lo = [at[0] - radius, at[1] - radius, at[2] - radius];
@@ -84,7 +84,7 @@ function within(city: City, at: ArrayLike<number>, reach: number, ram = false): 
   return out;
 }
 
-/** What `hit` breaks: a wooden tower is only broken by whole sections (`wear`), or all of it at once (`fell`). */
+/** What `hit` breaks: a castle building is only broken by whole sections (`wear`), or all of it at once (`fell`). */
 function struck(city: City, { at, radius, ram, wear, fell }: Hit): number[] {
   const fixed = (l: ArrayLike<number>) => Array.from(l).filter((v) => v >= 0 && city.state[v] === State.Fixed);
   if (fell !== undefined) {
@@ -97,7 +97,7 @@ function struck(city: City, { at, radius, ram, wear, fell }: Hit): number[] {
     const [i, s, level] = wear;
     const l = fixed(city.fragiles?.get(i)?.sections[s] ?? []);
     // Worn, it loses a plank here and there; the last time, everything goes
-    return level > 3 ? l : l.filter((v) => (Math.imul(v + 7 * level, 2654435761) >>> 0) / 2 ** 32 < 0.06);
+    return level > 254 ? l : l.filter((v) => (Math.imul(v + 7 * level, 2654435761) >>> 0) / 2 ** 32 < 0.06);
   }
   const l = within(city, at, radius, ram);
   return city.fragiles ? l.filter((v) => !city.fragiles!.has(city.building[v])) : l;

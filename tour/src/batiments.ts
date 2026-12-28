@@ -1,5 +1,6 @@
 // Les autres bâtiments à démolir : la maison de briques, le château de glace, les tours jumelles. En cubes de 25 cm ;
-// rouge : très solide, jaune : fragile.
+// Mat.Rouge : le métal, très solide ; Mat.Jaune : le point faible (carte.ts et casse.ts y peignent les croix).
+import { BLANC as CROIX, type Croix, PANNEAU, surCroix } from './casse.ts';
 import { Mat, type WorldBuilder } from './moteur/world.ts';
 
 type Pose = (x: number, y: number, z: number, m: Mat, c?: number) => void;
@@ -245,6 +246,14 @@ export const TOURS_PHASES = [[17, 18, 24, 25, 26, 27, 28, 29, 30, 31], [19, 20, 
 /** La porte, que le bélier enfonce. */
 export const PORTE_I = 7;
 export const DONJON_I = 16;
+/** Ce qui penche avant de tomber, dans l'ordre de penche.ts (0 : rien) : les tours en bois, en pierre, du château, puis le donjon. */
+export const rangDe = (i: number): number => [...TOURS_PHASES.flat(), DONJON_I].indexOf(i) + 1;
+/** La croix blanche de chaque tour en pierre : elle regarde vers dehors, au-dessus de l'obsidienne ; celle du donjon, vers la porte, au ras du sol. */
+export function croixDe(i: number): Croix {
+  if (i === DONJON_I) return { face: 0.25, z: 12, demi: 10, rayon: DONJON[0][2] };
+  const [x, y] = i < 7 ? [TOURS[i].x, TOURS[i].y] : [RONDE[i - 19][0] - FORT.x, RONDE[i - 19][1] - FORT.y];
+  return { face: Math.atan2(y, x), z: SOCLE + 9, demi: 8, rayon: i < 7 ? TOURS[i].r : 9 };
+}
 /** Le milieu de la porte (m). */
 export const LA_PORTE = [29, 14] as const;
 /** Les archers : [x, y, hauteur du sol où ils se tiennent] (m) ; et de quel bâtiment (city.buildings) chacun dépend. */
@@ -275,17 +284,17 @@ const pierre = (x: number, y: number, z: number) => {
   const n = Math.imul(Math.floor(z / 3) * 31 + Math.floor((x + y + 400 + (Math.floor(z / 3) % 2) * 3) / 6) * 17, 2654435761) >>> 28;
   return z % 3 === 2 ? SOMBRE : n < 4 ? SOMBRE : n < 9 ? GRISE : CLAIRE;
 };
-/** Un mur se lit de bas en haut : l'obsidienne que rien ne casse, le rouge très solide jusqu'à `z1`, puis la pierre grise, qu'on vise. */
-const mur = (put: Pose, x: number, y: number, z: number, z1: number) => (z < SOCLE ? put(x, y, z, Mat.Obsidienne) : z < z1 ? put(x, y, z, Mat.Rouge) : put(x, y, z, Mat.Plaster, pierre(x, y, z)));
+/** Un mur se lit de bas en haut : l'obsidienne que rien ne casse, puis la pierre grise. */
+const mur = (put: Pose, x: number, y: number, z: number) => (z < SOCLE ? put(x, y, z, Mat.Obsidienne) : put(x, y, z, Mat.Plaster, pierre(x, y, z)));
 /** Le chêne ferré : des planches, une bande de fer tous les cinq cubes. */
 const chene = (a: number, z: number) => (z % 5 === 4 ? 0x2b2e33 : Math.floor(a + 60) % 3 ? 0x5a3a20 : 0x452b16);
 
 /**
  * Une tour ronde un peu bossue : un pied qui s'évase, une taille plus fine, une couronne en encorbellement à créneaux,
- * et au milieu de la terrasse une tourelle coiffée d'un toit pointu. `z1` : où finit le rouge ; `tendre` : pas
- * de colonne rouge au milieu, un simple poteau de bois au-dessus du pied d'obsidienne.
+ * et au milieu de la terrasse une tourelle coiffée d'un toit pointu. `cercle` : la pierre
+ * est cerclée de métal, seule une explosion la casse ; `tendre` : un simple poteau de bois au milieu.
  */
-function fut(put: Pose, x: number, y: number, px: number, py: number, R: number, H: number, z1: number, o: { tendre?: boolean; toit?: number; pied?: 'porte'; graine?: number; teinte?: readonly number[] } = {}): void {
+function fut(put: Pose, x: number, y: number, px: number, py: number, R: number, H: number, o: { cercle?: boolean; tendre?: boolean; toit?: number; pied?: 'porte'; graine?: number; teinte?: readonly number[] } = {}): void {
   const r = Math.hypot(x, y);
   if (r > R + 6) return;
   const a = Math.atan2(y, x);
@@ -297,7 +306,7 @@ function fut(put: Pose, x: number, y: number, px: number, py: number, R: number,
   for (let z = 0; z <= H; z++) {
     const pied = Math.max(0, 1 - z / 16);
     const haut = Math.max(0, (z - H + 9) / 9);
-    const rz = R * bosse * (0.94 + 0.06 * Math.min(1, Math.abs(z / H - 0.5) * 2)) + (o.pied ? 1 : 3) * pied * pied + 1.6 * haut * haut;
+    const rz = R * bosse * (0.94 + 0.06 * Math.min(1, Math.abs(z / H - 0.5) * 2)) + (o.pied ? 1 : 3) * pied * pied + 1.6 * haut * haut + (o.cercle && z > SOCLE && z < H - 3 && z % 9 < 2 ? 0.8 : 0);
     if (r > rz) continue;
     if (z === H) put(X, Y, z, Mat.Wood, 0x8a6238);
     else if (r > rz - 2) {
@@ -305,10 +314,11 @@ function fut(put: Pose, x: number, y: number, px: number, py: number, R: number,
       if (meurtriere && r > rz - 2) continue;
       if (z > H - 3) put(X, Y, z, Mat.Trim, GRISE);
       else if (o.pied === 'porte' && z < SOCLE) put(X, Y, z, Mat.Porte, chene(a * R, z));
-      else mur(put, X, Y, z, z1);
+      else if (o.cercle && z > SOCLE && z % 9 < 2) put(X, Y, z, Mat.Steel, z % 9 && Math.floor(a * R * 0.5 + 60) % 2 ? 0x767d88 : 0x2b2f36);
+      else mur(put, X, Y, z);
     } else if (z % 14 === 0 && z && r > R * 0.45) put(X, Y, z, Mat.Wood, 0x8a6238);
     else if (z % 14 === 0 && z && (Math.abs(x) < 1 || Math.abs(y) < 1)) put(X, Y, z, Mat.Wood, 0x6e4a28);
-    else if (r < 1.6) put(X, Y, z, z < SOCLE && !o.pied ? Mat.Obsidienne : o.tendre ? Mat.Wood : Mat.Rouge, o.tendre && z >= SOCLE ? 0x54371d : undefined);
+    else if (r < 1.6) put(X, Y, z, z < SOCLE && !o.pied ? Mat.Obsidienne : o.tendre ? Mat.Wood : Mat.Plaster, z < SOCLE && !o.pied ? undefined : o.tendre ? 0x54371d : pierre(X, Y, z));
   }
   const bord = R * bosse + 1.4;
   if (r < bord && r > bord - 1.9) for (let z = H + 1; z < H + (cran ? 6 : 3); z++) put(X, Y, z, Mat.Plaster, pierre(X, Y, z));
@@ -335,7 +345,7 @@ export function forteresse(w: WorldBuilder): void {
   TOURS.forEach(({ x: tx, y: ty, r: R, h }, k) =>
     centre(w, CX + tx, CY + ty, R + 6, h + 48, (put, chaque) =>
       chaque(R + 6, R + 6, (x, y) => {
-        fut(put, x, y, 0, 0, R, h, k < 4 ? 30 : 26, { toit: k < 4 ? 24 : 18, graine: k * 1.7, teinte: TOITS[GARDE[k]] });
+        fut(put, x, y, 0, 0, R, h, { cercle: true, toit: k < 4 ? 24 : 18, graine: k * 1.7, teinte: TOITS[GARDE[k]] });
         // De longues bannières rouges, du côté des assaillants
         if (k < 4 && Math.abs(Math.hypot(x, y) - R - 0.8) < 0.7) {
           const a = (Math.atan2(y, x) - Math.atan2(ty, tx) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
@@ -347,15 +357,15 @@ export function forteresse(w: WorldBuilder): void {
   // La porte
   centre(w, CX + PORTE.x, CY + PORTE.y, 37, PORTE.h + 42, (put, chaque) =>
     chaque(16, 37, (x, y) => {
-      for (const s of [-1, 1]) fut(put, x, y - s * 21, 0, s * 21, 9, PORTE.h, 26, { toit: 20, graine: s, teinte: TOITS.normal });
+      for (const s of [-1, 1]) fut(put, x, y - s * 21, 0, s * 21, 9, PORTE.h, { toit: 20, graine: s, teinte: TOITS.normal });
       if (Math.abs(y) >= 13 || Math.abs(x) > 8) return;
       for (let z = 0; z < 40; z++) {
         const arche = z < 12 || y * y + (z - 12) ** 2 < 110;
         if (arche) {
           if (x > 5 && x < 7) put(x, y, z, Mat.Porte, chene(y, z));
         } else if (z === 34) put(x, y, z, Mat.Wood, 0x8a6238);
-        else if (Math.abs(x) > 6 && z < 34) mur(put, x, y, z, 26);
-        else if (z < 24) mur(put, x, y, z, 26);
+        else if (Math.abs(x) > 6 && z < 34) mur(put, x, y, z);
+        else if (z < 24) mur(put, x, y, z);
         else if (Math.abs(x) > 6 && z > 34 && Math.floor((y + 30) / 3) % 2) put(x, y, z, Mat.Plaster, pierre(x, y, z));
       }
       // Le blason au-dessus de l'arche
@@ -384,8 +394,8 @@ export function forteresse(w: WorldBuilder): void {
         const contrefort = ((Math.floor(long + 200) % 14) + 14) % 14 < 3;
         for (let z = 0; z < crete; z++) {
           const e = z < SOCLE ? (1 - z / SOCLE) * 1.8 : 0;
-          if (travers > 0 && travers < 2.2 + e) mur(put, x, y, z, 19);
-          else if (contrefort && travers >= 2 && travers < 4.4 - z * 0.1) mur(put, x, y, z, 19);
+          if (travers > 0 && travers < 2.2 + e) mur(put, x, y, z);
+          else if (contrefort && travers >= 2 && travers < 4.4 - z * 0.1) mur(put, x, y, z);
           else if (travers <= 0 && travers > -5 && z === 20) put(x, y, z, Mat.Wood, 0x8a6238);
         }
         if (travers > 1 && travers < 2.2) for (let z = crete; z < crete + (Math.floor((long + 200) / 3) % 2 ? 2 : 5); z++) put(x, y, z, Mat.Plaster, pierre(x, y, z));
@@ -400,9 +410,9 @@ export function forteresse(w: WorldBuilder): void {
         if (k && Math.hypot(x, y) < 17.6) {
           if (H <= DONJON[0][3]) return;
           const f: Pose = (a, b, z, m, c) => void (z > DONJON[0][3] + 6 && put(a, b, z, m, c));
-          return fut(f, x - px, y - py, px, py, R, H, 34, { pied: 'porte', toit: 30, graine: 5 });
+          return fut(f, x - px, y - py, px, py, R, H, { pied: 'porte', toit: 30, graine: 5 });
         }
-        fut(put, x - px, y - py, px, py, R, H, 34, { pied: 'porte', toit: k ? [0, 30, 22][k] : 28, graine: 3 + k });
+        fut(put, x - px, y - py, px, py, R, H, { pied: 'porte', toit: k ? [0, 30, 22][k] : 28, graine: 3 + k });
       });
     }),
   );
@@ -416,7 +426,7 @@ export interface TourBois {
   archers: [number, number];
 }
 /** Le point faible de chaque modèle, en cubes : [bas, haut], et vers où il regarde (0 : le campement ; 1 : le château ; 2 : au hasard). */
-const FAIBLESSES = [[0, 9, 2], [16, 25, 0], [11, 23, 2], [11, 20, 1], [35, 45, 2]] as const;
+const FAIBLESSES = [[0, 9, 2], [13, 24, 0], [11, 23, 2], [11, 22, 1], [34, 45, 2]] as const;
 /** Le socle de pierre des tours en bois, et là où elles cassent net quand elles tombent (cubes). */
 export const SOCLE_BOIS = 9;
 /** Quel modèle, et tourné de combien (rad), pour la tour `k` : ça change d'une partie à l'autre. */
@@ -440,7 +450,7 @@ export function modeleDe(k: number, graine: number): [number, number] {
 }
 /**
  * Une tour de guet en bois. Un socle de pierre noire que rien ne casse, des morceaux de cette pierre plus haut, jamais aux
- * mêmes endroits, et un seul point faible, en blocs jaunes. Cinq modèles : 0, une brèche dans le socle ; 1, un flanc sous
+ * mêmes endroits, et un seul point faible, sous une croix blanche. Cinq modèles : 0, une brèche dans le socle ; 1, un flanc sous
  * le premier étage ; 2, le gros mât du milieu, entre les pieds ; 3, le dos, côté château ; 4, tout en haut.
  */
 export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
@@ -471,11 +481,13 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
           continue;
         }
         const bande = z >= z0 && z <= z1;
+        // La croix blanche, étirée pour remplir le point faible
+        const croix = (u: number, demi: number) => (surCroix((u / demi) * 6, ((2 * (z - z0)) / (z1 - z0) - 1) * 6, 6) ? CROIX : PANNEAU);
         // La brèche traverse tout le socle : la voiture ressort de l'autre côté
         if (modele === 0 && bande && rond > 1.6 && ecartFace > Math.PI / 2 && Math.abs(Math.sin(a - face)) * rond < 7) continue;
         // Le mât du milieu tient les planchers ; au modèle 2, c'est lui le point faible
         if (rond < (modele === 2 && z < E1 ? 3.6 : 1.6)) {
-          if ((modele === 2 || modele === 0) && bande) put(x, y, z, Mat.Jaune);
+          if ((modele === 2 || modele === 0) && bande) put(x, y, z, Mat.Jaune, modele ? croix(Math.abs(x) > Math.abs(y) ? y : x, 3) : PANNEAU);
           else if (z < SOCLE_BOIS) put(x, y, z, Mat.Obsidienne, roche(a * 3, z));
           else put(x, y, z, Mat.Wood, SOMBRE);
           continue;
@@ -483,8 +495,8 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
         const e = z < SOCLE_BOIS ? 1.4 * (1 - z / SOCLE_BOIS) : 0;
         if (rond > R + 1 + e || rond < R - 1.4) continue;
         // Le point faible : un pan jaune, d'un seul côté
-        if (modele !== 2 && bande && ecartFace * R < (modele === 0 ? 7 : 6)) {
-          put(x, y, z, Mat.Jaune);
+        if (modele !== 2 && bande && ecartFace * R < 7) {
+          put(x, y, z, Mat.Jaune, croix(ecartFace * R, 6.5));
           continue;
         }
         if (z < SOCLE_BOIS) {
@@ -493,7 +505,7 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
         }
         const poteau = pied * R < 1.25;
         // Des morceaux de pierre, au hasard, mais pas contre le point faible ni là où la tour casse
-        const pierreIci = z > SOCLE_BOIS + 3 && !(z > z0 - 4 && z < z1 + 4 && ecartFace * R < 10) && alea(Math.floor(secteur + 0.5) % pieds, Math.floor(z / 7)) < 0.42;
+        const pierreIci = z > SOCLE_BOIS + 3 && !(z > z0 - 4 && z < z1 + 4 && ecartFace * R < 11) && alea(Math.floor(secteur + 0.5) % pieds, Math.floor(z / 7)) < 0.42;
         if (poteau) put(x, y, z, pierreIci ? Mat.Obsidienne : Mat.Wood, pierreIci ? roche(a * R, z) : SOMBRE);
         else if (rond > R + 0.4 || rond < R - 0.6) continue;
         else if (modele === 1 || modele === 3 ? z < E1 : modele === 4 && z > E1) {
@@ -507,7 +519,7 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
           if (Math.abs(v - u) < 0.8 || Math.abs(13 - v - u) < 0.8) put(x, y, z, Mat.Wood, BRUN);
         }
       }
-      // Les parapets en rondins, des boucliers verts pendus dehors (le rouge dit : déjà touché)
+      // Les parapets en rondins, des boucliers verts pendus dehors (les couleurs vives disent : abîmé)
       for (const e of [E1, E2]) if (rond > 11 && rond < 13) for (let z = e + 1; z < e + (tour % 2 ? 4 : 3); z++) put(x, y, z, Mat.Wood, tour % 6 < 2 ? 0x3f5f3a : SOMBRE);
       if (Math.abs(x) < 1 && Math.abs(y) < 1) for (let z = E2 + 1; z < E2 + 34; z++) put(x, y, z, Mat.Wood, SOMBRE);
       // Le toit pointu : sa couleur dit quels archers la gardent
@@ -521,5 +533,5 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
 }
 /** Une tour de guet ronde en pierre, plus petite que celles du château, sur le même pied d'obsidienne : il faut sauter pour la casser. */
 export function tourDeGuet(w: WorldBuilder, x0: number, y0: number): void {
-  centre(w, x0 * 4, y0 * 4, 15, GUET + 44, (put, chaque) => chaque(15, 15, (x, y) => fut(put, x, y, 0, 0, 9, GUET, 0, { tendre: true, toit: 18, graine: x0, teinte: TOITS[GARDE[19 + RONDE.findIndex(([x, y]) => x === x0 && y === y0)]] })));
+  centre(w, x0 * 4, y0 * 4, 15, GUET + 44, (put, chaque) => chaque(15, 15, (x, y) => fut(put, x, y, 0, 0, 9, GUET, { tendre: true, toit: 18, graine: x0, teinte: TOITS[GARDE[19 + RONDE.findIndex(([x, y]) => x === x0 && y === y0)]] })));
 }

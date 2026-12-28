@@ -64,7 +64,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { DEPUIS, penchesTSL } from '../penche.ts';
+import { depuisTSL, penchesTSL } from '../penche.ts';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import * as THREE from 'three/webgpu';
 import { B_POS, B_ROT, B_SIZE, BODY_FLOATS } from 'three-avbd/advanced';
@@ -519,8 +519,9 @@ export class CityRenderer {
     // (Démolition à 6: a wooden tower about to fall leans)
     const debout = rotate(rot, local).add(pos.xyz) as unknown as Vec3;
     const lean = penchesTSL.element(int(chez.w)) as unknown as Vec4;
-    const above = debout.z.sub(DEPUIS).max(0);
-    const down = debout.x.sub(lean.z).mul(lean.x).add(debout.y.sub(lean.w).mul(lean.y)).mul(step(DEPUIS, debout.z));
+    const foot = depuisTSL(int(chez.w) as unknown as THREE.Node<'int'>);
+    const above = debout.z.sub(foot).max(0);
+    const down = debout.x.sub(lean.z).mul(lean.x).add(debout.y.sub(lean.w).mul(lean.y)).mul(step(foot, debout.z));
     material.positionNode = select(hidden.or(clear), pos.xyz, debout.add(vec3(lean.x.mul(above), lean.y.mul(above), down.negate())));
     this.shadeVoxels(material, paint, body, size.xyz, home, rot, local, burnt);
     const geometry = new THREE.InstancedBufferGeometry();
@@ -568,6 +569,21 @@ export class CityRenderer {
       a.set([c.r, c.g, c.b], 4 * b);
       [lo, hi] = [Math.min(lo, b), Math.max(hi, b)];
     }
+    this.paints.addUpdateRange(4 * lo, 4 * (hi - lo + 1));
+    this.paints.needsUpdate = true;
+  }
+
+  /** The same, each body its own colour. */
+  repaintEach(bodies: number[], hex: number[]): void {
+    if (!this.paints || !bodies.length) return;
+    const c = new THREE.Color();
+    const a = this.paints.array as Float32Array;
+    let [lo, hi] = [Infinity, 0];
+    bodies.forEach((b, k) => {
+      c.setHex(hex[k]);
+      a.set([c.r, c.g, c.b], 4 * b);
+      [lo, hi] = [Math.min(lo, b), Math.max(hi, b)];
+    });
     this.paints.addUpdateRange(4 * lo, 4 * (hi - lo + 1));
     this.paints.needsUpdate = true;
   }

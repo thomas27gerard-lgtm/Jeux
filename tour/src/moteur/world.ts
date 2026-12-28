@@ -42,12 +42,19 @@ export interface Building {
   kind?: 'car' | 'obstacle';
 }
 
-/** (Démolition à 6) A wooden tower: nothing breaks it but blow after blow on one of its sections; section 0 holds it all up. */
+/** (Démolition à 6, casse.ts) What a section is made of, which says how much it takes. */
+export type Solide = 'bois' | 'pierre' | 'metal' | 'porte';
+/** A building only broken blow after blow on one of its sections; section 0 (the white cross) holds a tower up. */
 export interface Fragile {
   sections: number[][];
   /** Each voxel's section. */
   de: Map<number, number>;
-  /** How worn each is: 0 whole, 1 to 3 after as many blows, 4 broken. */
+  matieres: Solide[];
+  /** Has the white cross. */
+  croix: boolean;
+  /** How far it reaches from its middle (m). */
+  rayon: number;
+  /** How worn each is, in points: 0 whole, 255 broken. */
   niveaux: Uint8Array;
   x: number;
   y: number;
@@ -55,7 +62,7 @@ export interface Fragile {
   dir: [number, number];
   /** The layer it breaks at. */
   coupe: number;
-  /** Its place in the renderer's list of leaning towers (from 1). */
+  /** Its place in the renderer's list of leaning towers (from 1; 0: never leans). */
   rang: number;
 }
 export interface City {
@@ -68,6 +75,8 @@ export interface City {
   cell: Int32Array;
   /** Per voxel colour (0xrrggbb): the material's, varied per object and per voxel. */
   color: Uint32Array;
+  /** The colours it was built with, where damage repaints them. */
+  base?: Uint32Array;
   state: Uint8Array;
   /**
    * Which faces of each voxel were open to the air when built (bits: -x, +x, -y, +y, -z, +z):
@@ -132,7 +141,7 @@ export const BASE: Record<Mat, number> = {
   [Mat.Leaf]: 0x4a7a30,
   [Mat.Neon]: 0xd8302a,
   // (Démolition à 6: the tower's strong columns, and its weak points)
-  [Mat.Rouge]: 0xd01812,
+  [Mat.Rouge]: 0x3a3f47,
   [Mat.Jaune]: 0xffc400,
   // (The castle: the foot of its walls, which nothing breaks, and the doors only the ram breaks)
   [Mat.Obsidienne]: 0x0d0a14,

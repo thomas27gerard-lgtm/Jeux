@@ -3,7 +3,7 @@
 // conduit une voiture compte lui-même les flèches qu'elle reçoit : ce qu'il a esquivé chez lui est esquivé.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARCHERS, BOIS, FORT, POSTE, RONDE, type Trait, TRAITS } from './batiments.ts';
+import { ARCHERS, BOIS, FORT, POSTE, rangDe, RONDE, type Trait, TRAITS } from './batiments.ts';
 import { BANNIERE, LIMITE, REMISE } from './carte.ts';
 import type { Archers, Cavaliers } from './cavalier.ts';
 import { CIBLES, type Flammes } from './effets.ts';
@@ -38,8 +38,8 @@ const CHAR = { apres: [26, 44], vitesse: 11.5, loin: [26, 46], archers: 3, recha
 const BANCS = [[0.75, 0], [-0.55, 0.5], [-0.55, -0.5]] as const;
 const CHEVAUX = [[4.3, 0.85], [4.3, -0.85]] as const;
 const G = 9.81;
-/** La tour en bois de chaque archer (son rang dans penche.ts ; 0 : une tour en pierre). */
-const RANGS = POSTE.map((b) => BOIS.findIndex((t) => t.i === b) + 1);
+/** La tour de chaque archer : son rang dans penche.ts (0 : ce qui ne penche pas). */
+const RANGS = POSTE.map(rangDe);
 
 export interface MondeSiege {
   city(): City;
@@ -211,7 +211,6 @@ export class Siege {
   installer(actif: boolean): void {
     this.actif = this.object.visible = actif;
     this.vivants.fill(actif ? 1 : 0);
-    this.monde.parc.puissance = actif ? 1.25 : 1;
     this.lache.fill(-9);
     this.feux = [];
     this.brulis = [];
