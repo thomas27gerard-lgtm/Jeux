@@ -484,7 +484,7 @@ export class Rampe {
     for (const v of [-0.5, 0.5]) if (!vrille) ligne(this.surface(this.taille.long / 2, v * this.taille.large), [this.taille.long / 2, v * this.taille.large, 0]);
     this.carte = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false }));
     this.carte.scale.set(0.3, 0.075, 1);
-    this.carte.position.z = 7.4;
+    this.carte.position.z = taille.haut + 3.2;
     this.carte.renderOrder = 19;
     this.fantome.add(new THREE.Mesh(g, this.voile), new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(traits), this.aretes), this.carte);
     this.fantome.visible = false;
@@ -521,7 +521,7 @@ export class Rampe {
     return [this.position.x + u * c - v * s, this.position.y + u * s + v * c, this.position.z + z];
   }
   /** Abîmée, elle se dessine bloc par bloc. */
-  private montrer(): void {
+  protected montrer(): void {
     if (this.vus === this.blocs) return;
     this.vus = this.blocs;
     const tout = this.blocs === ENTIERE;
@@ -539,6 +539,7 @@ export class Rampe {
   montrerFantome(t: number, tenue: boolean): void {
     const vie = this.vie;
     const la = Math.abs(this.position.x) < 600 && (vie === 0 || (tenue && vie < 1));
+    const petite = this.taille !== RAMPE;
     this.fantome.visible = la;
     if (!la) return;
     const bat = 0.5 + 0.5 * Math.sin(t * 4);
@@ -549,7 +550,7 @@ export class Rampe {
     if (dit === this.ecrit) return;
     this.ecrit = dit;
     this.carte.material.map?.dispose();
-    this.carte.material.map = texteFantome(tenue ? [`RÉPARATION ${dit * 10} %`, 'Garde-la au crochet'] : ['RAMPE DÉTRUITE', 'Soulève-la avec la grue pour la réparer']) as unknown as THREE.Texture;
+    this.carte.material.map = texteFantome(tenue ? [`RÉPARATION ${dit * 10} %`, 'Garde-la au crochet'] : petite ? ['REMORQUE DÉTRUITE', 'Ramène-la au camp ou répare-la à la pelle'] : ['RAMPE DÉTRUITE', 'Soulève-la avec la grue pour la réparer']) as unknown as THREE.Texture;
     this.carte.material.needsUpdate = true;
   }
   place(x: number, y: number, cap: number, z = 0): void {
@@ -658,6 +659,7 @@ export class Remorque extends Rampe {
     this.position.set(hx - Math.cos(this.heading) * BARRE, hy - Math.sin(this.heading) * BARRE, this.position.z + (Math.max(-9, p.z) - this.position.z) * (1 - Math.exp(-dt * 14)));
   }
   dessiner(alpha: number): void {
+    this.montrer();
     this.tremble = Math.max(0, this.tremble - 1 / 60);
     const loin = this.avant.distanceTo(this.position) > 6;
     this.object.position.lerpVectors(this.avant, this.position, loin ? 1 : alpha);

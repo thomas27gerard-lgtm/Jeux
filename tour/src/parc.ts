@@ -826,7 +826,10 @@ export class Parc {
     this.rampes[3 + n]?.place(...LIVRAISON[n]);
   }
   livrerRemorque(n: number): void {
-    this.remorques[n]?.place(...REMISE[n]);
+    const r = this.remorques[n];
+    if (!r) return;
+    r.blocs = 0xffffffff;
+    r.place(...REMISE[n]);
   }
   private lacher(): void {
     if (this.grue.tient < 0) return;
@@ -1061,7 +1064,10 @@ export class Parc {
       r.draw();
       r.montrerFantome(this.temps, this.grue.tient === k);
     });
-    for (const r of this.remorques) r.dessiner(alpha);
+    for (const r of this.remorques) {
+      r.dessiner(alpha);
+      r.montrerFantome(this.temps, false);
+    }
     this.equipements.forEach((q, i) => q.montrer(this.equipe[i], AMELIORATIONS.lame, this.temps + i, AMELIORATIONS.charge));
     this.belier.renfort = AMELIORATIONS.belier;
   }

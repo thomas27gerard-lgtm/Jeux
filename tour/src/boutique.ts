@@ -71,5 +71,5 @@ export function acheter(k: number, parc: Parc, neuf = true): void {
   if (!neuf) return;
   if (k === 0) for (const c of parc.voitures) c.roquette = 3;
   if (k === 2) parc.livrer(n);
-  if (k === 3) for (const r of parc.rampes) r.blocs = 0xffffffff;
+  if (k === 3) for (const r of [...parc.rampes, ...parc.remorques]) r.blocs = 0xffffffff;
 }

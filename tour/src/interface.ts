@@ -152,7 +152,7 @@ export class Interface {
     this.mettre('ttour', q.dit);
     $('jcamp').style.width = `${q.camp * 100}%`;
     this.mettre('tcamp', `${Math.ceil(q.camp * 100)} %`);
-    this.mettre('tor', q.or.toLocaleString('fr'));
+    this.mettre('tor', q.or === Infinity ? '∞' : q.or.toLocaleString('fr'));
     if (!$('boutique').classList.contains('cache')) this.etal(q.or);
   }
   /** Une jauge prend un coup : elle saute et flashe. */
@@ -232,8 +232,8 @@ export class Interface {
     $('givre').style.transform = `scale(${1.45 - 0.45 * Math.min(1, gel * 1.3)})`;
     $('braise').style.opacity = feu > 0 ? String(Math.min(1, feu) * (0.62 + 0.2 * Math.sin(t * 17) + 0.18 * Math.sin(t * 41))) : '0';
   }
-  partie(code: string, joueurs: { name: string; online: boolean }[], niveau: number, hote: boolean): void {
-    const n = `<br><small>Niveau ${niveau + 1} : ${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>`;
+  partie(code: string, joueurs: { name: string; online: boolean }[], niveau: number, hote: boolean, triche: boolean): void {
+    const n = `<br><small>Niveau ${niveau + 1} : ${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>${triche ? '<br><strong class="triche">★ Mode triche</strong>' : ''}`;
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
     this.mettre('partie', (code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo') + n);
   }

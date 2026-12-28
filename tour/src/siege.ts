@@ -4,10 +4,10 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARCHERS, BOIS, FORT, POSTE, RONDE, type Trait, TRAITS } from './batiments.ts';
-import { BANNIERE, LIMITE } from './carte.ts';
+import { BANNIERE, LIMITE, REMISE } from './carte.ts';
 import type { Archers, Cavaliers } from './cavalier.ts';
 import { CIBLES, type Flammes } from './effets.ts';
-import { RAMPE } from './engins.ts';
+import { RAMPE, Remorque, type Rampe } from './engins.ts';
 import { LEURRE } from './equipement.ts';
 import { type City, voxelAt } from './moteur/world.ts';
 import { BELIER_I, ENGINS, GENRES, GRUE_I, type Parc, VOITURES } from './parc.ts';
@@ -64,6 +64,8 @@ export interface MondeSiege {
   perdu(): void;
   /** Une flèche se plante dans l'engin `i`. */
   plante(i: number, trait: Trait): void;
+  /** Le mode triche : le camp ne craint rien. */
+  triche(): boolean;
   /** Un bloc de la rampe `k` saute (`fin` : c'était le dernier). */
   rampe(k: number, at: number[], fin: boolean): void;
   poussiere(at: number[], force: number): void;
@@ -225,7 +227,12 @@ export class Siege {
       this.recharges[k] = 1 + Math.random() * TIR.recharge;
       this.caps[k] = Math.atan2(y - FORT.y, x - FORT.x);
     });
-    this.monde.parc.rampes.forEach((r, k) => (r.blocs = this.blocsVus[k] = 0xffffffff));
+    this.rampes.forEach((r, k) => (r.blocs = this.blocsVus[k] = 0xffffffff));
+  }
+  /** Tout ce qu'ils peuvent casser : les grandes rampes, puis les remorques mini-rampes. */
+  private get rampes(): Rampe[] {
+    const { parc } = this.monde;
+    return [...parc.rampes, ...parc.remorques];
   }
   get archers(): number {
     return this.vivants.reduce((a, b) => a + b, 0);
@@ -250,7 +257,7 @@ export class Siege {
     this.brulis = this.brulis.filter((f) => {
       if (t < f.t) return true;
       f.t = t + 1.1;
-      const { blocs } = this.monde.parc.rampes[f.k];
+      const { blocs } = this.rampes[f.k];
       const la = Array.from({ length: 32 }, (_, b) => b).filter((b) => (blocs >>> b) & 1);
       if (la.length) this.casser(f.k, la[Math.floor(Math.random() * la.length)]);
       return --f.n > 0;
@@ -260,11 +267,16 @@ export class Siege {
       // Pendue à la grue, la rampe se reconstruit toute seule
       const k = this.monde.parc.grue.tient;
       if (k >= 0) this.reparer(k, 2);
+      // Ramenée au camp, une remorque se répare aussi, sauf avec des cavaliers autour
+      this.monde.parc.remorques.forEach((r, n) => {
+        const [x, y] = REMISE[n];
+        if (Math.hypot(r.position.x - x, r.position.y - y) < 24 && !this.cavaliers.some((c) => Math.hypot(c.x - r.position.x, c.y - r.position.y) < 15)) this.reparer(this.monde.parc.rampes.length + n, 1);
+      });
     }
     if (t - this.quandEnvoi > (this.cavaliers.length + this.chars.length ? 0.1 : 0.4)) {
       this.quandEnvoi = t;
       const dix = (v: number) => Math.round(v * 100) / 100;
-      this.monde.envoyer({ t: 'siege', a: this.etat(), r: this.monde.parc.rampes.map((r) => r.blocs), b: Math.round(this.banniere * 1000) / 1000, w: this.vague, c: this.cavaliers.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap)]), h: this.chars.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap), c.vie]) });
+      this.monde.envoyer({ t: 'siege', a: this.etat(), r: this.rampes.map((r) => r.blocs), b: Math.round(this.banniere * 1000) / 1000, w: this.vague, c: this.cavaliers.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap)]), h: this.chars.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap), c.vie]) });
     }
     if (this.aTirer.length && t % 0.12 < dt) this.monde.envoyer({ t: 'tirs', l: this.aTirer.splice(0) });
   }
@@ -304,29 +316,39 @@ export class Siege {
   private viser(dt: number): void {
     const { parc } = this.monde;
     const leurres = this.leurres();
+    const { rampes } = this;
     ARCHERS.forEach(([x, y, z], k) => {
       if (!this.vivants[k] || (this.recharges[k] -= dt) > 0) return;
       // Un leurre à portée : toutes les flèches sont pour lui
       const l = leurres.filter((i) => Math.hypot(parc.tous[i].position.x - x, parc.tous[i].position.y - y) < TIR.voiture * 1.15);
       const pris = l.length > 0;
-      if (!pris) for (const i of CIBLES) {
+      // D'abord les petites rampes à portée, puis les grandes ; de temps en temps, une voiture quand même
+      if (!pris && Math.random() < 0.7) {
+        const la = rampes.map((r, i) => (r.blocs && r.position.z < 0.3 && Math.hypot(r.position.x - x, r.position.y - y) < TIR.rampe ? i : -1)).filter((i) => i >= 0);
+        const petites = la.filter((i) => rampes[i] instanceof Remorque);
+        l.push(...(petites.length ? petites : la).map((i) => 10 + i));
+      }
+      if (!l.length) for (const i of CIBLES) {
         const c = parc.tous[i];
         // (La voiture-bélier fait envie : elle compte double)
         if (!parc.etats[i].mort && this.monde.conduit(i) && Math.hypot(c.position.x - x, c.position.y - y) < TIR.voiture) l.push(...(i === BELIER_I ? [i, i] : [i]));
       }
-      if (!pris) parc.rampes.forEach((r, i) => {
-        if (r.blocs && r.position.z < 0.3 && Math.hypot(r.position.x - x, r.position.y - y) < TIR.rampe && Math.random() < 0.3) l.push(10 + i);
-      });
       if (!l.length) return void (this.recharges[k] = 0.3 + Math.random() * 0.4);
       this.recharges[k] = TIR.recharge * (0.75 + Math.random() * 0.5);
       const cible = l[Math.floor(Math.random() * l.length)];
       let at = new THREE.Vector3();
       let bloc = 0;
       if (cible >= 10) {
-        const r = parc.rampes[cible - 10];
+        const r = rampes[cible - 10];
         const la = Array.from({ length: 32 }, (_, b) => b).filter((b) => (r.blocs >>> b) & 1);
         bloc = la[Math.floor(Math.random() * la.length)];
         at.set(...r.ouBloc(bloc));
+        // Tirée par une voiture : là où elle sera
+        if (r instanceof Remorque) {
+          const T = TIR.elan + Math.hypot(at.x - x, at.y - y, at.z - z) / TIR.vitesse;
+          at.x += r.vitesse.x * T;
+          at.y += r.vitesse.y * T;
+        }
       } else {
         at = this.devancer(cible, x, y, z);
       }
@@ -450,11 +472,11 @@ export class Siege {
       const at = f.p.clone().addScaledVector(f.v, T);
       at.z -= (G / 2) * T * T;
       if (f.cible >= 10) {
-        const r = parc.rampes[f.cible - 10];
+        const r = this.rampes[f.cible - 10];
         if (this.monde.hote()) {
           // (Cinquante archers visent la même rampe : un bloc saute de temps en temps, pas à chaque flèche)
           if (this.temps > this.tientJusque[f.cible - 10]) {
-            this.tientJusque[f.cible - 10] = this.temps + 1.5;
+            this.tientJusque[f.cible - 10] = this.temps + (r instanceof Remorque ? 0.7 : 1.5);
             this.casser(f.cible - 10, f.bloc);
           }
           if (trait === 'feu' && this.brulis.length < 2) this.brulis.push({ k: f.cible - 10, t: this.temps + 1.1, n: 1 });
@@ -486,15 +508,15 @@ export class Siege {
   }
 
   // ---------------------------------------------------------------- les rampes
-  private tientJusque = [0, 0, 0, 0, 0];
+  private tientJusque = [0, 0, 0, 0, 0, 0, 0];
   private casser(k: number, bloc: number): void {
-    const r = this.monde.parc.rampes[k];
+    const r = this.rampes[k];
     if (!((r.blocs >>> bloc) & 1)) return;
     r.blocs = (r.blocs & ~(1 << bloc)) >>> 0;
   }
   /** Chez tous : des blocs qui sautent se voient et s'entendent. */
   private suivreRampes(): void {
-    this.monde.parc.rampes.forEach((r, k) => {
+    this.rampes.forEach((r, k) => {
       const partis = (this.blocsVus[k] & ~r.blocs) >>> 0;
       this.blocsVus[k] = r.blocs;
       if (!partis) return;
@@ -522,7 +544,7 @@ export class Siege {
   }
   /** (Hôte) `n` blocs de la rampe reviennent, du bas vers le haut. */
   reparer(k: number, n: number): void {
-    const r = this.monde.parc.rampes[k];
+    const r = this.rampes[k];
     for (let b = 0; b < 32 && n > 0; b++)
       if (!((r.blocs >>> b) & 1)) {
         r.blocs = (r.blocs | (1 << b)) >>> 0;
@@ -532,7 +554,7 @@ export class Siege {
   /** La rampe abîmée la plus proche d'un joueur à pied, ou -1. */
   aReparer(x: number, y: number): number {
     if (!this.actif) return -1;
-    return this.monde.parc.rampes.findIndex((r) => r.blocs !== 0xffffffff && r.position.z < 0.3 && Math.hypot(r.position.x - x, r.position.y - y) < RAMPE.long / 2 + 3);
+    return this.rampes.findIndex((r) => r.blocs !== 0xffffffff && r.position.z < 0.3 && Math.hypot(r.position.x - x, r.position.y - y) < RAMPE.long / 2 + 3);
   }
 
   // ---------------------------------------------------------------- les cavaliers
@@ -563,24 +585,26 @@ export class Siege {
       this.prochaine = this.temps + hasard(HORDE.apres);
     }
     if (this.renforts.length && this.temps > this.renforts[0][0]) this.sortir(this.renforts.shift()![1]);
-    // D'abord les rampes, puis la grue, puis les joueurs
-    const rampes = parc.rampes.filter((r) => r.blocs && r.position.z < 0.3 && Math.abs(r.position.x) < 600).map((r) => ({ x: r.position.x, y: r.position.y, rayon: 5, rampe: parc.rampes.indexOf(r), i: -1 }));
-    const engin = (i: number) => ({ x: parc.tous[i].position.x, y: parc.tous[i].position.y, rayon: i >= ENGINS ? 1.6 : i < VOITURES ? 2.8 : 5, rampe: -1, i });
+    // D'abord les rampes (les petites d'abord : elles comptent pour deux fois plus proches), puis la grue, puis les joueurs
+    const toutes = this.rampes;
+    const rampes = toutes.filter((r) => r.blocs && r.position.z < 0.3 && Math.abs(r.position.x) < 600).map((r) => ({ x: r.position.x, y: r.position.y, rayon: r instanceof Remorque ? 2.8 : 5, rampe: toutes.indexOf(r), i: -1, envie: r instanceof Remorque ? 0.5 : 1 }));
+    const engin = (i: number) => ({ x: parc.tous[i].position.x, y: parc.tous[i].position.y, rayon: i >= ENGINS ? 1.6 : i < VOITURES ? 2.8 : 5, rampe: -1, i, envie: 1 });
     const joueurs = parc.tous.map((_, i) => i).filter((i) => i !== GRUE_I && this.monde.conduit(i) && !parc.etats[i].mort && parc.tous[i].position.z < 3);
     const ordre = [rampes, parc.etats[GRUE_I].mort ? [] : [engin(GRUE_I)], joueurs.map(engin)];
     // D'habitude dans l'ordre ; quelques-uns foncent d'abord sur la grue, ou sur les joueurs
     const selon = [[0, 1, 2], [1, 0, 2], [2, 0, 1]].map((o) => ordre[o.find((k) => ordre[k].length) ?? 0]);
-    selon.push([{ x: BANNIERE[0], y: BANNIERE[1], rayon: 2.6, rampe: -2, i: -1 }]);
+    selon.push([{ x: BANNIERE[0], y: BANNIERE[1], rayon: 2.6, rampe: -2, i: -1, envie: 1 }]);
     for (const c of [...this.cavaliers]) {
       if (this.ecrase(c)) continue;
       const buts = selon[c.gout];
       let but = null as (typeof rampes)[number] | null;
       let d = Infinity;
       for (const b of buts) {
-        const l = Math.hypot(b.x - c.x, b.y - c.y);
+        const l = Math.hypot(b.x - c.x, b.y - c.y) * b.envie;
         if (l < d) [but, d] = [b, l];
       }
       if (!but) continue;
+      d /= but.envie;
       const [dx, dy] = this.longer(c.x, c.y, but.x, but.y, c.sens);
       // Ils ne se marchent pas dessus
       let [sx, sy] = [0, 0];
@@ -598,7 +622,7 @@ export class Siege {
       if (!contact || c.frappe > 0) continue;
       c.frappe = 1.3;
       if (but.rampe >= 0) {
-        const { blocs } = parc.rampes[but.rampe];
+        const { blocs } = toutes[but.rampe];
         const la = Array.from({ length: 32 }, (_, b) => b).filter((b) => (blocs >>> b) & 1);
         if (la.length) this.casser(but.rampe, la[Math.floor(Math.random() * la.length)]);
       } else if (but.rampe === -2) this.frapperBanniere();
@@ -625,7 +649,7 @@ export class Siege {
     return [dx, dy];
   }
   private frapperBanniere(): void {
-    if (this.banniere <= 0) return;
+    if (this.banniere <= 0 || this.monde.triche()) return;
     this.quandCoup = this.temps;
     // (Au-delà de huit, ils se gênent : on garde une chance d'arriver)
     this.banniere = Math.max(0, this.banniere - 0.007 * Math.min(1, 8 / this.cavaliers.length));
@@ -719,7 +743,7 @@ export class Siege {
     } else if (m.t === 'siege') {
       const a = m.a as string;
       for (let k = 0; k < this.vivants.length; k++) if (this.vivants[k] && a[k] === '0') this.mourir(k, [0, 0, 3], -1);
-      this.monde.parc.rampes.forEach((r, k) => (r.blocs = m.r[k] >>> 0));
+      this.rampes.forEach((r, k) => (r.blocs = m.r[k] >>> 0));
       const coup = m.b < this.banniere - 0.0005;
       [this.banniere, this.vague] = [m.b, m.w];
       if (coup) this.monde.banniere(m.b);

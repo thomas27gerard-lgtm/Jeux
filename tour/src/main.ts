@@ -118,6 +118,7 @@ const siege = new Siege({
     if (d < 30) secousse = Math.max(secousse, fin ? 0.8 : 0.4);
     if (fin && d < 60) ui.annoncer('Charrette pulvérisée !', 1500);
   },
+  triche: () => triche,
   repoussee: () => {
     ui.annoncer(`Vague ${siege.vague} repoussée !`, 2200);
     sons.fanfare();
@@ -151,7 +152,7 @@ const siege = new Siege({
     sons.sledge(d, fin ? 6 : 2);
     if (!fin) return;
     sons.collapse(2500, d);
-    ui.annoncer(`${k === 2 ? 'La rampe vrillée' : 'Une rampe'} est détruite : répare-la avec la grue`, 3500);
+    ui.annoncer(k >= parc.rampes.length ? 'Une remorque-rampe est détruite : ramène-la au camp' : `${k === 2 ? 'La rampe vrillée' : 'Une rampe'} est détruite : répare-la avec la grue`, 3500);
   },
   choc: (qui, at, cap, v, i) => choc(qui, at, cap, v, i),
   poussiere: (at, f) => ambiance.fumee.impact(at, f, BETON),
@@ -182,7 +183,7 @@ const boulets = new Boulets({
     siege.embraser(at);
     physics.blast(at.toArray(), 8, 14, 4, 6);
     derange = true;
-    if (reseau.estHote) for (const r of parc.rampes) if (r.position.z < 0.3 && Math.hypot(r.position.x - at.x, r.position.y - at.y) < 6) r.blocs = 0;
+    if (reseau.estHote) for (const r of [...parc.rampes, ...parc.remorques]) if (r.position.z < 0.3 && Math.hypot(r.position.x - at.x, r.position.y - at.y) < 6) r.blocs = 0;
     parc.tous.forEach((m, i) => {
       const l = m.position.distanceTo(at);
       if (l > BOULET.souffle || i === GRUE_I || !maitre(i) || parc.etats[i].mort || (i >= ENGINS && conducteurs[i] < 0)) return;
@@ -263,6 +264,7 @@ function choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: num
 }
 /** Une flèche ou un cavalier abîme ce que je conduis. */
 function blesse(i: number, d: number, par: Trait | 'cavalier'): void {
+  if (triche) return;
   const e = parc.etats[i];
   // (Les petites brûlures n'ajoutent pas de flèche)
   if (d > 0.02 && par !== 'cavalier') {
@@ -393,7 +395,7 @@ function construire(n: number, p: number): void {
   chutes.length = 0;
   repos = new Float32Array(city.count);
   poussiereVue = new Float32Array(city.count);
-  coupsVus = enVol = avales = 0;
+  coupsVus = enVol = avales = offert = 0;
   entres.clear();
   fini = false;
   debutPartie = performance.now();
@@ -472,7 +474,7 @@ function construire(n: number, p: number): void {
   carnage.vider();
   ambiancer(ce.siege ? 3 : 1);
   ui.fin(null, false);
-  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote);
+  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote, triche);
 }
 /** Chaque tour ennemie : son bâtiment, ses cubes au départ, ceux que rien ne casse. */
 let pleines: number[][] = [];
@@ -508,7 +510,29 @@ function passerPhase(p: number, muet = false): void {
 let ralenti = 0;
 /** Une tour compte comme abattue quand il en reste moins que ça (part de ce qui se casse). */
 const ABATTUE = 0.6;
-const monOr = () => avales + DEPART - depense();
+/** Le mode triche de l'hôte, pour toute l'équipe : intuable, camp compris, et des points sans fin. `offert` : ce qu'il a payé. */
+let triche = false;
+let offert = 0;
+const monOr = () => (triche ? Infinity : avales + DEPART + offert - depense());
+function tricher(oui: boolean, muet = false): void {
+  if (triche === oui) return;
+  triche = oui;
+  if (oui) for (const e of parc.etats) Object.assign(e, { feu: 0, gel: 0 }, e.mort ? {} : { vie: 1 });
+  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote, triche);
+  if (muet) return;
+  sons.click();
+  ui.annoncer(oui ? 'Mode triche : intuable et points illimités' : 'Mode triche coupé', 2600);
+}
+/** 9 du pavé numérique : l'hôte l'allume ou le coupe. */
+function basculerTriche(): void {
+  if (!reseau.estHote) return ui.annoncer('Seul celui qui a créé la partie peut tricher', 2200);
+  tricher(!triche);
+  reseau.tous({ t: 'triche', p: partie, tr: [triche, offert] });
+}
+function prendreTriche(tr: [boolean, number], muet: boolean): void {
+  tricher(tr[0], muet);
+  offert = tr[1];
+}
 /** Le siège avance : les tours d'abord, puis le donjon, puis le roi. `muet` : on rattrape une partie en cours. */
 function progres(muet = false): void {
   if (!siege.actif || fini) return;
@@ -1142,6 +1166,7 @@ function etatComplet(): Message {
     roi: roi.etat(),
     rq: achats[REMORQUES] ? etatRemorques() : undefined,
     ph: ARBRE.phase,
+    tr: [triche, offert],
     bois: [...(city.fragiles ?? [])].map(([i, f]) => [i, ...f.niveaux]),
   };
 }
@@ -1183,6 +1208,7 @@ function prendreEtat(m: Message): void {
   siege.prendre(m.g, m.gb[0], m.gb[1]);
   if (siege.actif) remettre(true, parc, m.ach);
   prendreRemorques(m.rq);
+  prendreTriche(m.tr, true);
   progres(true);
   roi.prendre(m.roi);
   if (m.fini) finir();
@@ -1245,6 +1271,7 @@ reseau.recu = (m) => {
   else if (m.t === 'chk') {
     prendreRemorques(m.rq);
     passerPhase(m.ph);
+    prendreTriche(m.tr, false);
     // Le bouclier et les obstacles bougent en même temps chez tous
     horloge.t += Math.abs(m.h - horloge.t) > 0.5 ? m.h - horloge.t : (m.h - horloge.t) * 0.4;
     // Même numéro de coup, tour différente : on demande l'état à l'hôte
@@ -1254,6 +1281,7 @@ reseau.recu = (m) => {
       reseau.aHote({ t: 'etat' });
     }
   } else if (m.t === 'achat') achete(m.k, m.x);
+  else if (m.t === 'triche') prendreTriche(m.tr, false);
   else if (m.t === 'phase') passerPhase(m.n);
   else if (m.t === 'boulet') boulets.lancer(m.k, m.at);
   else if (m.t === 'boum') exploser(m.i);
@@ -1275,6 +1303,7 @@ function vendre(k: number, id: number): void {
   achete(k, x);
 }
 function achete(k: number, par: string): void {
+  if (triche) offert += prix(k) ?? 0;
   acheter(k, parc);
   sons.caisse();
   labo.allumees.value = AMELIORATIONS.booster ? 1 : 0.04;
@@ -1447,7 +1476,7 @@ reseau.change = () => {
     revoirPlaces();
   }
   etaitHote = reseau.estHote;
-  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote);
+  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote, triche);
   placesChangees();
 };
 reseau.etat = (e) => ui.annoncer(e === 'coupé' ? 'Connexion coupée, on se reconnecte…' : e === 'revenu' ? 'Reconnecté !' : 'Connexion perdue : recharge la page', e === 'perdu' ? 60000 : 3000);
@@ -1484,7 +1513,7 @@ function envoyer(t: number): void {
   }
   if (t - quandChk > 2) {
     quandChk = t;
-    if (!reseau.seul) reseau.tous({ t: 'chk', p: partie, n: coupsVus, h: horloge.t, e: empreinte(city), rq: achats[REMORQUES] ? etatRemorques() : undefined, ph: ARBRE.phase });
+    if (!reseau.seul) reseau.tous({ t: 'chk', p: partie, n: coupsVus, h: horloge.t, e: empreinte(city), rq: achats[REMORQUES] ? etatRemorques() : undefined, ph: ARBRE.phase, tr: [triche, offert] });
   }
 }
 function finir(): void {
@@ -1523,6 +1552,7 @@ addEventListener('keydown', (e) => {
   if (/^(Space|Arrow|Tab)/.test(e.code)) e.preventDefault();
   if (e.repeat) return;
   touches.add(e.code);
+  if (e.code === 'Numpad9') return basculerTriche();
   const chiffre = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
   if (e.code === 'KeyV' && monEngin >= 0) {
     // Le bulldozer a aussi ses vues de côté
@@ -2029,7 +2059,7 @@ function commencer(): void {
     revoirPlaces();
   }
   enJeu = true;
-  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote);
+  ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote, triche);
   placesChangees();
   // (Qui rejoint l'apprend de l'hôte, avec l'état de la partie)
   if (reseau.estHote) presenter();
