@@ -4,49 +4,43 @@
 //   POST /api/planche/publier     { v } : fige le planning en cours sous un nouveau numéro
 //   GET  /api/planche/publiee/N   le planning figé numéro N (0 = le point de départ)
 // Tout le monde peut lire ; écrire demande la clé (en-tête x-cle), rangée dans le secret Fly PLANCHE_CLE.
-// Les fichiers vont dans PLANCHE_DOSSIER : en ligne, c'est le disque /data, qui survit aux mises en ligne.
+// Les fichiers sont gardés hors du serveur (voir rangement.js) : ils survivent aux mises en ligne.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rangement } from './rangement.js';
 
 const ICI = path.dirname(fileURLToPath(import.meta.url));
-const DOSSIER = process.env.PLANCHE_DOSSIER || path.join(ICI, '..', '.planche');
 const CLE = process.env.PLANCHE_CLE || '';
 const EN_LIGNE = !!process.env.FLY_APP_NAME;
 const TAILLE_MAX = 3 * 1024 * 1024;
 const COPIE_TOUTES_LES = 10 * 60 * 1000, COPIES_MAX = 60;
 
-const fichier = (...p) => path.join(DOSSIER, ...p);
-const lire = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
-function ecrire(f, contenu) { // jamais de fichier à moitié écrit, même si le serveur s'arrête
-  fs.writeFileSync(f + '.tmp', JSON.stringify(contenu));
-  fs.renameSync(f + '.tmp', f);
-}
+if (EN_LIGNE && !process.env.BUCKET_NAME && !process.env.PLANCHE_DOSSIER) console.error('Planche : pas d’espace de stockage réglé, le planning sera perdu à la prochaine mise en ligne (voir PLANCHE.md).');
+const depot = rangement(process.env, process.env.PLANCHE_DOSSIER || path.join(ICI, '..', '.planche'));
 
-let etat = null; // { v, date, planning, publications: [{ n, date }] }
-function charger() {
+// etat.json : { v, date, planning, publications: [{ n, date }] }
+async function charger() {
+  const etat = await depot.lire('etat.json');
   if (etat) return etat;
-  fs.mkdirSync(fichier('copies'), { recursive: true });
-  fs.mkdirSync(fichier('publiees'), { recursive: true });
-  if (!fs.existsSync(fichier('etat.json'))) {
-    const depart = lire(path.join(ICI, 'planche-depart.json'));
-    const date = new Date().toISOString();
-    ecrire(fichier('publiees', '0.json'), depart.publiee);
-    ecrire(fichier('etat.json'), { v: 1, date, planning: depart.planning, publications: [{ n: 0, date: depart.date }] });
-  }
-  return (etat = lire(fichier('etat.json')));
+  const depart = JSON.parse(fs.readFileSync(path.join(ICI, 'planche-depart.json'), 'utf8'));
+  const premier = { v: 1, date: new Date().toISOString(), planning: depart.planning, publications: [{ n: 0, date: depart.date }] };
+  await depot.ecrire('publiees/0.json', depart.publiee);
+  await depot.ecrire('etat.json', premier);
+  return premier;
 }
-function garder(nouveau) { ecrire(fichier('etat.json'), nouveau); etat = nouveau; }
 
-let derniereCopie = 0;
-function copieDeSecours() {
-  if (Date.now() - derniereCopie < COPIE_TOUTES_LES) return;
-  derniereCopie = Date.now();
-  fs.copyFileSync(fichier('etat.json'), fichier('copies', `${derniereCopie}.json`));
-  const copies = fs.readdirSync(fichier('copies')).filter((f) => /^\d+\.json$/.test(f)).sort();
-  for (const f of copies.slice(0, -COPIES_MAX)) fs.unlinkSync(fichier('copies', f));
+let copieFaite = 0; // une copie de secours au plus toutes les 10 minutes, sur 60 places qui tournent
+async function copieDeSecours(etat) {
+  const tour = Math.floor(Date.now() / COPIE_TOUTES_LES);
+  if (tour === copieFaite) return;
+  await depot.ecrire(`copies/${tour % COPIES_MAX}.json`, etat);
+  copieFaite = tour;
 }
+
+let file = Promise.resolve(); // les demandes passent une par une : deux enregistrements ne peuvent pas se croiser
+const chacunSonTour = (f) => { const r = file.then(f); file = r.catch(() => {}); return r; };
 
 const empreinte = (s) => crypto.createHash('sha256').update(s).digest();
 function peutEcrire(req) {
@@ -80,31 +74,35 @@ function envoyer(res, code, contenu) {
 }
 
 async function repondre(req, res, url) {
-  const e = charger(), chemin = url.pathname.slice('/api/planche'.length).replace(/\/$/, '');
+  const chemin = url.pathname.slice('/api/planche'.length).replace(/\/$/, '');
   if (req.method === 'GET' && chemin === '') {
-    const connue = url.searchParams.get('v') === String(e.v); // la page a déjà cette version : pas besoin de tout renvoyer
-    return envoyer(res, 200, { v: e.v, date: e.date, publications: e.publications, ecriture: peutEcrire(req), ...(!connue && { planning: e.planning }) });
+    const etat = await chacunSonTour(charger);
+    const connue = url.searchParams.get('v') === String(etat.v); // la page a déjà cette version : pas besoin de tout renvoyer
+    return envoyer(res, 200, { v: etat.v, date: etat.date, publications: etat.publications, ecriture: peutEcrire(req), ...(!connue && { planning: etat.planning }) });
   }
   const publiee = chemin.match(/^\/publiee\/(\d{1,6})$/);
   if (req.method === 'GET' && publiee) {
-    const f = fichier('publiees', `${+publiee[1]}.json`);
-    return fs.existsSync(f) ? envoyer(res, 200, lire(f)) : envoyer(res, 404, { erreur: 'Cette publication n’existe pas.' });
+    const planning = await depot.lire(`publiees/${+publiee[1]}.json`);
+    return planning ? envoyer(res, 200, planning) : envoyer(res, 404, { erreur: 'Cette publication n’existe pas.' });
   }
   const enregistrer = req.method === 'PUT' && chemin === '', publier = req.method === 'POST' && chemin === '/publier';
   if (!enregistrer && !publier) return envoyer(res, 404, { erreur: 'Adresse inconnue.' });
   if (!peutEcrire(req)) return envoyer(res, 403, { erreur: 'Il faut la clé de la planche pour enregistrer.' });
 
-  const m = await corps(req), actuel = charger(); // (relu après l'attente : une autre page a pu enregistrer)
-  if (m?.v !== actuel.v) return envoyer(res, 409, { erreur: 'La planche a changé ailleurs.', v: actuel.v, date: actuel.date });
-  const date = new Date().toISOString();
-  if (enregistrer) {
-    if (!estUnPlanning(m.planning)) return envoyer(res, 400, { erreur: 'Ce n’est pas un planning.' });
-    copieDeSecours();
-    garder({ ...actuel, v: actuel.v + 1, date, planning: m.planning });
-    return envoyer(res, 200, { v: etat.v, date });
-  }
-  const n = actuel.publications.at(-1).n + 1;
-  ecrire(fichier('publiees', `${n}.json`), actuel.planning);
-  garder({ ...actuel, publications: [...actuel.publications, { n, date }] });
-  return envoyer(res, 200, { publications: etat.publications });
+  const m = await corps(req);
+  if (enregistrer && !estUnPlanning(m?.planning)) return envoyer(res, 400, { erreur: 'Ce n’est pas un planning.' });
+  await chacunSonTour(async () => {
+    const etat = await charger();
+    if (m?.v !== etat.v) return envoyer(res, 409, { erreur: 'La planche a changé ailleurs.', v: etat.v, date: etat.date });
+    const date = new Date().toISOString();
+    if (enregistrer) {
+      await copieDeSecours(etat);
+      await depot.ecrire('etat.json', { ...etat, v: etat.v + 1, date, planning: m.planning });
+      return envoyer(res, 200, { v: etat.v + 1, date });
+    }
+    const n = etat.publications.at(-1).n + 1, publications = [...etat.publications, { n, date }];
+    await depot.ecrire(`publiees/${n}.json`, etat.planning);
+    await depot.ecrire('etat.json', { ...etat, publications });
+    return envoyer(res, 200, { publications });
+  });
 }
