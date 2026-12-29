@@ -22,9 +22,11 @@ export class Combo {
   get pleine(): boolean {
     return this.jauge >= 1;
   }
-  ajouter(cle: string, nom: string, points: number): void {
+  /** Rend les points de cette figure. */
+  ajouter(cle: string, nom: string, points: number): number {
     const deja = this.figures.find((f) => f.cle === cle);
-    this.points += Math.round((points * COMBO.usure ** (deja?.n ?? 0)) / 10) * 10;
+    const gagnes = Math.round((points * COMBO.usure ** (deja?.n ?? 0)) / 10) * 10;
+    this.points += gagnes;
     if (deja) {
       deja.n++;
       deja.nom = nom;
@@ -32,6 +34,7 @@ export class Combo {
     } else this.figures.push({ cle, nom, n: 1 });
     this.multi = Math.min(COMBO.multi, this.multi + 1);
     this.delai = this.reste = Math.max(COMBO.delaiMin, COMBO.delai - COMBO.presse * (this.multi - 1));
+    return gagnes;
   }
   /** `tient` : en plein dérapage, en l'air… le temps ne passe pas. Rend ce qui vient d'être encaissé (0 : rien). */
   avancer(dt: number, tient: boolean): number {
@@ -69,74 +72,5 @@ export function choisirPouvoir(k: number): void {
     localStorage.setItem(RANGE, String(choisi));
   } catch {
     // pas de stockage
-  }
-}
-
-const texte = { figures: '', total: '', jauge: '' };
-/** Le panneau du combo, à gauche : les figures, les points × le multiplicateur, le temps qui file, et la barre. */
-export class PanneauCombo {
-  private readonly boite = document.createElement('div');
-  private readonly q = (s: string) => this.boite.querySelector<HTMLElement>(s)!;
-  constructor() {
-    this.boite.id = 'combo';
-    this.boite.innerHTML = '<div class="serie"><div class="figures"></div><b class="total"></b><i class="temps"><b></b></i></div><div class="special"><span></span><i><b></b></i></div>';
-    const style = document.createElement('style');
-    style.textContent = `#combo { position: fixed; z-index: 2; left: 16px; top: 47%; transform: translateY(-50%); width: min(290px, 27vw); pointer-events: none; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.75); }
-#combo .serie { min-height: 120px; display: flex; flex-direction: column; justify-content: flex-end; opacity: 0; transition: opacity .25s; }
-#combo .serie.la { opacity: 1; }
-#combo .figures { font-size: 15px; font-weight: 700; line-height: 1.35; }
-#combo .total { font-size: 40px; line-height: 1.15; font-weight: 900; color: #ffd45a; font-variant-numeric: tabular-nums; transform-origin: left; }
-#combo .total em { color: #ff8a3c; font-style: normal; }
-#combo .serie.perdu .total, #combo .serie.perdu .total em { color: #ff5a4a; text-decoration: line-through; }
-#combo .serie.gagne .total { color: #7dff8a; }
-#combo i { display: block; border-radius: 6px; background: rgba(0,0,0,.45); overflow: hidden; }
-#combo i b { display: block; height: 100%; width: 0; }
-#combo .temps { height: 5px; margin: 2px 0 10px; } #combo .temps b { background: #fff; }
-#combo .special span { display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
-#combo .special i { height: 13px; } #combo .special i b { background: linear-gradient(90deg, #ff9a2e, #ffd45a); transition: width .4s; }
-#combo .special.pleine i b { background: linear-gradient(90deg, #b04bff, #48c8ff); }
-#combo .special.pleine i { animation: combo-bat .7s infinite alternate; }
-#combo .special.pleine span { font-size: 17px; color: #d9b3ff; }
-#combo kbd { font: inherit; background: rgba(255,255,255,.22); border-radius: 5px; padding: 1px 7px; }
-@keyframes combo-bat { from { box-shadow: 0 0 4px #b04bff; } to { box-shadow: 0 0 20px #b04bff; } }
-.attente #combo { visibility: hidden; }`;
-    document.head.append(style);
-    (document.getElementById('compteur')?.parentElement ?? document.body).append(this.boite);
-  }
-  private fige = 0;
-  /** `vu` : au volant d'une voiture. */
-  dessiner(c: Combo, dt: number, vu: boolean): void {
-    this.boite.style.display = vu ? '' : 'none';
-    if (!vu) return;
-    const serie = this.q('.serie');
-    this.fige = Math.max(0, this.fige - dt);
-    if (c.multi) {
-      this.fige = 0;
-      serie.className = 'serie la';
-      const f = c.figures.slice(-4).map((x) => x.nom + (x.n > 1 ? ` ×${x.n}` : '')).join(' + ');
-      if (f !== texte.figures) this.q('.figures').textContent = texte.figures = f;
-      const t = `${c.points.toLocaleString('fr')} <em>× ${c.multi}</em>`;
-      if (t !== texte.total) {
-        this.q('.total').innerHTML = texte.total = t;
-        this.q('.total').animate([{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 220 });
-      }
-      this.q('.temps b').style.width = `${Math.max(0, (100 * c.reste) / c.delai)}%`;
-    } else if (!this.fige) serie.classList.remove('la');
-    const p = POUVOIRS[choisi];
-    const j = `${c.pleine}|${p.nom}`;
-    if (j !== texte.jauge) {
-      texte.jauge = j;
-      this.q('.special').classList.toggle('pleine', c.pleine);
-      this.q('.special span').innerHTML = `${p.signe} ${p.nom}${c.pleine ? ' : <kbd>A</kbd> ou <kbd>clic gauche</kbd>' : ' &nbsp;<kbd>B</kbd> changer'}`;
-    }
-    this.q('.special i b').style.width = `${Math.round(c.jauge * 100)}%`;
-  }
-  /** La série s'arrête : encaissée (son total) ou perdue. */
-  finir(total: number): void {
-    this.fige = 1.3;
-    texte.figures = texte.total = '';
-    this.q('.serie').className = `serie la ${total ? 'gagne' : 'perdu'}`;
-    if (total) this.q('.total').textContent = `+ ${total.toLocaleString('fr')}`;
-    this.q('.temps b').style.width = '0';
   }
 }

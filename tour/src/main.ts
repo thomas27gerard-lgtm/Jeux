@@ -61,7 +61,8 @@ import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
 import { assoupir } from './regrouper.ts';
 import { fleche, RETOUR, Siege } from './siege.ts';
 import { horloge, ouvrirZone, reglerPlateau, reglerZone, ZONE } from './zone.ts';
-import { Combo, COMBO, PanneauCombo, pouvoir, POUVOIRS } from './combo.ts';
+import { Combo, COMBO, pouvoir, POUVOIRS } from './combo.ts';
+import { PanneauCombo } from './comboecran.ts';
 import { bouclierDe, gelDe, gigaDe } from './forces.ts';
 import { givrer, Pouvoirs } from './pouvoirs.ts';
 import { Voiture } from './conduite.ts';
@@ -710,14 +711,12 @@ function construire(n: number, p: number, acquis: number[] = []): void {
       if (quoi === 2) reseau.aHote({ t: 'gel', p: partie, i, x: dix(x), y: dix(y) });
       if (i !== monEngin) return;
       combo.jauge = 0;
-      remplie = false;
     },
     traverse: (i, at) => {
       sons.traverser(i === monEngin ? 0 : distance(at));
       ambiance.fumee.sparks(at.toArray(), 60, 12);
       if (i !== monEngin) return;
       secousse = Math.max(secousse, 1.3);
-      ui.gros('TRAVERSÉE !');
     },
     gelee: estGelee,
     tremplin: (i) => {
@@ -963,7 +962,6 @@ function toutDebloquer(): void {
   }
   labo.allumees.value = 1;
   combo.jauge = 1;
-  remplie = true;
   sons.caisse();
   sons.barrePleine();
   if (monEngin >= 0) placesChangees();
@@ -980,7 +978,8 @@ function progres(muet = false): void {
     abattues.add(t);
     if (dome.couper(t) && !muet) sons.zap();
     if (muet) continue;
-    if (parc.temps - (dernierChoc.get(t) ?? -99) < 12) figure('chute', 'TOUR ABATTUE', 1500);
+    const aMoi = parc.temps - (dernierChoc.get(t) ?? -99) < 12;
+    if (aMoi) figure('chute', t === tours[0] ? 'DONJON ABATTU' : 'TOUR ABATTUE', 1500);
     const ph = TOURS_PHASES.findIndex((l) => l.includes(t)) + 1;
     const reste = restent(ph);
     const b = city.buildings[t];
@@ -989,7 +988,8 @@ function progres(muet = false): void {
     if (reseau.seul) ralenti = 0.9;
     ui.touche('ltour');
     if (CHATEAU) {
-      ui.gros(t === tours[0] ? 'DONJON ABATTU' : 'TOUR ABATTUE');
+      // (Celui qui l'abat le lit déjà avec ses points)
+      if (!aMoi) ui.gros(t === tours[0] ? 'DONJON ABATTU' : 'TOUR ABATTUE');
       const encore = ciblesDe(ARBRE.phase).filter((x) => !abattues.has(x)).length;
       if (etapeEnCours() === 'chateau' && encore) ui.annoncer(`Encore ${encore} morceau${encore > 1 ? 'x' : ''} du château`, 3200);
       continue;
@@ -1421,9 +1421,10 @@ function frapper(coups: Coup[], i: number): void {
   if (fini && !coups.some((c) => c[6] === 1)) return;
   if (CHATEAU && i === monEngin && i < VOITURES && coups[0]?.[6] === 6) {
     const { giga, perce } = parc.voitures[i];
+    const avant = parc.temps - (dernierChoc.get(coups[0][0]) ?? -99);
     dernierChoc.set(coups[0][0], parc.temps);
     // (Un tunnel, c'est plusieurs coups : une seule figure)
-    if (!perce) figure('tour', giga ? 'Tour traversée' : 'Tour percutée', giga ? 700 : 400);
+    if (!perce && !(giga && avant < 1.5)) figure('tour', giga ? 'Tour traversée' : 'Tour percutée', giga ? 700 : 400);
   }
   if (reseau.estHote) return ordonner(coups, i, reseau.id);
   appliquer(coups, false);
@@ -3158,12 +3159,17 @@ function effetsSalto(i: number, c: Voiture, dt: number): void {
 }
 /** Mon combo : les figures au volant, la série qui s'encaisse ou se perd, et la barre du pouvoir. */
 const combo = new Combo();
-const panneau = CHATEAU ? new PanneauCombo() : null;
+const panneau = CHATEAU ? new PanneauCombo((part, pleine) => {
+  sons.remplir(part, combo.jauge);
+  if (!pleine) return;
+  sons.barrePleine();
+  ui.annoncer(`${POUVOIRS[pouvoir()].signe} ${POUVOIRS[pouvoir()].nom} prêt : touche A ou clic gauche`, 2600);
+}) : null;
 const vol = { dure: 0, haut: 0 };
 const dernierChoc = new Map<number, number>();
 function figure(cle: string, nom: string, points: number): void {
   if (!CHATEAU || fini || salon || film.quoi || !(parc.tous[monEngin] instanceof Voiture)) return;
-  combo.ajouter(cle, nom, points);
+  panneau?.figure(cle, nom, combo.ajouter(cle, nom, points));
   sons.figure(combo.multi);
 }
 function rater(): void {
@@ -3185,19 +3191,12 @@ function menerCombo(dt: number): void {
     }
     const total = combo.avancer(dt, c.patin === 1 || c.patin === 2 || !c.auSol || c.salto === 7 || c.salto === 8 || !!film.quoi);
     if (total) {
-      const avant = remplie;
       panneau?.finir(total);
       sons.encaisser(total / COMBO.pleine);
-      if (combo.pleine && !avant) {
-        sons.barrePleine();
-        ui.annoncer(`${POUVOIRS[pouvoir()].signe} ${POUVOIRS[pouvoir()].nom} prêt : touche A ou clic gauche`, 2600);
-      }
-      remplie = combo.pleine;
     }
   } else combo.perdre();
   panneau?.dessiner(combo, dt, auVolant && !film.quoi);
 }
-let remplie = false;
 const sautsVus = Array.from({ length: VOITURES }, () => ({ salto: 0, bulle: 0, reste: 0 }));
 const vus = Array.from({ length: VOITURES }, () => ({ patin: 0, glisse: false, tenu: 0, etincelle: 0, turbo: 0, eclat: 0, reste: 0, force: 0, son: null as ReturnType<typeof sons.derapage> }));
 const halo = document.createElement('div');
@@ -3585,7 +3584,7 @@ if (essai || import.meta.env.DEV)
   Object.assign(window, {
     jeu: {
       engager, combos, stats, gagner: () => { const st = stats.bilan(enLigne()); reseau.tous({ t: 'fin', p: partie, st }); finir(st); },
-      parc, view, reseau, siege, boulets, ARBRE, passerPhase, appuyer, carnage, roi, effets, banniere, nature, ui, film, ouvrirTrou, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
+      figure, rater, combo, parc, view, reseau, siege, boulets, ARBRE, passerPhase, appuyer, carnage, roi, effets, banniere, nature, ui, film, ouvrirTrou, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
       image: (dt: number) => image(dernier + dt * 1000),
       creuse: (i: number) => sape(city.fragiles!.get(i)!, city, enLigne().length),
       mesures: () => ({ debout: +debout().toFixed(3), avales, objectif, libres: physics.loose, gravats: physics.rubble.size, pans: physics.sections.size, coupsVus, empreinte: empreinte(city), decalages, attente: attente.size, enVol, ips: Math.round(ips), imageMs: +ambiance.imageMs.toFixed(1), hote: reseau.estHote, monEngin, conducteurs, profil: ambiance.profil, octets: reseau.octets, fini, t: parc.temps }),

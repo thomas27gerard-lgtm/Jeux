@@ -487,6 +487,13 @@ export class Sounds {
     const f = [523, 587, 494][this.varier('encaisser', 3)];
     [1, 1.26, 1.5, 2].slice(0, part > 0.4 ? 4 : part > 0.12 ? 3 : 2).forEach((r, k) => this.cloche(f * r, 0.12, this.ctx!.currentTime + 0.06 * k, 0.6));
   }
+  /** Des éclats remplissent la barre (`part` : ce qu'ils valent, `haut` : où elle en est, de 0 à 1) : des notes qui montent, plus haut quand elle est presque pleine. */
+  remplir(part: number, haut: number): void {
+    if (!this.ctx) return;
+    const f = 620 * 2 ** (haut * 0.8) * [0.944, 1, 1.06, 1.122][this.varier('remplir', 4)];
+    const n = 3 + Math.round(3 * Math.min(1, part * 2));
+    for (let k = 0; k < n; k++) this.cloche(f * 2 ** ([0, 2, 4, 7, 9, 12][k] / 12), 0.055 + 0.03 * part, this.ctx.currentTime + 0.045 * k, 0.2);
+  }
   serieRatee(): void {
     const h = [0.93, 1, 1.07][this.varier('serieRatee', 3)];
     this.tone(0.12, 330 * h, 160 * h, 0.28, 'triangle');
