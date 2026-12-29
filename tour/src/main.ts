@@ -2880,8 +2880,10 @@ function rouler(): Roulant[] {
 }
 /** Le dérapage chez tous : étincelles dès l'appui, flammes aux roues qui grossissent à chaque palier, turbo aux pots ; et la petite nitro. */
 const gerbes = new Etincelles();
+/** La voiture part de travers d'abord ; les étincelles suivent (s). */
+const AVANT_ETINCELLES = 0.2;
 view.scene.add(gerbes.object);
-const vus = Array.from({ length: VOITURES }, () => ({ patin: 0, etincelle: 0, turbo: 0, eclat: 0, reste: 0, bruit: 0 }));
+const vus = Array.from({ length: VOITURES }, () => ({ patin: 0, tenu: 0, etincelle: 0, turbo: 0, eclat: 0, reste: 0, bruit: 0 }));
 const halo = document.createElement('div');
 halo.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .12s;z-index:1';
 document.body.append(halo);
@@ -2893,7 +2895,6 @@ function etincelles(i: number, c: Voiture, dt: number): void {
   const pres = moi || distance(c.position) < 90;
   if (c.patin && !vu.patin) {
     c.bond = 1;
-    vu.eclat = 0.6;
     if (moi) sons.mordre();
   }
   if (n > vu.etincelle) {
@@ -2910,7 +2911,10 @@ function etincelles(i: number, c: Voiture, dt: number): void {
       elan = Math.max(elan, 0.5 + 0.25 * c.niveauTurbo);
     }
   }
-  const [debut, palier] = [c.patin && !vu.patin, n > vu.etincelle];
+  const avant = vu.tenu;
+  vu.tenu = c.patin ? avant + dt : 0;
+  const jaillit = vu.tenu >= AVANT_ETINCELLES || n > 0;
+  const [debut, palier] = [jaillit && avant < AVANT_ETINCELLES, n > vu.etincelle];
   [vu.patin, vu.etincelle, vu.turbo] = [c.patin, n, c.niveauTurbo];
   vu.eclat = Math.max(0, vu.eclat - dt * 3.5);
   c.bond = Math.max(0, c.bond - dt * 4.5);
@@ -2919,7 +2923,7 @@ function etincelles(i: number, c: Voiture, dt: number): void {
   if (Math.abs(c.couche) < 0.001) c.couche = 0;
   const arriere = c.arriere;
   const dedans = moi && camera.dedans;
-  if (c.patin && pres) {
+  if (c.patin && jaillit && pres) {
     const roues = dedans ? [c.point(2.1, 0.88, 0.22), c.point(2.1, -0.88, 0.22)] : c.pneus();
     // (De sa place, le conducteur voit celles qui montent de chaque côté du capot)
     const elanVoiture = new THREE.Vector3(c.velocity.x, c.velocity.y, 0);
@@ -2943,7 +2947,7 @@ function etincelles(i: number, c: Voiture, dt: number): void {
     }
   }
   if (moi) {
-    const h = dedans && c.patin ? n : -1;
+    const h = dedans && c.patin && jaillit ? n : -1;
     if (h !== haloVu) {
       haloVu = h;
       halo.style.opacity = h < 0 ? '0' : String([0.35, 0.55, 0.75, 0.95][h]);

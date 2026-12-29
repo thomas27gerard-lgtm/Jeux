@@ -42,7 +42,7 @@ export const NITRO = { poussee: [0, 9, 13], duree: [0, 1.3, 2.2], recharge: 7 } 
  * le turbo (s), sa force (m/s²), et l'allure où il ne pousse plus (m/s). `angle` : de combien elle se met de travers
  * (rad), volant à contre, lâché ou braqué ; `vire` : de combien sa route tourne (rad/s), pareil.
  */
-export const DERAPAGE = { paliers: [0.25, 0.8, 1.5], duree: [0.5, 0.85, 1.3], poussee: [12, 14, 17], plafond: 44, angle: [0.36, 0.52, 0.68], vire: [0.22, 0.72, 1.3] } as const;
+export const DERAPAGE = { paliers: [0.6, 1.25, 2.1], duree: [0.5, 0.85, 1.3], poussee: [12, 14, 17], plafond: 44, angle: [0.36, 0.52, 0.68], vire: [0.22, 0.72, 1.3] } as const;
 export const ELAN = 13;
 /** Les propulseurs d'air : ce que donne une bouffée (m/s), le temps entre deux (s), combien par saut. */
 export const JET = { cote: 2.1, haut: 1.7, repos: 0.24, combien: 10 } as const;
@@ -479,8 +479,8 @@ export class Voiture {
     b.velocity.z = Math.cos(route) * vite;
     const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
     const ecart = route + s * dose(DERAPAGE.angle) - Math.atan2(f.x, f.z);
-    const tourne = vire + Math.max(-4.5, Math.min(4.5, Math.atan2(Math.sin(ecart), Math.cos(ecart)) * 8));
-    b.angularVelocity.y += (tourne - b.angularVelocity.y) * (1 - Math.exp(-dt * 16));
+    const tourne = vire + Math.max(-7, Math.min(7, Math.atan2(Math.sin(ecart), Math.cos(ecart)) * 11));
+    b.angularVelocity.y += (tourne - b.angularVelocity.y) * (1 - Math.exp(-dt * 30));
     this.derive = 1;
   }
   /** Tenu, le dérapage gagne des paliers ; dès qu'on lâche Espace, ils partent en turbo. */
