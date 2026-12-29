@@ -1,4 +1,5 @@
 // Ce qui s'affiche par-dessus le jeu : menu, objectifs, engins, aide, annonces.
+import { dessinerArbre } from './arbre.ts';
 import { achats, ARBRE, ARTICLES, bloque, ditDe, ouvertes, PHASES, prix, rangees, REMORQUES } from './boutique.ts';
 import { type Ambiance, QUALITES } from './ambiance.ts';
 import { eclaboussure } from './carnage.ts';
@@ -47,7 +48,8 @@ export class Interface {
       const essai = Object.assign(document.createElement('button'), { className: 'doux', textContent: 'Simulateur de tours', onclick: () => (location.href = '?simulateur') });
       $('autres').parentElement!.after(Object.assign(document.createElement('div'), { className: 'rang' }));
       $('autres').parentElement!.nextElementSibling!.append(essai);
-      document.querySelector('#boutique h2')!.textContent = 'Le magasin';
+      document.querySelector('#boutique h2')!.innerHTML = 'Arbre de compétences<span id="mespoints"></span>';
+      $('articles').after(Object.assign(document.createElement('div'), { id: 'detail' }));
       document.querySelector('#boutique p')!.textContent = 'Pousse les débris des tours dans le trou : un cube, un point.';
     }
     // L'ancien lien de « Spécial château », retiré : il mène au « Jeu du château »
@@ -227,6 +229,7 @@ export class Interface {
   }
   /** L'arbre : une colonne par phase, les cases reliées ; fermée tant que sa phase n'est pas atteinte. */
   private etal(or: number): void {
+    if (CHATEAU) this.mettre('mespoints', ARBRE.magasin ? (or === Infinity ? '∞ points' : `${or.toLocaleString('fr')} point${or > 1 ? 's' : ''}`) : '');
     const touches = ouvertes();
     const cle = `${achats}|${ARBRE.phase}|${ARBRE.magasin}|${ARTICLES.map((_, k) => (prix(k) ?? 1e9) <= or)}`;
     if (this.dernier.get('etal') === cle) return;
@@ -234,6 +237,10 @@ export class Interface {
     // (Magasin encore fermé : il ne reste que le choix du pouvoir)
     $('articles').classList.toggle('cache', !ARBRE.magasin);
     if (CHATEAU) document.querySelector('#boutique > p')!.textContent = ARBRE.arene ? 'Écrase des ennemis, repousse des vagues, abats des tours : tout rapporte des points.' : ARBRE.magasin ? 'Pousse les débris des tours dans le trou : un cube, un point.' : NIVEAUX[this.enCours].plan?.trou ? 'Les articles arrivent quand la première tour est tombée.' : 'Rien à acheter dans ce niveau.';
+    if (CHATEAU) {
+      dessinerArbre($('articles'), or, (k) => this.acheter(k), (b, k) => this.apercu(b && ARTICLES[k].apercu ? b : null, ARTICLES[k]));
+      return this.apercu(null);
+    }
     $('articles').innerHTML =
       rangees()
         .map((cases, c) => {

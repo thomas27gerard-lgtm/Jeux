@@ -2441,7 +2441,7 @@ function dessinerVotes(): void {
     const j = reseau.joueurs.find((x) => x.id === id);
     return j ? [{ nom: j.name, slot: j.slot, k }] : [];
   });
-  montrerVotes(l, votes.gagnant, CHATEAU && !reseau.seul ? enLigne().length : 0);
+  montrerVotes(l, votes.gagnant, CHATEAU && ARBRE.magasin && !reseau.seul ? enLigne().length : 0);
 }
 /** (Hôte) Le joueur `id` achète l'article `k` (-1 : toute l'équipe). */
 function vendre(k: number, id: number): void {

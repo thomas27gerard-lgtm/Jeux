@@ -34,7 +34,7 @@ export const ARTICLES: Article[] = [
   { nom: 'Pare-chocs lourds', signe: '💥', dit: 'Chaque choc abîme un tiers de plus', prix: [500, 900, 1400], cle: 'chocs', palier: 2 },
   { nom: 'Moteur de bulldozer', signe: '🚜', dit: 'Les bulldozers vont plus vite', prix: [300, 600], cle: 'bull', palier: 1, apres: 9 },
   { nom: 'Bélier renforcé', signe: '🪵', dit: 'Il résiste mieux et frappe plus fort', prix: [500, 1000], cle: 'belier', palier: 4 },
-  { nom: CHATEAU ? 'Petite rampe mobile' : 'Remorque-rampe', signe: '🛞', dit: CHATEAU ? 'F : l’accrocher à ta voiture ou la lâcher là où il faut sauter. P : la rappeler au camp' : 'F : l’accrocher ; un ami saute dessus', prix: CHATEAU ? [DEBRIS, 500] : [150, 500], palier: 1, apercu: { film: 'rampe', dit: 'Elle se joue à deux : une voiture tire la rampe vers la cible, une autre arrive derrière à fond, monte dessus et saute. Seul, lâche-la (F) à quatre voitures du mur, recule, et fonce.' } },
+  { nom: CHATEAU ? 'Petite rampe mobile' : 'Remorque-rampe', signe: '🛞', dit: CHATEAU ? 'F : l’accrocher à ta voiture ou la lâcher là où il faut sauter. P : la rappeler au camp' : 'F : l’accrocher ; un ami saute dessus', prix: CHATEAU ? [DEBRIS, 500] : [150, 500], palier: 1, apres: CHATEAU ? 15 : undefined, apercu: { film: 'rampe', dit: 'Elle se joue à deux : une voiture tire la rampe vers la cible, une autre arrive derrière à fond, monte dessus et saute. Seul, lâche-la (F) à quatre voitures du mur, recule, et fonce.' } },
   { nom: 'Chasse-neige', signe: '🧹', dit: 'X : une lame devant ta voiture', prix: [150, 450, 900], cle: 'lame', palier: 1 },
   { nom: 'Voiture piégée', signe: '🧨', dit: 'X : l’un fonce, son passager fait tout sauter', prix: [200], cle: 'bombe', palier: 3 },
   { nom: 'Grosse charge', signe: '☢️', dit: 'La voiture piégée explose plus loin', prix: [500, 1000], cle: 'charge', palier: 3, apres: 10 },
@@ -42,9 +42,9 @@ export const ARTICLES: Article[] = [
   { nom: 'Moteur du bélier', signe: '⚙️', dit: 'Il avance plus vite', prix: [350, 700], cle: 'allure', palier: 4, apres: 7 },
   { nom: 'Rampe améliorée', signe: '📐', dit: 'La grande rampe, plus haute et plus longue, posée face à la deuxième tour', prix: [400], palier: 1 },
   { nom: 'Bulldozer', signe: '🚜', dit: 'Gratuit ! Un avion le largue au camp : il pousse les débris dans le trou', prix: [0], palier: 1 },
-  { nom: 'Gros bulldozer', signe: '🚧', dit: 'Un deuxième bulldozer, bien plus large : il ramasse tout sur son passage', prix: [2500], palier: 1 },
+  { nom: 'Gros bulldozer', signe: '🚧', dit: 'Un deuxième bulldozer, bien plus large : il ramasse tout sur son passage', prix: [2500], palier: 1, apres: 15 },
   { nom: 'Synergie', signe: '⚡', dit: 'L’arc électrique relie 3 voitures, puis 4 : plus vite, et des combos plus forts', prix: [700, 1400], cle: 'synergie', palier: 1 },
-  { nom: 'Plaques latérales', signe: '🧱', dit: 'La lame du petit bulldozer s’élargit, avec deux grandes joues : il ne perd plus de cubes', prix: [2000], cle: 'plaques', palier: 1 },
+  { nom: 'Plaques latérales', signe: '🧱', dit: 'La lame du petit bulldozer s’élargit, avec deux grandes joues : il ne perd plus de cubes', prix: [2000], cle: 'plaques', palier: 1, apres: 15 },
   { nom: 'Giga boost amélioré', signe: '🚀', dit: 'Le giga boost, en mieux', cases: ['Plus fort : un tunnel plus large dans la tour', 'Plus long : il pousse 2,4 s au lieu de 1,4', 'Visée : garde la touche, tourne, lâche pour partir', 'En l’air : il part aussi en plein saut'], prix: [800, 1300, 2000, 2800], cle: 'giga', palier: 1 },
   { nom: 'Bouclier amélioré', signe: '🛡️', dit: 'Le bouclier, en mieux', cases: ['Plus long : 10 s au lieu de 6', 'Plus solide : il encaisse presque trois fois plus', 'Il couvre aussi 1 allié proche', 'Il couvre 2 alliés proches', 'Il couvre 3 alliés proches'], prix: [600, 1000, 1500, 2100, 2800], cle: 'bouclier', palier: 1, apres: 22 },
   { nom: 'Gel amélioré', signe: '❄️', dit: 'La zone de gel, en mieux', cases: ['Plus long : 4 s au lieu de 3', 'Plus grand : 13 m autour de toi au lieu de 10', 'Dégâts : à la fin, la glace éclate avec ce qu’elle tient'], prix: [800, 1500, 2600], cle: 'gel', palier: 1, apres: 23 },
@@ -84,11 +84,13 @@ export function bloque(k: number): 'phase' | 'avant' | 'plein' | null {
   const { palier } = ARTICLES[k];
   return !vendu(k) || !ARBRE.magasin || palier > ARBRE.phase ? 'phase' : avantDe(k) !== null ? 'avant' : prix(k) === null ? 'plein' : null;
 }
+/** Au château, dans l'ordre des touches : les engins, les pouvoirs, puis la voiture. */
+const ORDRE = [15, 8, 16, 14, 18, ...MIEUX, 0, 4, 17];
 /** Les cases qu'on peut viser, dans l'ordre des touches 1 à 9. */
 export const ouvertes = (): number[] => rangees().flat().filter((k) => !bloque(k)).slice(0, 9);
 /** L'arbre, palier par palier : chaque case suivie de celles qui en dépendent. */
 export const rangees = (): number[][] =>
-  CHATEAU ? [ARBRE.etal.filter((k) => !MIEUX.includes(k)), ARBRE.etal.filter((k) => MIEUX.includes(k))] : [1, 2, 3, 4].map((p) => ARTICLES.map((_, k) => k).filter((k) => vendu(k) && ARTICLES[k].palier === p && ARTICLES[k].apres === undefined).flatMap((k) => [k, ...ARTICLES.map((_, j) => j).filter((j) => ARTICLES[j].apres === k)]));
+  CHATEAU ? [ORDRE.filter((k) => ARBRE.etal.includes(k))] : [1, 2, 3, 4].map((p) => ARTICLES.map((_, k) => k).filter((k) => vendu(k) && ARTICLES[k].palier === p && ARTICLES[k].apres === undefined).flatMap((k) => [k, ...ARTICLES.map((_, j) => j).filter((j) => ARTICLES[j].apres === k)]));
 export const depense = (): number => ARTICLES.reduce((a, { prix: p, sansFin }, k) => a + (sansFin ? p[0] * achats[k] : p.slice(0, achats[k]).reduce((x, y) => x + y, 0)), 0);
 
 /** Une nouvelle partie : au château, tout s'achète ; ailleurs, le booster est donné. */
