@@ -369,6 +369,16 @@ export class Sounds {
     this.tone(0.09, 500 * niveau + 200 + Math.random() * 60, 700 * niveau + 300, 0.12, 'triangle');
     this.hiss(0.1, 4000, 0.08);
   }
+  /** Espace vient d'être pressé : les pneus mordent. */
+  mordre(): void {
+    this.rumble(0.22, 1500, 300, 0.12);
+    this.tone(0.07, 520, 260, 0.1, 'triangle');
+    this.hiss(0.12, 3200, 0.1);
+  }
+  /** Le grésillement des étincelles, plus aigu à chaque palier (0 à 3). */
+  gresille(niveau: number): void {
+    this.hiss(0.028 + 0.012 * niveau, 3000 + 1300 * niveau + Math.random() * 900, 0.05);
+  }
   turbo(niveau: number, distance: number): void {
     const near = 1 / (1 + distance / 16);
     this.rumble(0.35 * near, 1600 + 500 * niveau, 200, 0.25 + 0.15 * niveau);

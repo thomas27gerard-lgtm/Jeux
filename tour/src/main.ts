@@ -37,6 +37,7 @@ import { Structure } from './moteur/structure.ts';
 import { type City, emptyCity, Mat, raycast, State, voxelAt } from './moteur/world.ts';
 import { AMELIORATIONS, BELIER_I, BULL_I, type Commandes, type Coup, ENGINS, FOND, GENRES, GROS_BULL_I, GRUE_I, type Matiere, NOMS, Parc, type Pose, REPOS, VOITURES } from './parc.ts';
 import { type Message, Reseau } from './reseau.ts';
+import { Etincelles, TEINTES as TEINTES_KART } from './derapage.ts';
 import { achat as montrerAchat, couleurDe, ouvrirVolume, reglerVolume, salon as montrerSalon, tableau, volumes, votes as montrerVotes } from './equipe.ts';
 import { type Ennemi, type Etiquette, type Plan2D, Reperes } from './reperes.ts';
 import { Stats } from './stats.ts';
@@ -2537,7 +2538,10 @@ function placerCamera(dt: number, maintenant: number): void {
     const genre = GENRES[monEngin];
     const p = parc.etats[monEngin].mort > 0 ? m.position : m.object.position;
     const [recul, plongee, vise] = RECUL[genre];
-    const cap = m.heading + (genre === 'grue' ? parc.grue.fleche * 0.8 : 0);
+    // (En dérapage, la caméra suit la route plus que le nez : on voit la voiture de travers)
+    const patine = CHATEAU && m instanceof Voiture && (m.patin === 1 || m.patin === 2) && m.velocity.length() > 4;
+    const travers = patine ? Math.atan2(m.velocity.y, m.velocity.x) - m.heading : 0;
+    const cap = m.heading + 0.6 * Math.atan2(Math.sin(travers), Math.cos(travers)) + (genre === 'grue' ? parc.grue.fleche * 0.8 : 0);
     if (genre === 'pied') camera.cap += ((touches.has('ArrowLeft') ? 1 : 0) - (touches.has('ArrowRight') ? 1 : 0)) * dt * 2.4;
     else camera.cap += Math.atan2(Math.sin(cap - camera.cap), Math.cos(cap - camera.cap)) * Math.min(1, dt * (genre === 'voiture' ? 4.5 : 2.5));
     const vite = genre === 'voiture' ? Math.abs(m.speed) : 0;
@@ -2874,24 +2878,85 @@ function rouler(): Roulant[] {
     return { x: m.position.x, y: m.position.y, z: m.position.z, cap: m.heading, vite: m.velocity.length(), long, large, voie, roue, genre: GENRES[i] === 'bull' ? 1 : GENRES[i] === 'grue' ? 2 : 0, sol: parc.existe(i) && !parc.etats[i].mort && (!(m instanceof Voiture) || m.auSol) };
   });
 }
-/** Les flammes aux pots : le dérapage qui charge (bleu, orange, violet), son turbo, la petite nitro. */
-const TEINTES_DERAPAGE = [[0.5, 1.4, 3], [3, 1.2, 0.25], [2.4, 0.6, 3]] as const;
-const etincellesVues = Array<number>(VOITURES).fill(0);
-const turbosVus = Array<number>(VOITURES).fill(0);
-function etincelles(i: number, c: Voiture): void {
+/** Le dérapage chez tous : étincelles dès l'appui, flammes aux roues qui grossissent à chaque palier, turbo aux pots ; et la petite nitro. */
+const gerbes = new Etincelles();
+view.scene.add(gerbes.object);
+const vus = Array.from({ length: VOITURES }, () => ({ patin: 0, etincelle: 0, turbo: 0, eclat: 0, reste: 0, bruit: 0 }));
+const halo = document.createElement('div');
+halo.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .12s;z-index:1';
+document.body.append(halo);
+let haloVu = -1;
+function etincelles(i: number, c: Voiture, dt: number): void {
   const moi = i === monEngin;
-  if (c.etincelle > etincellesVues[i] && moi) sons.charge(c.etincelle);
-  if (c.niveauTurbo && !turbosVus[i]) {
-    sons.turbo(c.niveauTurbo, moi ? 0 : distance(c.position));
-    if (moi) secousse = Math.max(secousse, 0.35 + 0.15 * c.niveauTurbo);
+  const vu = vus[i];
+  const n = c.etincelle;
+  const pres = moi || distance(c.position) < 90;
+  if (c.patin && !vu.patin) {
+    c.bond = 1;
+    vu.eclat = 0.6;
+    if (moi) sons.mordre();
   }
-  [etincellesVues[i], turbosVus[i]] = [c.etincelle, c.niveauTurbo];
-  const nitro = c.allumee && c.roquette > 0;
-  if (c.etincelle) c.pneus().forEach((p, k) => effets.flammes.ajouter(p, 0.28 + 0.1 * c.etincelle, i + k, false, TEINTES_DERAPAGE[c.etincelle - 1]));
-  if (!c.niveauTurbo && !nitro) return;
+  if (n > vu.etincelle) {
+    vu.eclat = 1;
+    if (moi) {
+      sons.charge(n);
+      secousse = Math.max(secousse, 0.2 + 0.08 * n);
+    }
+  }
+  if (c.niveauTurbo && !vu.turbo) {
+    sons.turbo(c.niveauTurbo, moi ? 0 : distance(c.position));
+    if (moi) {
+      secousse = Math.max(secousse, 0.35 + 0.15 * c.niveauTurbo);
+      elan = Math.max(elan, 0.5 + 0.25 * c.niveauTurbo);
+    }
+  }
+  const [debut, palier] = [c.patin && !vu.patin, n > vu.etincelle];
+  [vu.patin, vu.etincelle, vu.turbo] = [c.patin, n, c.niveauTurbo];
+  vu.eclat = Math.max(0, vu.eclat - dt * 3.5);
+  c.bond = Math.max(0, c.bond - dt * 4.5);
+  const veut = c.patin === 1 ? 0.1 : c.patin === 2 ? -0.1 : 0;
+  c.couche += (veut - c.couche) * (1 - Math.exp(-dt * 9));
+  if (Math.abs(c.couche) < 0.001) c.couche = 0;
   const arriere = c.arriere;
+  const dedans = moi && camera.dedans;
+  if (c.patin && pres) {
+    const roues = dedans ? [c.point(2.1, 0.88, 0.22), c.point(2.1, -0.88, 0.22)] : c.pneus();
+    // (De sa place, le conducteur voit celles qui montent de chaque côté du capot)
+    const elanVoiture = new THREE.Vector3(c.velocity.x, c.velocity.y, 0);
+    vu.reste += dt * (75 + 25 * n);
+    const tout = Math.min(6, Math.floor(vu.reste)) + (debut ? 12 : 0) + (palier ? 22 : 0);
+    const combien = dedans ? Math.ceil(tout / 3) : tout;
+    vu.reste %= 1;
+    const emporte = elanVoiture.clone().multiplyScalar(dedans ? 1 : 0.8);
+    roues.forEach((p, k) => {
+      const dehors = c.point(0, k % 2 ? -1 : 1, 0).sub(c.point(0, 0, 0));
+      const v = arriere.clone().multiplyScalar(dedans ? 0.5 : 4).addScaledVector(dehors, dedans ? 1.6 : 2.4);
+      v.z = dedans ? 3.6 : 3.2;
+      gerbes.lancer(p, v, emporte, combien, n, dedans ? 1.1 : 1.8 + 0.5 * n + (palier ? 2 : 0), dedans ? 0.5 : 1.1 + 0.3 * n);
+      if (!n) return;
+      const taille = [0, 0.85, 1.1, 1.35][n] * (1 + 0.8 * vu.eclat) * (dedans ? 0.32 : 1);
+      for (let j = 0; j < (dedans ? 1 : 3); j++) effets.flammes.ajouter(p.clone().addScaledVector(elanVoiture, 1 / 60).addScaledVector(arriere, dedans ? 0 : 0.45 + j * 0.5 * taille).add(new THREE.Vector3(0, 0, dedans ? 0 : 0.4)), taille * (1 - 0.26 * j), i * 5 + k + j, false, TEINTES_KART[n]);
+    });
+    if (moi && (vu.bruit -= dt) <= 0) {
+      vu.bruit = 0.07;
+      sons.gresille(n);
+    }
+  }
+  if (moi) {
+    const h = dedans && c.patin ? n : -1;
+    if (h !== haloVu) {
+      haloVu = h;
+      halo.style.opacity = h < 0 ? '0' : String([0.35, 0.55, 0.75, 0.95][h]);
+      if (h >= 0) {
+        const t = ['255,200,90', '60,160,255', '255,130,30', '200,80,255'][h];
+        halo.style.background = `radial-gradient(ellipse 34% 60% at 0% 100%, rgba(${t},.75), transparent), radial-gradient(ellipse 34% 60% at 100% 100%, rgba(${t},.75), transparent)`;
+      }
+    }
+  }
+  const nitro = c.allumee && c.roquette > 0;
+  if (!c.niveauTurbo && !nitro) return;
   c.pots().forEach((p, k) => {
-    for (let n = 0; n < 3; n++) effets.flammes.ajouter(p.clone().addScaledVector(arriere, 0.15 + n * 0.45), (c.niveauTurbo ? 0.42 + 0.1 * c.niveauTurbo : 0.4) * (1 - n * 0.22), i * 3 + k + n, false, c.niveauTurbo ? TEINTES_DERAPAGE[c.niveauTurbo - 1] : [0.4, 1.3, 3]);
+    for (let j = 0; j < 4; j++) effets.flammes.ajouter(p.clone().addScaledVector(arriere, 0.15 + j * 0.45), (c.niveauTurbo ? 0.5 + 0.16 * c.niveauTurbo : 0.4) * (1 - j * 0.2), i * 3 + k + j, false, c.niveauTurbo ? TEINTES_KART[c.niveauTurbo] : [0.4, 1.3, 3]);
   });
   if (moi && nitro) secousse = Math.max(secousse, 0.14);
 }
@@ -2919,6 +2984,11 @@ function effetsAEnsemble(dt: number, t: number): void {
   soigneAvant = la[0] ?? -1;
 }
 function effetsVoitures(dt: number): void {
+  gerbes.image(dt);
+  if (haloVu >= 0 && !(monEngin >= 0 && monEngin < VOITURES && !parc.etats[monEngin].mort)) {
+    haloVu = -1;
+    halo.style.opacity = '0';
+  }
   parc.voitures.forEach((c, i) => {
     const e = parc.etats[i];
     const [at, back] = [c.pots(), c.arriere];
@@ -2930,7 +3000,7 @@ function effetsVoitures(dt: number): void {
     }
     parc.flammes[i].update(dt, e.mort > 0 ? at.map(() => new THREE.Vector3(0, 0, -50)) : at, back);
     // La roquette allumée : sa flamme, sa fumée, son souffle
-    if (CHATEAU && !e.mort) etincelles(i, c);
+    if (CHATEAU && !e.mort) etincelles(i, c, dt);
     if (c.allumee && c.roquette > 0 && !e.mort && !CHATEAU) {
       parc.feux[i].fire();
       ambiance.fumee.tyreSmoke(c.tuyere()[0].toArray(), 0.5);

@@ -37,8 +37,12 @@ export const ASSIETTE = 0.7;
 export const ROQUETTE = { poussee: 17, duree: 3 } as const;
 /** « Le jeu du château » : la petite nitro, à chaque niveau acheté : poussée (m/s²), durée (s) ; elle se recharge en `recharge` s. */
 export const NITRO = { poussee: [0, 9, 13], duree: [0, 1.3, 2.2], recharge: 7 } as const;
-/** Le dérapage tenu charge des étincelles : après combien de temps (s) chaque niveau, combien de temps pousse le turbo (s), et sa force (m/s²). */
-export const DERAPAGE = { paliers: [0.6, 1.4, 2.5], duree: [0.55, 0.9, 1.35], poussee: [12, 14, 16] } as const;
+/**
+ * Le dérapage du château, comme dans un jeu de kart : après combien de temps (s) chaque palier, combien de temps pousse
+ * le turbo (s), sa force (m/s²), et l'allure où il ne pousse plus (m/s). `angle` : de combien elle se met de travers
+ * (rad), volant à contre, lâché ou braqué ; `vire` : de combien sa route tourne (rad/s), pareil.
+ */
+export const DERAPAGE = { paliers: [0.25, 0.8, 1.5], duree: [0.5, 0.85, 1.3], poussee: [12, 14, 17], plafond: 44, angle: [0.36, 0.52, 0.68], vire: [0.22, 0.72, 1.3] } as const;
 export const ELAN = 13;
 /** Les propulseurs d'air : ce que donne une bouffée (m/s), le temps entre deux (s), combien par saut. */
 export const JET = { cote: 2.1, haut: 1.7, repos: 0.24, combien: 10 } as const;
@@ -293,6 +297,13 @@ export class Voiture {
   plafond = 40;
   /** Le dérapage : depuis quand il charge (s), les étincelles gagnées (0 à 3), le turbo qui reste (s), son niveau. */
   private charge = 0;
+  /** De quel côté elle dérape (1 : à gauche, -1 : à droite, 0 : non), tant qu'Espace est tenu. */
+  private kart = 0;
+  /** Ce qu'on voit chez tous : 0, rien ; 1 et 2, elle dérape à gauche ou à droite ; 3, Espace sans tourner. */
+  patin = 0;
+  /** Pour l'œil seulement : le petit bond au départ (0 à 1), la caisse qui se couche (rad). */
+  bond = 0;
+  couche = 0;
   etincelle = 0;
   turbo = 0;
   niveauTurbo = 0;
@@ -423,10 +434,11 @@ export class Voiture {
     // Au-dessus du bouclier (ou déjà dedans) : il ne porte pas, elle passe au travers
     this.circuit.dedans = profondeur(this.position.x, this.position.y) > 0 || (this.position.z > ZONE.bas + ZONE.haut - 0.4 && profondeur(this.position.x, this.position.y, 4) > 0);
     b.collisionFilterMask = (this.engagee ? G_FIXE : G_FIXE | G_RAMPE) | (this.circuit.dedans ? 0 : G_BOUCLIER);
+    if (CHATEAU) this.deraper(k, conduite);
     const glace = this.glisse;
     // (La terre du château glisse un peu plus que l'herbe, et la boue bien plus)
-    this.controle.surface = glace ? 0.36 : (1 - 0.5 * this.derive) * (DEHORS ? 1 - Math.max(0.2 * terreEn(this.position.x, this.position.y), 0.42 * boueEn(this.position.x, this.position.y)) : 1);
-    this.controle.simulate({ th: k.gaz * (1 - 0.6 * this.gel), brake: 0, hand: k.frein ? (k.gaz > 0 && conduite ? 0 : 1) : 0, steer: k.tourne, idleBrake: k.gaz === 0 && !k.frein ? (conduite ? 70 : 900) : 0, neutral: !conduite }, dt);
+    this.controle.surface = glace ? 0.36 : this.kart ? 0.2 : (1 - 0.5 * this.derive) * (DEHORS ? 1 - Math.max(0.2 * terreEn(this.position.x, this.position.y), 0.42 * boueEn(this.position.x, this.position.y)) : 1);
+    this.controle.simulate({ th: k.gaz * (1 - 0.6 * this.gel), brake: 0, hand: k.frein ? ((k.gaz > 0 || this.kart) && conduite ? 0 : 1) : 0, steer: k.tourne, idleBrake: k.gaz === 0 && !k.frein ? (conduite ? 70 : 900) : 0, neutral: !conduite }, dt);
     this.tenir(dt, k);
     // La glace colle aux roues : elle n'avance presque plus
     if (this.gel > 0 && this.auSol) {
@@ -444,35 +456,57 @@ export class Voiture {
     if (this.synergie && k.gaz > 0 && this.auSol && this.velocity.length() < this.plafond) b.velocity.vadd(b.quaternion.vmult(new CANNON.Vec3(0, 0, 1)).scale(this.synergie * dt), b.velocity);
     if (CHATEAU) this.charger(dt, k);
   }
-  /** Un vrai dérapage tenu charge des étincelles ; quand la voiture se remet droite, elles partent en turbo. */
+  /** Espace tenu en tournant : elle part de ce côté et y reste jusqu'à ce qu'on lâche. */
+  private deraper(k: Pilotage, conduite: boolean): void {
+    const v = this.velocity.length();
+    const tient = conduite && k.frein && k.gaz >= 0 && !this.renversee && this.gel < 0.5;
+    if (!tient || this.engagee || (this.auSol && v < 4.5)) this.kart = 0;
+    else if (!this.kart && this.auSol && this.speed > 7 && k.gaz > 0 && Math.abs(k.tourne) > 0.1) this.kart = Math.sign(k.tourne);
+    this.patin = this.kart ? (this.kart > 0 ? 1 : 2) : tient && this.auSol && (v > 2 || k.gaz > 0) ? 3 : 0;
+  }
+  /** Le dérapage lui-même : pas de vraie glisse, sa route tourne et son nez reste en travers, à un angle facile à tenir. */
+  private glisserEnKart(dt: number, k: Pilotage, v: number): void {
+    const b = this.corps;
+    const s = this.kart;
+    // (-1 : volant à contre, elle élargit ; 1 : braqué, elle serre)
+    const dose = (l: readonly number[]) => (k.tourne * s < 0 ? l[1] + (l[0] - l[1]) * -k.tourne * s : l[1] + (l[2] - l[1]) * k.tourne * s);
+    const vire = s * Math.min(dose(DERAPAGE.vire), 32 / Math.max(1, v));
+    const route = Math.atan2(b.velocity.x, b.velocity.z) + vire * dt;
+    // Elle garde son élan : lente elle reprend, vite elle ne perd presque rien
+    const pousse = k.gaz > 0 ? (v < 16 ? 7 : v < 30 ? 2.5 : -1) : -6;
+    const vite = Math.max(0, v + pousse * dt);
+    b.velocity.x = Math.sin(route) * vite;
+    b.velocity.z = Math.cos(route) * vite;
+    const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
+    const ecart = route + s * dose(DERAPAGE.angle) - Math.atan2(f.x, f.z);
+    const tourne = vire + Math.max(-4.5, Math.min(4.5, Math.atan2(Math.sin(ecart), Math.cos(ecart)) * 8));
+    b.angularVelocity.y += (tourne - b.angularVelocity.y) * (1 - Math.exp(-dt * 16));
+    this.derive = 1;
+  }
+  /** Tenu, le dérapage gagne des paliers ; dès qu'on lâche Espace, ils partent en turbo. */
   private charger(dt: number, k: Pilotage): void {
     const b = this.corps;
-    const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
-    const [vx, vz] = [b.velocity.x, b.velocity.z];
-    const v = Math.hypot(vx, vz);
-    const angle = v > 1 ? Math.abs(Math.asin(Math.max(-1, Math.min(1, (vx * f.z - vz * f.x) / v)))) : 0;
-    const glisse = this.auSol && v > 7 && angle > 0.2 && Math.abs(k.tourne) > 0.1 && k.gaz > 0;
     if (this.turbo > 0) {
       this.turbo = Math.max(0, this.turbo - dt);
+      const f = b.quaternion.vmult(new CANNON.Vec3(0, 0, 1));
       f.y = Math.max(0, f.y);
-      b.velocity.vadd(f.scale(DERAPAGE.poussee[this.niveauTurbo - 1] * dt), b.velocity);
+      const reste = Math.max(0, Math.min(1, (DERAPAGE.plafond - this.velocity.length()) / 6));
+      b.velocity.vadd(f.scale(DERAPAGE.poussee[this.niveauTurbo - 1] * reste * dt), b.velocity);
       if (!this.turbo) this.niveauTurbo = 0;
     }
-    if (glisse) {
-      this.charge += dt;
-      this.perdu = 0;
+    if (this.kart) {
+      // (Bien braquée, elle charge un peu plus vite)
+      if (this.auSol) this.charge += dt * (1 + 0.25 * k.tourne * this.kart);
       this.etincelle = DERAPAGE.paliers.filter((t) => this.charge > t).length;
       return;
     }
     if (!this.charge) return;
-    this.perdu += dt;
-    // (Un petit creux ne coupe pas le dérapage)
-    if (this.auSol && this.perdu < 0.18) return;
-    if (!this.auSol && this.perdu < 0.8) return;
-    if (this.etincelle && k.gaz > 0 && v > 5) [this.niveauTurbo, this.turbo] = [this.etincelle, DERAPAGE.duree[this.etincelle - 1]];
+    if (this.etincelle && k.gaz >= 0 && this.velocity.length() > 5) {
+      [this.niveauTurbo, this.turbo] = [this.etincelle, DERAPAGE.duree[this.etincelle - 1]];
+      this.derive = 0.1;
+    }
     this.charge = this.etincelle = 0;
   }
-  private perdu = 0;
   /** Une chaîne accrochée à l'arrière tire vers (dx, dy) (unitaire), de `a` m/s² : de travers, elle fait pivoter la voiture. */
   tirer(dx: number, dy: number, a: number, dt: number): void {
     this.ecrire();
@@ -543,6 +577,7 @@ export class Voiture {
     b.angularVelocity.vadd(f.scale((-penche * 7 - roulis) * (1 - Math.exp(-dt * 10))), b.angularVelocity);
     if (portent < 2) return;
     const [va, vl] = [b.velocity.dot(f), b.velocity.dot(cote)];
+    if (this.kart) return this.glisserEnKart(dt, k, Math.hypot(va, vl));
     // Repartir, ou reculer après un choc, se fait tout de suite
     if (DEHORS && k.gaz && !k.frein && !this.glisse && (k.gaz * va < 0 || Math.abs(va) < (k.gaz < 0 ? 9 : 4))) b.velocity.vadd(f.scale(k.gaz * (1 - this.gel) * 11 * dt), b.velocity);
     if (Math.abs(va) + Math.abs(vl) < (k.frein && k.gaz ? -1 : 1.5)) return;
@@ -659,6 +694,8 @@ export class Voiture {
     this.object.position.lerpVectors(this.avant, this.position, alpha);
     this.object.position.z += ASSIETTE;
     this.object.quaternion.slerpQuaternions(this.qAvant, this.q, alpha);
+    if (this.bond > 0) this.object.position.z += 0.34 * Math.sin(Math.PI * this.bond);
+    if (this.couche) this.object.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.couche));
     this.mesh.animer(this.roll, this.steer, this.revs, this.freine, this.gear < 0);
     // (La petite nitro du château sort des pots : pas de fusée sur le toit)
     this.fusee.visible = this.roquette > 0 && !CHATEAU;

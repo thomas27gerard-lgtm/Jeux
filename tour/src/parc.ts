@@ -1285,7 +1285,7 @@ export class Parc {
     const e = this.etats[i];
     const r = (v: number) => Math.round(v * 1000) / 1000;
     const vals = [m.position.x, m.position.y, m.position.z, m.heading, m.velocity.x, m.velocity.y, e.vol ? e.vz || 0.01 : 0, m.yawRate];
-    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, e.vie, e.feu, e.gel, e.vitre, e.jet, this.equipe[i], m.etincelle + 4 * m.niveauTurbo);
+    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, e.vie, e.feu, e.gel, e.vitre, e.jet, this.equipe[i], m.etincelle + 4 * m.niveauTurbo, m.patin);
     if (m instanceof Grue) vals.push(m.fleche, m.portee, m.crochet, m.tient);
     if (m instanceof Bulldozer) vals.push(e.effort, m.leve, e.vie);
     if (m instanceof VoitureBelier) vals.push(e.vie, e.feu, e.gel, e.vitre, m.recul);
@@ -1330,6 +1330,7 @@ export class Parc {
       this.equipe[p.i] = v[16] ?? 0;
       m.etincelle = (v[17] ?? 0) % 4;
       m.niveauTurbo = Math.floor((v[17] ?? 0) / 4);
+      m.patin = v[18] ?? 0;
       m.auSol = !e.vol;
     } else if (m instanceof Grue) [m.fleche, m.portee, m.crochet, m.tient] = p.e.slice(8);
     else if (m instanceof Bulldozer) [e.effort, m.leve, e.vie] = p.e.slice(8);
