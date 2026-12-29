@@ -9,6 +9,7 @@ import { auGarage, GARAGE } from './garage.ts';
 import { ASPIRATION, aspire, CHAINE, MECA } from './deux.ts';
 import { relier, auPlus, SYNERGIE } from './synergie.ts';
 import { Circuit, ELAN, JET, NITRO, ROQUETTE, TAILLE, Voiture } from './conduite.ts';
+import { MODELES } from './formes.ts';
 import { Bulldozer, GRAND_BULL, GRANDE, Grue, GRUE, Pieton, PIETON, RAMPE, Rampe, Remorque } from './engins.ts';
 import { Equipement, LAME, LEURRE, PELLE } from './equipement.ts';
 import { CLEARANCE, sweep } from './moteur/car.ts';
@@ -211,8 +212,8 @@ export function croise(a: Posee, ra: readonly number[], b: Posee, rb: readonly n
 const FROLE = 0.25;
 
 export class Parc {
-  /** (Au « Jeu du château » : les quatre du plan, la grande du magasin, et les deux qui sortent du fossé.) */
-  readonly rampes = CHATEAU ? Array.from({ length: 7 }, (_, k) => new Rampe(false, k === 4 ? GRANDE : undefined)) : RAMPES.map((_, k) => new Rampe(k === 2));
+  /** (Au « Jeu du château » : les quatre du plan, la grande du magasin, les deux qui sortent du fossé, puis les dix de l'arène.) */
+  readonly rampes = CHATEAU ? [...Array.from({ length: 7 }, (_, k) => new Rampe(false, k === 4 ? GRANDE : undefined)), ...MODELES.map((m) => new Rampe(m.vrille, m.vrille ? undefined : m.taille, m))] : RAMPES.map((_, k) => new Rampe(k === 2));
   /** Les remorques mini-rampes, achetées au château ; à un bout du monde tant qu'elles ne le sont pas. */
   readonly remorques = REMISE.map(() => new Remorque());
   private slotsRemorques: number[] = [];
@@ -267,7 +268,8 @@ export class Parc {
       r.place(x, y, cap);
       r.object.position.copy(r.position);
       r.object.rotation.z = cap;
-      this.slotsRampes[k] = physics.vehicle(r.boite().taille, r.boite().au);
+      // (Les places du solveur sont comptées : celles de l'arène, loin des tours, n'arrêtent pas les débris)
+      this.slotsRampes[k] = (CHATEAU && k > 6) || PLAINE.plan?.arene ? -1 : physics.vehicle(r.boite().taille, r.boite().au);
       this.avantRampes[k] = r.boite().au;
     });
     this.remorques.forEach((r, k) => {
@@ -645,10 +647,17 @@ export class Parc {
     if (DEHORS) this.debloquer(i, c, e, dt, k);
     // Les rampes qui sortent du château lancent toutes seules : même sans élan, on passe la muraille
     const { sous } = this.circuits[i];
-    if (CHATEAU && c.surRampe && !c.vise && k.gaz > 0 && sous && this.rampes.indexOf(sous) > 4 && Math.cos(c.heading - sous.heading) > 0.8) {
+    if (CHATEAU && c.surRampe && !c.vise && k.gaz > 0 && sous && [5, 6].includes(this.rampes.indexOf(sous)) && Math.cos(c.heading - sous.heading) > 0.8) {
       const f = c.forward;
       const v = c.speed;
       if (v < 15) c.lancer(c.velocity.x + f.x * Math.min(15 - v, 45 * dt), c.velocity.y + f.y * Math.min(15 - v, 45 * dt), c.vz);
+    }
+    // Une rampe turbo pousse la voiture qui la monte
+    if (CHATEAU && sous?.boost && c.surRampe && k.gaz > 0 && Math.cos(c.heading - sous.heading) > 0.8) {
+      const f = c.forward;
+      if (c.speed < 36) c.lancer(c.velocity.x + f.x * 34 * dt, c.velocity.y + f.y * 34 * dt, c.vz);
+      if (this.temps - e.plaque > 1.5) this.monde.elan(i, 'plaque');
+      e.plaque = this.temps;
     }
     // Une lame bien chargée la freine
     if (e.charge > 25 && c.auSol) c.ralentir(Math.exp(-dt * Math.min(0.9, e.charge / 420)));

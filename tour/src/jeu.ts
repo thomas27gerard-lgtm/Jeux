@@ -1,6 +1,8 @@
 // « Le jeu du château » : un jeu à part entière, à sa propre adresse (/chateau/), découpé en petits niveaux d'après la
 // planche de Thomas. Il partage tout le moteur de « Démolition à 6 » ; ici, seulement ce qui lui est propre : ses plans.
 
+import { MODELES } from './formes.ts';
+
 /** On est dans « Le jeu du château » (et pas dans « Démolition à 6 »). */
 export const CHATEAU = (globalThis.location?.pathname ?? '').startsWith('/chateau');
 
@@ -74,8 +76,12 @@ export interface Plan {
     robots: { i: number; role: 'chaine' | 'mener' | 'lame'; ou: [number, number][] }[];
     panneaux: { x: number; y: number; dit: string[] }[];
   };
+  /** « L'arène » : des vagues sans fin (vagues.ts) qui entrent par ces portes, des tours isolées qui se relèvent, sans château ni muraille ; `pierres` : les deux tours de pierre, en plus de celle du milieu ; `relever` : au bout de combien de temps (s) une tour tombée revient. */
+  arene?: { pierres: [number, number][]; portes: [number, number][]; relever: number; panneaux: { x: number; y: number; dit: string[] }[] };
   etapes: Etape[];
 }
+/** Un terrain à part : ni numéro, ni niveau d'après, ni progrès gardés. */
+export const aPart = (p?: Plan): boolean => !!(p?.essai || p?.arene);
 const PI = Math.PI;
 const rad = (d: number) => (d * PI) / 180;
 /** Une ligne de la planche ([à droite, vers le camp], depuis le milieu du château), en mètres du jeu. */
@@ -100,6 +106,52 @@ const PLAN_ESSAI: Plan = {
   forets: [],
   boue: [],
   murs: [],
+  etapes: ['chateau'],
+};
+
+/** Les tours de l'arène : deux en bois, deux en pierre, et la grande au milieu (là où est FORT). */
+const [BOIS_1, BOIS_2, PIERRE_1, PIERRE_2, MILIEU]: [number, number][] = [[90, -75], [90, 103], [-60, -120], [-60, 148], [-80, 14]];
+/** Où est posée chaque rampe de formes.ts : la tour qu'elle vise, et de quel côté (degrés, 0 vers le camp). */
+const VISEES: [[number, number], number][] = [[BOIS_1, 45], [BOIS_1, -150], [BOIS_2, -45], [BOIS_2, 150], [MILIEU, 0], [MILIEU, 180], [PIERRE_1, 20], [PIERRE_1, 180], [PIERRE_2, -20], [PIERRE_2, 180]];
+const RAMPES_ARENE = VISEES.map(([[x, y], d], k): Pose => {
+  const loin = MODELES[k].vol + MODELES[k].taille.long / 2;
+  return [x + Math.cos(rad(d)) * loin, y + Math.sin(rad(d)) * loin, rad(d) + PI];
+});
+const ARENE: Plan = {
+  nom: 'L’arène',
+  but: 'Des vagues sans fin, des tours qui se relèvent, dix rampes : essaie tout !',
+  dur: 3,
+  limite: 240,
+  chateau: { tours: [], echelle: 0 },
+  tours: [BOIS_1, BOIS_2],
+  archers: [],
+  garnison: { bois: [4, 2], chateau: 3 },
+  gardes: [],
+  camp: [204, 14],
+  departs: [[184, 5], [184, 23]],
+  rampes: RAMPES_ARENE,
+  sorties: [],
+  arbres: [],
+  forets: [],
+  boue: [],
+  murs: [],
+  bulldozer: [196, -14],
+  bulldozer2: [196, 44],
+  cavaliers: [-212, 14],
+  chemins: [[[200, 14], MILIEU], [BOIS_1, BOIS_2], [BOIS_2, PIERRE_2], [PIERRE_2, PIERRE_1], [PIERRE_1, BOIS_1]],
+  // (Tout est déjà acheté, au maximum)
+  etal: [4, 8, 0, 17, 18],
+  deja: { 0: 9, 4: 9, 8: 9, 15: 1, 16: 1, 17: 9, 18: 9, 19: 9, 20: 9, 21: 9 },
+  arene: {
+    pierres: [PIERRE_1, PIERRE_2],
+    portes: [[-212, 14], [30, -206], [30, 212], [150, -146], [150, 158]],
+    relever: 20,
+    // (À droite de chaque rampe, là où on s'élance)
+    panneaux: RAMPES_ARENE.map(([x, y, cap], k) => {
+      const [u, v] = [-MODELES[k].taille.long / 2, -MODELES[k].taille.large / 2 - 5];
+      return { x: x + Math.cos(cap) * u - Math.sin(cap) * v, y: y + Math.sin(cap) * u + Math.cos(cap) * v, dit: [MODELES[k].nom, MODELES[k].dit] };
+    }),
+  },
   etapes: ['chateau'],
 };
 
@@ -264,6 +316,7 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     },
     etapes: ['tour', 'trou', 'tour', 'tour', 'chateau'],
   },
+  ARENE,
 ];
 /** Ceux d'après : on les voit, on ne peut pas encore y jouer. */
 export const EN_CHANTIER = ['La grue arrive', 'La corne de brume', 'Feu et glace', 'La voiture piégée', 'L’escorte', 'Le roi'];

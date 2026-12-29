@@ -20,6 +20,8 @@ import { color, normalView, positionViewDirection } from 'three/tsl';
 import { TROU } from './trou.ts';
 import { Voiture } from './conduite.ts';
 import { abrite, MECA } from './deux.ts';
+import { type MondeTroupe, Troupe } from './troupe.ts';
+import { combien, type Ennemi, ENSEMBLE, PAUSE, vague } from './vagues.ts';
 import type { Bulldozer } from './engins.ts';
 
 /** Les tours seules, que les cavaliers contournent : [x, y, rayon]. */
@@ -91,8 +93,14 @@ export interface MondeSiege {
   /** Une mini-rampe détruite est de retour. */
   revenue(at: THREE.Vector3): void;
   poussiere(at: number[], force: number): void;
+  /** (L'arène) La vague `n` commence, avec `q` ennemis ; elle est finie ; et ce que font les soldats à pied (troupe.ts `dire`). */
+  manche(n: number, nom: string, dit: string, q: number): void;
+  mancheFinie(n: number): void;
+  soldat(quoi: number, at: THREE.Vector3, i: number): void;
+  /** Un coup de vitesse (m/s) à l'engin `i`. */
+  pousser(i: number, vx: number, vy: number): void;
   /** Un cavalier ou un archer meurt ; `v` : l'élan reçu, de l'engin `i` (-1 : aucun). */
-  choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: number[], i: number): void;
+  choc(qui: 'cavalier' | 'archer' | 'porteur' | 'costaud', at: THREE.Vector3, cap: number, v: number[], i: number): void;
 }
 interface Char {
   id: number;
@@ -174,6 +182,13 @@ export class Siege {
   private readonly iChars: THREE.InstancedMesh;
   private readonly iRoues: THREE.InstancedMesh;
   private monde: MondeSiege;
+  /** « L'arène » : ses ennemis à pied ; la vague en cours, ce qu'il en reste à sortir, par quelles portes ; et quand vient la suivante (s). */
+  readonly troupe: Troupe;
+  manche = { en: false, total: 0, reste: 0, suite: 0 };
+  private aSortir: Ennemi[] = [];
+  private portes: [number, number][] = [];
+  private quandSort = 0;
+  private debutManche = 0;
   private readonly recharges = new Float32Array(ARCHERS_MAX);
   private readonly caps = new Float32Array(ARCHERS_MAX);
   private temps = 0;
@@ -238,6 +253,28 @@ export class Siege {
     for (const i of this.iMontures) i.setColorAt(0, new THREE.Color());
     this.iFleches = lot(fleche(), FLECHES, false);
     this.iFleches.setColorAt(0, new THREE.Color(1, 1, 1));
+    const troupe: MondeTroupe = {
+      parc: monde.parc,
+      proies: () => this.proies(),
+      longer: (x, y, bx, by, cote) => this.longer(x, y, bx, by, cote),
+      tirer: (x, y, cap, i) => {
+        const at = this.devancer(i, x, y, 0);
+        const tir = [-1, ...[at.x, at.y, at.z].map((v) => Math.round(v * 10) / 10), i, 0, Math.round((x + Math.cos(cap) * 0.4) * 10) / 10, Math.round((y + Math.sin(cap) * 0.4) * 10) / 10, 0];
+        if (monde.joueurs() > 1) this.aTirer.push(tir);
+        this.lancer(tir);
+      },
+      blesser: (i, d) => monde.blesser(i, d, 'cavalier'),
+      pousser: (i, vx, vy) => monde.pousser(i, vx, vy),
+      dire: (k, x, y, i) => {
+        monde.envoyer({ t: 'soldat', k, x, y, i });
+        monde.soldat(k, new THREE.Vector3(x, y, 1.2), i);
+      },
+      tuer: (id, v, i) => {
+        monde.envoyer({ t: 'mort', q: 's', k: id, v, i });
+        this.coucher(id, v, i);
+      },
+    };
+    this.troupe = new Troupe(troupe, archers, boite, rhabiller, (g, n) => lot(g, CHATEAU ? n : 1, true, true));
     this.object.visible = false;
   }
 
@@ -258,13 +295,16 @@ export class Siege {
     this.quandCoup = -99;
     this.cavaliers = [];
     this.chars = [];
+    this.troupe.vider();
+    this.aSortir = [];
+    this.manche = { en: false, total: 0, reste: 0, suite: PAUSE.premiere };
     this.phase = 1;
     this.roulent = false;
     this.prochainChar = 0;
     this.aTirer.length = this.renforts.length = 0;
     this.temps = this.quandEnvoi = this.quandRepare = 0;
     // (Au « Jeu du château », des cavaliers seulement là où le plan en met)
-    this.prochaine = !PLAINE.plan ? hasard(HORDE.premiere) : PLAINE.plan.cavaliers && !PLAINE.plan.etapes.includes('cavaliers') ? hasard(PETITE_HORDE.premiere) : Infinity;
+    this.prochaine = PLAINE.plan?.arene ? Infinity : !PLAINE.plan ? hasard(HORDE.premiere) : PLAINE.plan.cavaliers && !PLAINE.plan.etapes.includes('cavaliers') ? hasard(PETITE_HORDE.premiere) : Infinity;
     for (const v of this.vols) Object.assign(v, { t0: -99, t1: -99, fini: true });
     ARCHERS.forEach(([x, y], k) => {
       this.recharges[k] = 1 + Math.random() * TIR.recharge;
@@ -286,6 +326,7 @@ export class Siege {
   ennemis(): { x: number; y: number; z: number; gros?: boolean }[] {
     const l: { x: number; y: number; z: number; gros?: boolean }[] = this.cavaliers.map((c) => ({ x: c.x, y: c.y, z: 0 }));
     for (const c of this.chars) l.push({ x: c.x, y: c.y, z: 0, gros: true });
+    for (const c of this.troupe.soldats) l.push({ x: c.x, y: c.y, z: 0, gros: c.s === 2 });
     ARCHERS.forEach(([x, y, z], k) => this.vivants[k] && l.push({ x, y, z }));
     return l;
   }
@@ -299,6 +340,7 @@ export class Siege {
       this.monde.envoyer(q);
       this.briser(q);
     }
+    this.troupe.eclater(dans);
     ARCHERS.forEach(([x, y], k) => this.vivants[k] && dans(x, y) && this.tuer(k, v(), -1));
   }
   /** Une zone de gel (et les tours qu'elle prend) fige tout ce qu'elle touche, `duree` s. Rend combien d'ennemis. */
@@ -307,7 +349,7 @@ export class Siege {
     // (Ceux qui entrent dans la zone après sont pris aussi : pas()). Les archers ne bougent pas : une fois suffit.
     this.gels.push({ ...la[0], fin });
     const dans = (x: number, y: number) => la.some((g) => Math.hypot(x - g.x, y - g.y) < g.r);
-    let n = [...this.cavaliers, ...this.chars].filter((c) => Math.hypot(c.x - la[0].x, c.y - la[0].y) < la[0].r).length;
+    let n = [...this.cavaliers, ...this.chars].filter((c) => Math.hypot(c.x - la[0].x, c.y - la[0].y) < la[0].r).length + this.troupe.geler(la[0].x, la[0].y, la[0].r, duree);
     ARCHERS.forEach(([x, y], k) => {
       if (!this.vivants[k] || !dans(x, y)) return;
       this.fige[k] = fin;
@@ -317,12 +359,16 @@ export class Siege {
   }
   /** Les ennemis figés, pour dessiner leur bloc de glace. */
   geles(): { x: number; y: number; z: number; gros: number }[] {
-    const l = [...this.cavaliers.filter((c) => this.estGele(c)).map((c) => ({ x: c.x, y: c.y, z: 0, gros: 1.7 })), ...this.chars.filter((c) => this.estGele(c)).map((c) => ({ x: c.x, y: c.y, z: 0, gros: 2.4 }))];
+    const l = [...this.cavaliers.filter((c) => this.estGele(c)).map((c) => ({ x: c.x, y: c.y, z: 0, gros: 1.7 })), ...this.chars.filter((c) => this.estGele(c)).map((c) => ({ x: c.x, y: c.y, z: 0, gros: 2.4 })), ...this.troupe.soldats.filter((c) => this.troupe.estGele(c)).map((c) => ({ x: c.x, y: c.y, z: 0, gros: c.s === 2 ? 2.4 : 1 }))];
     ARCHERS.forEach(([x, y, z], k) => this.vivants[k] && this.fige[k] > this.temps && l.push({ x, y, z, gros: 1 }));
     return l;
   }
   private estGele(c: { gele?: number }): boolean {
     return (c.gele ?? -1) > this.temps;
+  }
+  /** L'heure du siège (s). */
+  get heure(): number {
+    return this.temps;
   }
   get archers(): number {
     return this.vivants.reduce((a, b) => a + b, 0);
@@ -334,6 +380,8 @@ export class Siege {
     this.temps += dt;
     this.gels = this.gels.filter((g) => g.fin > this.temps);
     for (const g of this.gels) for (const c of [...this.cavaliers, ...this.chars]) if (Math.hypot(c.x - g.x, c.y - g.y) < g.r) c.gele = g.fin;
+    for (const g of this.gels) this.troupe.geler(g.x, g.y, g.r, g.fin - this.temps);
+    if (PLAINE.plan?.arene) this.troupe.avancer(dt, this.monde.hote());
     this.voler();
     this.galoper(dt);
     this.brulerEngins(dt);
@@ -344,6 +392,10 @@ export class Siege {
     if (!this.paix) this.viser(dt);
     this.mener(dt);
     this.atteler(dt);
+    if (PLAINE.plan?.arene && !this.paix) {
+      this.troupe.mener(dt);
+      this.mancher(PLAINE.plan.arene.portes);
+    }
     const t = this.temps;
     // La bannière se répare toute seule quand plus personne ne la touche
     if (this.banniere > 0 && this.banniere < 1 && t - this.quandCoup > 6) this.banniere = Math.min(1, this.banniere + dt * 0.012);
@@ -366,10 +418,10 @@ export class Siege {
         if (r.blocs && Math.hypot(r.position.x - x, r.position.y - y) < 24 && !this.cavaliers.some((c) => Math.hypot(c.x - r.position.x, c.y - r.position.y) < 15)) this.reparer(this.monde.parc.rampes.length + n, 1);
       });
     }
-    if (t - this.quandEnvoi > (this.cavaliers.length + this.chars.length ? 0.1 : 0.4)) {
+    if (t - this.quandEnvoi > (this.cavaliers.length + this.chars.length + this.troupe.soldats.length ? 0.1 : 0.4)) {
       this.quandEnvoi = t;
       const dix = (v: number) => Math.round(v * 100) / 100;
-      this.monde.envoyer({ t: 'siege', a: this.etat(), r: this.rampes.map((r) => r.blocs), b: Math.round(this.banniere * 1000) / 1000, w: this.vague, c: this.cavaliers.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap)]), h: this.chars.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap), c.vie]) });
+      this.monde.envoyer({ t: 'siege', a: this.etat(), r: this.rampes.map((r) => r.blocs), b: Math.round(this.banniere * 1000) / 1000, w: this.vague, c: this.cavaliers.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap)]), h: this.chars.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap), c.vie]), ...(PLAINE.plan?.arene ? { f: this.troupe.etat(), m: [this.manche.en ? 1 : 0, this.manche.total, this.manche.reste, dix(this.manche.suite - t)] } : {}) });
     }
     if (this.aTirer.length && t % 0.12 < dt) this.monde.envoyer({ t: 'tirs', l: this.aTirer.splice(0) });
   }
@@ -445,7 +497,7 @@ export class Siege {
     const [x, y, z] = ARCHERS[k];
     this.monde.choc('archer', new THREE.Vector3(x, y, z), this.caps[k], v, i);
     const n = this.archers;
-    if (n === 0) this.monde.ouvert();
+    if (n === 0 && !PLAINE.plan?.arene) this.monde.ouvert();
   }
   /** Le sol brûle autour d'un boulet tombé là. */
   embraser(at: THREE.Vector3): void {
@@ -676,6 +728,68 @@ export class Siege {
     }
   }
 
+  // ---------------------------------------------------------------- l'arène
+  /** Les engins et les joueurs à pied qu'on peut attaquer. */
+  private proies(): number[] {
+    const { parc } = this.monde;
+    return parc.tous.map((_, i) => i).filter((i) => this.monde.conduit(i) && !parc.etats[i].mort);
+  }
+  /** (Hôte) Les vagues sans fin : elles sortent peu à peu, chacune par une porte ou deux, loin des joueurs. */
+  private mancher(portes: [number, number][]): void {
+    const { manche: m, temps: t } = this;
+    m.reste = this.aSortir.length + this.cavaliers.length + this.chars.length + this.troupe.soldats.length;
+    const lasse = t - this.debutManche > PAUSE.traine && m.reste <= PAUSE.peu;
+    if (m.en && !this.aSortir.length && (!m.reste || lasse)) {
+      m.en = false;
+      m.suite = t + PAUSE.entre;
+      this.monde.envoyer({ t: 'manche', w: this.vague, fin: 1 });
+      this.monde.mancheFinie(this.vague);
+    }
+    if (!m.en && t > m.suite) {
+      const v = vague(++this.vague, this.monde.joueurs());
+      m.en = true;
+      m.total = combien(v);
+      this.debutManche = t;
+      // (Mélangés, mais les cavaliers restent ensemble : ils chargent en ligne)
+      const l = Object.entries(v.qui).flatMap(([k, n]) => Array.from({ length: n }, () => k as Ennemi));
+      const rang = new Map(l.map((k) => [k, Math.random()]));
+      this.aSortir = l.map((k) => [k, k === 'cavalier' ? rang.get(k)! : Math.random()] as const).sort((a, b) => a[1] - b[1]).map(([k]) => k);
+      const { parc } = this.monde;
+      const loin = (p: [number, number]) => Math.min(...this.proies().map((i) => Math.hypot(parc.tous[i].position.x - p[0], parc.tous[i].position.y - p[1])), 999);
+      const libres = portes.filter((p) => loin(p) > 80);
+      this.portes = (libres.length > 1 ? libres : [...portes]).sort(() => Math.random() - 0.5).slice(0, this.vague < 4 ? 1 : 2);
+      this.monde.envoyer({ t: 'manche', w: this.vague, n: m.total });
+      this.monde.manche(this.vague, v.nom, v.dit, m.total);
+    }
+    if (!this.aSortir.length || t < this.quandSort) return;
+    const pris: Record<Ennemi, number> = { archer: this.troupe.compter('archer'), porteur: this.troupe.compter('porteur'), costaud: this.troupe.compter('costaud'), cavalier: this.cavaliers.length, char: this.chars.length };
+    const k = this.aSortir.findIndex((e) => pris[e] < ENSEMBLE[e]);
+    this.quandSort = t + 0.16;
+    if (k < 0) return;
+    const [e] = this.aSortir.splice(k, 1);
+    const [px, py] = this.portes[this.numero % this.portes.length];
+    const cap = Math.atan2(-py, -px);
+    const cote = (Math.random() - 0.5) * 26;
+    const [x, y] = [px - Math.sin(cap) * cote, py + Math.cos(cap) * cote];
+    if (e === 'cavalier') this.cavaliers.push({ id: ++this.numero, x, y, cap, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0, ecart: cote * 0.8, vit: 11 + Math.random() * 3, sens: Math.random() < 0.5 ? -1 : 1, gout: 2 });
+    else if (e === 'char') this.chars.push({ id: ++this.numero, x, y, cap, vx: 0, vy: 0, vie: 2, sens: Math.random() < 0.5 ? -1 : 1, pas: 0, recharge: 3, touche: -9 });
+    else this.troupe.ajouter(++this.numero, e, x, y);
+  }
+  /** Un soldat à pied tombe. */
+  private coucher(id: number, v: number[], i: number): void {
+    const c = this.troupe.retirer(id);
+    if (c) this.monde.choc(c.sorte, new THREE.Vector3(c.x, c.y, 0), c.cap, v, i);
+  }
+  /** Chez tous : la tour `b` se relève, avec ses archers. */
+  revivre(b: number): void {
+    POSTE.forEach((p, k) => {
+      if (p !== b) return;
+      this.vivants[k] = 1;
+      this.fige[k] = -9;
+      this.recharges[k] = 2 + Math.random() * TIR.recharge;
+    });
+  }
+
   // ---------------------------------------------------------------- les rampes
   private tientJusque = [0, 0, 0, 0, 0, 0, 0];
   private casser(k: number, bloc: number): void {
@@ -824,7 +938,7 @@ export class Siege {
   /** La direction de (x, y) vers (bx, by). Le château, le trou et les tours barrent le chemin : on les longe. */
   private longer(x: number, y: number, bx: number, by: number, cote: number): [number, number] {
     let [dx, dy] = [bx - x, by - y];
-    for (const [ox, oy, r0] of [[FORT.x, FORT.y, FORT.demi + 20], [TROU.x, TROU.y, TROU.ouvert ? TROU.demi + 4 : 0], ...PILIERS]) {
+    for (const [ox, oy, r0] of [[FORT.x, FORT.y, PLAINE.plan?.arene ? 9 : FORT.demi + 20], ...(PLAINE.plan?.arene?.pierres.map(([a, b]) => [a, b, 9]) ?? []), [TROU.x, TROU.y, TROU.ouvert ? TROU.demi + 4 : 0], ...PILIERS]) {
       const r = Math.min(r0, Math.max(5, Math.hypot(bx - ox, by - oy) - 3));
       const [ux, uy] = [x - ox, y - oy];
       const l = Math.hypot(dx, dy) || 1;
@@ -874,11 +988,16 @@ export class Siege {
     if (!c) return;
     this.cavaliers = this.cavaliers.filter((o) => o !== c);
     this.monde.choc('cavalier', new THREE.Vector3(c.x, c.y, 0), c.cap, v, i);
-    if (!this.cavaliers.length) this.monde.repoussee();
+    if (!this.cavaliers.length && !PLAINE.plan?.arene) this.monde.repoussee();
   }
   /** (Hôte) Le coup de pelle d'un joueur à pied désarçonne les cavaliers devant lui. */
   pelle(at: number[], cap: number): void {
     if (!this.actif || !this.monde.hote()) return;
+    for (const c of [...this.troupe.soldats]) if (c.s < 2 && Math.hypot(c.x - at[0] - Math.cos(cap) * 1.5, c.y - at[1] - Math.sin(cap) * 1.5) < 2.6) {
+      const v = [Math.cos(cap) * 8, Math.sin(cap) * 8, 4];
+      this.monde.envoyer({ t: 'mort', q: 's', k: c.id, v, i: -1 });
+      this.coucher(c.id, v, -1);
+    }
     for (const c of [...this.cavaliers]) if (Math.hypot(c.x - at[0] - Math.cos(cap) * 1.5, c.y - at[1] - Math.sin(cap) * 1.5) < 2.8) this.abattre(c, [Math.cos(cap) * 8, Math.sin(cap) * 8, 4], -1);
   }
   private sonner(n: number, camp: boolean): void {
@@ -920,7 +1039,7 @@ export class Siege {
     [this.banniere, this.vague] = [b, w];
     const avant = this.archers;
     for (let k = 0; k < this.vivants.length; k++) this.vivants[k] = a[k] === '1' ? 1 : 0;
-    if (avant && !this.archers) this.monde.ouvert();
+    if (avant && !this.archers && !PLAINE.plan?.arene) this.monde.ouvert();
   }
   recevoir(m: Message): void {
     if (!this.actif) return;
@@ -930,9 +1049,17 @@ export class Siege {
       this.sonner(m.n, m.camp);
     }
     else if (m.t === 'char') this.monde.charrette();
+    else if (m.t === 'soldat') this.monde.soldat(m.k, new THREE.Vector3(m.x, m.y, 1.2), m.i);
+    else if (m.t === 'manche') {
+      this.vague = m.w;
+      if (m.fin) return this.monde.mancheFinie(m.w);
+      const { nom, dit } = vague(m.w);
+      this.monde.manche(m.w, nom, dit, m.n);
+    }
     else if (m.t === 'bris') this.briser(m as unknown as { k: number; n: number; v: number[]; i: number });
     else if (m.t === 'mort') {
       if (m.q === 'a') this.mourir(m.k, m.v, m.i ?? -1);
+      else if (m.q === 's') this.coucher(m.k, m.v, m.i ?? -1);
       else this.desarconner(m.k, m.v, m.i ?? -1);
     } else if (m.t === 'siege') {
       const a = m.a as string;
@@ -954,14 +1081,20 @@ export class Siege {
         if (!c || Math.hypot(c.x - x, c.y - y) > 8) return { id, x, y, cap, vie, vx: 0, vy: 0, sens: 1, pas: 0, recharge: 3, touche: -9 };
         return Object.assign(c, { vx: (x - c.x) * 8 + c.vx * 0.2, vy: (y - c.y) * 8 + c.vy * 0.2, cap, vie });
       });
-      for (const c of [...this.cavaliers, ...this.chars]) this.numero = Math.max(this.numero, c.id);
-      if (this.cavaliers.length) this.prochaine = this.temps + HORDE.apres[1];
+      if (m.f) {
+        this.troupe.prendre(m.f);
+        const [en, total, reste, suite] = m.m as number[];
+        this.manche = { en: !!en, total, reste, suite: this.temps + suite };
+      }
+      for (const c of [...this.cavaliers, ...this.chars, ...this.troupe.soldats]) this.numero = Math.max(this.numero, c.id);
+      if (this.cavaliers.length && !PLAINE.plan?.arene) this.prochaine = this.temps + HORDE.apres[1];
     }
   }
 
   // ---------------------------------------------------------------- le dessin
   image(flammes: Flammes): void {
     if (!this.actif) return;
+    if (CHATEAU) this.troupe.image();
     for (const f of this.feux) flammes.ajouter(f.p, f.s * Math.min(1, f.t - this.temps), f.p.x + f.p.y);
     const [m, q, un, cache] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1), new THREE.Matrix4().makeScale(0, 0, 0)];
     const Z = new THREE.Vector3(0, 0, 1);

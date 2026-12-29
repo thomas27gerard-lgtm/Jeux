@@ -164,12 +164,12 @@ export class Bouclier2 {
 }
 
 /** Les panneaux du terrain d'essai : ce qu'il faut faire, à chaque coin. */
-export function panneaux(l: { x: number; y: number; dit: string[] }[]): THREE.Group {
+export function panneaux(l: { x: number; y: number; dit: string[] }[], large = 13, haut = 7.5): THREE.Group {
   const g = new THREE.Group();
   for (const { x, y, dit } of l) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTex(dit, { w: 1024, h: 110 * dit.length, bg: 'rgba(16,17,22,0.88)', fg: '#ffd98a', border: '#ffb347' as never }) as unknown as THREE.Texture, transparent: true, fog: false }));
-    s.scale.set(13, (13 * 110 * dit.length) / 1024, 1);
-    s.position.set(x, y, 7.5);
+    s.scale.set(large, (large * 110 * dit.length) / 1024, 1);
+    s.position.set(x, y, haut);
     g.add(s);
   }
   return g;

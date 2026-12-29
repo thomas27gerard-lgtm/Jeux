@@ -3,6 +3,7 @@
 // partir en dérapage, et avec les gaz et le volant à fond elle tourne sur place (voir tenir()). Ce monde-ci ne
 // contient que ce qui arrête une voiture : le sol et son trou, les rampes, le bouclier ; et ses roues portent aussi
 // sur les planchers de la tour. cannon a y en haut et z devant : jeu (x, y, z) = cannon (z, x, y).
+import { monteeEn } from './formes.ts';
 import * as CANNON from 'cannon-es';
 import * as THREE from 'three/webgpu';
 // @ts-expect-error : le fichier des autres jeux, en JavaScript
@@ -105,7 +106,7 @@ export class Circuit {
     }
   }
   /** La forme d'une rampe : le plan incliné, son dos et ses flancs ; abîmée, un morceau par suite de blocs dans chaque rangée. */
-  private former(corps: CANNON.Body, blocs: number, vrille: boolean, taille: Rampe['taille']): void {
+  private former(corps: CANNON.Body, blocs: number, { vrille, taille, forme }: Rampe): void {
     for (const s of [...corps.shapes]) corps.removeShape(s);
     const [L, l, H] = [taille.long, taille.large, taille.haut];
     if (vrille) {
@@ -118,7 +119,7 @@ export class Circuit {
       }
       return;
     }
-    if (blocs === 0xffffffff) {
+    if (blocs === 0xffffffff && forme === 'droite') {
       const coins = [
         [-L / 2, -l / 2, 0], [L / 2, -l / 2, 0], [L / 2, l / 2, 0], [-L / 2, l / 2, 0], [L / 2, -l / 2, H], [L / 2, l / 2, H],
       ].map(([x, y, z]) => versCannon({ x, y, z }));
@@ -129,9 +130,10 @@ export class Circuit {
       for (let i = 0; i < 8; i++) {
         if (!((blocs >>> (i * 4 + j)) & 1)) continue;
         let fin = i + 1;
-        while (fin < 8 && (blocs >>> (fin * 4 + j)) & 1) fin++;
+        while (fin < 8 && forme !== 'courbe' && forme !== 'palier' && (blocs >>> (fin * 4 + j)) & 1) fin++;
         const [u0, u1, v0, v1] = [(i / 8 - 0.5) * L, (fin / 8 - 0.5) * L, (j / 4 - 0.5) * l, ((j + 1) / 4 - 0.5) * l];
-        const [h0, h1, b] = [(i / 8) * H, (fin / 8) * H, -0.6];
+        const w = (j + 0.5) / 4 - 0.5;
+        const [h0, h1, b] = [monteeEn(forme, i / 8, w) * H, monteeEn(forme, fin / 8, w) * H, -0.6];
         // (Chaque morceau autour de son propre milieu : cannon le veut)
         const m = { x: (u0 + u1) / 2, y: (v0 + v1) / 2, z: (b + (h0 + h1) / 2) / 2 };
         const coins = [[u0, v0, b], [u1, v0, b], [u1, v1, b], [u0, v1, b], [u0, v0, h0], [u1, v0, h1], [u1, v1, h1], [u0, v1, h0]].map(([x, y, z]) => versCannon({ x: x - m.x, y: y - m.y, z: z - m.z }));
@@ -201,7 +203,7 @@ export class Circuit {
       if (r.blocs !== r.rampe.blocs) {
         r.blocs = r.rampe.blocs;
         r.cle = '';
-        this.former(r.corps, r.blocs, r.rampe.vrille, r.rampe.taille);
+        this.former(r.corps, r.blocs, r.rampe);
       }
       const cle = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(1)},${r.rampe.heading.toFixed(3)},${r.rampe === this.sans}`;
       if (cle === r.cle) continue;
@@ -226,7 +228,7 @@ export class Circuit {
       if (Math.abs(v) > rampe.taille.large / 2 + 0.6) continue;
       const a = 1.31 * Math.cos(cap - rampe.heading);
       if (!rampe.porte(u, v, a)) continue;
-      const h = (w: number) => Math.max(0, (w + rampe.taille.long / 2) * rampe.pente);
+      const h = (w: number) => Math.max(0, rampe.montee(w, v));
       if (Math.min(u + a, u - a) > rampe.taille.long / 2 || Math.max(u + a, u - a) < -rampe.taille.long / 2) continue;
       const l: [number, number] = [h(u + a), h(u - a)];
       if (p.z < (l[0] + l[1]) / 2 - 0.9) continue;

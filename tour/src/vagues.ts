@@ -1,0 +1,42 @@
+// Les vagues de « L'arène » : sans fin, de plus en plus grosses, et chacune avec un autre mélange d'ennemis.
+
+export type Ennemi = 'archer' | 'porteur' | 'costaud' | 'cavalier' | 'char';
+export interface Vague {
+  nom: string;
+  dit: string;
+  qui: Partial<Record<Ennemi, number>>;
+}
+/** Le temps avant la première, et entre deux (s) ; ceux qui traînent n'empêchent pas la suivante : au bout de `traine` s, s'il en reste `peu` au plus. */
+export const PAUSE = { premiere: 8, entre: 7, traine: 75, peu: 3 } as const;
+/** Combien de chaque sorte sur le terrain en même temps : les autres attendent leur tour, et le jeu reste fluide. */
+export const ENSEMBLE: Record<Ennemi, number> = { archer: 18, porteur: 14, costaud: 3, cavalier: 24, char: 4 };
+/** Une vague ne dépasse jamais ce nombre d'ennemis, joueurs en plus compris. */
+export const GROSSE = 90;
+
+/** Les cinq premières présentent chacune un ennemi. */
+const DEBUT: Vague[] = [
+  { nom: 'LES ARCHERS', dit: 'Des archers à pied : roule-leur dessus', qui: { archer: 7 } },
+  { nom: 'LES CAVALIERS', dit: 'Ils foncent sur toi, en ligne', qui: { cavalier: 8 } },
+  { nom: 'LES BOUCLIERS', dit: 'De face, ils t’arrêtent : prends-les de côté, ou en boost', qui: { porteur: 6, archer: 3 } },
+  { nom: 'LES CHARRETTES', dit: 'Percute-les à pleine vitesse', qui: { char: 2, archer: 4 } },
+  { nom: 'LE COSTAUD', dit: 'Il faut plusieurs chocs, et du boost : écarte-toi quand il lève sa massue', qui: { costaud: 1, porteur: 4, archer: 3 } },
+];
+/** Ensuite, ces mélanges reviennent, plus gros à chaque fois. */
+const SUITE: Vague[] = [
+  { nom: 'LA CHARGE', dit: 'Des cavaliers, couverts par des archers', qui: { cavalier: 8, archer: 6 } },
+  { nom: 'LE MUR DE BOUCLIERS', dit: 'Contourne-les, ou traverse en boost', qui: { porteur: 9, char: 1 } },
+  { nom: 'LES COSTAUDS', dit: 'Gèle-les, puis fonce', qui: { costaud: 2, archer: 6 } },
+  { nom: 'LES CHARS', dit: 'Des charrettes et leur escorte', qui: { char: 3, cavalier: 7 } },
+  { nom: 'TOUT LE MONDE', dit: 'Tous les ennemis à la fois', qui: { archer: 6, porteur: 5, cavalier: 6, char: 1, costaud: 1 } },
+];
+/** La vague `n` (la première : 1), pour `joueurs` joueurs. */
+export function vague(n: number, joueurs = 1): Vague {
+  const v = n <= DEBUT.length ? DEBUT[n - 1] : SUITE[(n - DEBUT.length - 1) % SUITE.length];
+  const f = (1 + 0.18 * Math.max(0, n - DEBUT.length)) * (1 + 0.35 * (joueurs - 1));
+  // (Les gros se multiplient moins vite)
+  const l = Object.entries(v.qui).map(([k, q]) => [k, Math.max(1, Math.round(q * (k === 'costaud' || k === 'char' ? 1 + (f - 1) * 0.5 : f)))] as const);
+  const total = l.reduce((a, [, q]) => a + q, 0);
+  const trop = Math.min(1, GROSSE / total);
+  return { ...v, qui: Object.fromEntries(l.map(([k, q]) => [k, Math.max(1, Math.floor(q * trop))])) };
+}
+export const combien = (v: Vague): number => Object.values(v.qui).reduce((a, q) => a + q, 0);

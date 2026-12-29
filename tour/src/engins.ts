@@ -1,6 +1,7 @@
 // Les engins du chantier : le bulldozer (sa lame monte et descend), la grue mobile (flèche qui tourne, monte et
 // s'allonge, crochet), les rampes de saut et le mannequin de crash test (le joueur à pied). Le bulldozer et la grue
 // sont les modèles 3D des autres jeux (modeles.ts) ; sans eux, ceux en cubes prennent leur place.
+import { type Forme, type Modele, monteeEn } from './formes.ts';
 import * as THREE from 'three/webgpu';
 import { CHATEAU } from './jeu.ts';
 import { uniform } from 'three/tsl';
@@ -495,6 +496,9 @@ const texteFantome = (l: string[]) => textTex(l, { w: 768, h: 192, bg: 'rgba(8,2
 /** La rampe améliorée du « Jeu du château » : plus haute et plus longue. */
 export const GRANDE = { long: 15, large: 6, haut: 5.6 } as const;
 export class Rampe {
+  /** Son profil (formes.ts), et si elle pousse les voitures. */
+  readonly forme: Forme;
+  readonly boost: boolean;
   readonly object = new THREE.Group();
   readonly position = new THREE.Vector3();
   heading = 0;
@@ -521,8 +525,11 @@ export class Rampe {
   /** Ses dimensions (m), et sa pente. */
   readonly taille: { readonly long: number; readonly large: number; readonly haut: number };
   readonly pente: number;
-  constructor(vrille = false, taille: Rampe['taille'] = RAMPE) {
+  constructor(vrille = false, taille: Rampe['taille'] = RAMPE, modele?: Modele) {
     this.vrille = vrille;
+    this.forme = modele?.forme ?? 'droite';
+    this.boost = !!modele?.boost;
+    const dessus = modele ? fini(modele.couleur, 0.45, 0.1) : vrille ? VIOLET : ORANGE;
     this.taille = taille;
     this.pente = taille.haut / taille.long;
     const cells: Cells = (this.cells = new Map());
@@ -534,7 +541,7 @@ export class Rampe {
     };
     const quel = (x: number, y: number) => Math.min(7, Math.floor((x * 8) / L)) * 4 + Math.max(0, Math.min(3, Math.floor((y * 4) / W)));
     // Le dessus : des flèches vers le haut entre deux bandes
-    const peinture = (x: number, y: number) => (y < 2 || y >= W - 2 ? (Math.floor(x / 6) % 2 ? NOIR : JAUNE) : (((x + Math.abs(y - W / 2 + 0.5)) % 22) + 22) % 22 < 6 ? BLANC : vrille ? VIOLET : ORANGE);
+    const peinture = (x: number, y: number) => (y < 2 || y >= W - 2 ? (Math.floor(x / 6) % 2 ? NOIR : JAUNE) : (((x + Math.abs(y - W / 2 + 0.5)) % 22) + 22) % 22 < 6 ? BLANC : dessus);
     for (let x = 0; x < L; x++) {
       if (vrille) {
         const s = (x + 0.5) / L;
@@ -551,8 +558,10 @@ export class Rampe {
         if (x % 14 < 2) for (let y = W / 2 - 9; y < W / 2 + 9; y++) poser(x, y, 0, ACIER, quel(x, y));
         continue;
       }
-      const h = Math.max(1, Math.round(((x + 1) / L) * (this.taille.haut / C)));
       for (let y = 0; y < W; y++) {
+        const h = Math.max(1, Math.round(monteeEn(this.forme, (x + 1) / L, (y + 0.5) / W - 0.5) * (this.taille.haut / C)));
+        // (La joue entre les deux voies)
+        if (this.forme === 'double' && y === W / 2) for (let k = Math.floor(h / 2); k < h - 2; k++) poser(x, y, k, k % 8 < 4 ? JAUNE : NOIR, quel(x, y));
         const bord = y < 2 || y >= W - 2;
         for (let k = Math.max(0, h - 2); k < h; k++) poser(x, y, k, peinture(x, y), quel(x, y));
         // Dessous, une charpente : des montants sur les côtés et au bout
@@ -596,9 +605,15 @@ export class Rampe {
   /** Un point du dessus, à (u, v) m de son milieu, dans son repère. */
   surface(u: number, v: number): [number, number, number] {
     const s = Math.max(0, u / this.taille.long + 0.5);
-    if (!this.vrille) return [u, v, s * this.taille.haut];
+    if (!this.vrille) return [u, v, this.montee(u, v)];
     const a = torsion(s);
     return [u, v * Math.cos(a), s * this.taille.haut + v * Math.sin(a)];
+  }
+  /** La hauteur du dessus à (u, v) m de son milieu ; au-delà du bout, la pente se prolonge. */
+  montee(u: number, v: number): number {
+    const [s, w] = [u / this.taille.long + 0.5, v / this.taille.large];
+    const h = (x: number) => monteeEn(this.forme, x, w) * this.taille.haut;
+    return s <= 1 ? h(s) : h(1) + ((s - 1) * (h(1) - h(0.96))) / 0.04;
   }
   /** Le bloc à (u, v) m de son milieu est encore là. */
   la(u: number, v: number): boolean {
@@ -678,7 +693,7 @@ export class Rampe {
     if (this.position.z > 0.3) return 0;
     const [u, v] = this.local(x, y);
     if (Math.abs(u) > this.taille.long / 2 || Math.abs(v) > this.taille.large / 2 + 0.4 || !this.la(u, v)) return 0;
-    if (!this.vrille) return (u + this.taille.long / 2) * this.pente;
+    if (!this.vrille) return this.montee(u, v);
     // (Trop penchée au-delà du milieu : on n'y marche plus)
     return u < 0 ? this.surface(u, v)[2] : 0;
   }

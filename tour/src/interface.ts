@@ -6,7 +6,7 @@ import { NIVEAUX } from './carte.ts';
 import { MECA } from './deux.ts';
 import { choixPouvoir } from './equipe.ts';
 import { dessinerGivre } from './effets.ts';
-import { CHATEAU, EN_CHANTIER } from './jeu.ts';
+import { aPart, CHATEAU, EN_CHANTIER } from './jeu.ts';
 import { AMELIORATIONS, ENGINS, GENRES, NOMS, VOITURES } from './parc.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -37,7 +37,7 @@ export class Interface {
     }
     const code = new URLSearchParams(location.search).get('code');
     if (code) $<HTMLInputElement>('code').value = code.toUpperCase();
-    this.niveau = Math.min(NIVEAUX.filter((n) => !n.plan?.essai).length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
+    this.niveau = Math.min(NIVEAUX.filter((n) => !aPart(n.plan)).length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
     if (CHATEAU) {
       document.querySelector('#boutique small')!.innerHTML = 'Clique, ou tape le numéro affiché (à plusieurs, on vote) &nbsp;<kbd>B</kbd> fermer';
       document.title = 'Le jeu du château';
@@ -139,7 +139,7 @@ export class Interface {
   }
   private liste(ou: string, choisi: number, prendre: (n: number) => void): void {
     const faits = this.faits();
-    $(ou).innerHTML = NIVEAUX.map((n, k) => `<button type="button" class="niveau${k === choisi ? ' pris' : ''}"><b>${n.plan?.essai ? '🧪 ' : `${k + 1}. `}${n.nom}</b><small>${'★'.repeat(n.dur)}${'☆'.repeat(5 - n.dur)}${faits[k] === null ? '' : ` &nbsp;✓ ${Math.floor(faits[k]! / 60)}:${String(faits[k]! % 60).padStart(2, '0')}`}</small></button>`).join('') + (CHATEAU ? EN_CHANTIER.map((nom, k) => `<button type="button" class="niveau chantier" disabled><b>${NIVEAUX.filter((n) => !n.plan?.essai).length + k + 1}. ${nom}</b><small>🚧 En cours de construction</small></button>`).join('') : '') + `<p>${NIVEAUX[choisi].but}</p>`;
+    $(ou).innerHTML = NIVEAUX.map((n, k) => `<button type="button" class="niveau${k === choisi ? ' pris' : ''}"><b>${n.plan?.arene ? '⚔️ ' : n.plan?.essai ? '🧪 ' : `${k + 1}. `}${n.nom}</b><small>${'★'.repeat(n.dur)}${'☆'.repeat(5 - n.dur)}${faits[k] === null ? '' : ` &nbsp;✓ ${Math.floor(faits[k]! / 60)}:${String(faits[k]! % 60).padStart(2, '0')}`}</small></button>`).join('') + (CHATEAU ? EN_CHANTIER.map((nom, k) => `<button type="button" class="niveau chantier" disabled><b>${NIVEAUX.filter((n) => !aPart(n.plan)).length + k + 1}. ${nom}</b><small>🚧 En cours de construction</small></button>`).join('') : '') + `<p>${NIVEAUX[choisi].but}</p>`;
     [...$(ou).querySelectorAll<HTMLElement>('.niveau:not(.chantier)')].forEach((b, k) => {
       b.onclick = () => {
         prendre(k);
@@ -314,7 +314,7 @@ export class Interface {
   }
   partie(code: string, joueurs: { name: string; online: boolean }[], niveau: number, hote: boolean, triche: boolean): void {
     this.enCours = niveau;
-    const n = `<br><small>${NIVEAUX[niveau].plan?.essai ? '' : `Niveau ${niveau + 1} : `}${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>${triche ? '<br><strong class="triche">★ Mode triche</strong>' : ''}`;
+    const n = `<br><small>${aPart(NIVEAUX[niveau].plan) ? '' : `Niveau ${niveau + 1} : `}${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>${triche ? '<br><strong class="triche">★ Mode triche</strong>' : ''}`;
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
     this.mettre('partie', (code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo') + n);
   }

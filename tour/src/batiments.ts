@@ -287,6 +287,10 @@ export function reglerPlan(plan?: Plan): void {
       const face = Math.abs(d) > 120 ? a : 0.6 * a;
       PETIT.push({ i: n + k, x: Math.round(4 * (FORT.x + Math.cos(a) * loin)) / 4, y: Math.round(4 * (FORT.y + Math.sin(a) * loin)) / 4, r: 10, h: 42, face });
     });
+    if (plan.arene) {
+      FORT.demi = 6;
+      plan.arene.pierres.forEach(([x, y], k) => PETIT.push({ i: n + k, x, y, r: 10, h: 42, face: Math.atan2(FORT.y - y, FORT.x - x) }));
+    }
     PETIT.push(SIMULATEUR ? { i: n, x: ESSAI.pierre[0], y: ESSAI.pierre[1], r: 10, h: 42, face: 0 } : { i: n + PETIT.length, x: FORT.x, y: FORT.y, r: 12, h: 54, face: 0 });
     TOURS_PHASES.push(...plan.tours.map((_, i) => [i]), PETIT.map((t) => t.i));
     if (plan.garnison) {
@@ -616,14 +620,14 @@ export function petitChateau(w: WorldBuilder, plan: Plan): void {
     centre(w, Math.round(x0 * 4), Math.round(y0 * 4), R + 6, h + 46, (put, chaque) =>
       chaque(R + 6, R + 6, (x, y) => {
         // (Le bas du donjon est en obsidienne : une voiture au sol n'y peut rien, il faut sauter)
-        fut(put, x, y, 0, 0, R, h, { nu: true, noir: donjon ? Math.round(h * PIED_NOIR) : 0, toit: donjon ? 20 : 14, graine: 2 + k * 1.7, teinte: TOITS[garde] });
+        fut(put, x, y, 0, 0, R, h, { nu: true, noir: donjon && !plan.arene ? Math.round(h * PIED_NOIR) : 0, toit: donjon ? 20 : 14, graine: 2 + k * 1.7, teinte: TOITS[garde] });
         // Une bannière rouge
         const u = Math.atan2(Math.sin(Math.atan2(y, x) - face), Math.cos(Math.atan2(y, x) - face)) * R;
         if (Math.abs(Math.hypot(x, y) - R - 0.8) < 0.7 && Math.abs(u) < 3) for (let z = donjon ? 28 : 9; z < (donjon ? h - 6 : 16); z++) put(x, y, z, Mat.Plaster, Math.abs(u) < 0.9 ? DORE : DRAP);
       }),
     );
   });
-  if (SIMULATEUR) return;
+  if (SIMULATEUR || plan.arene) return;
   // La muraille : un anneau fermé tout autour du donjon et de ses tours, sans aucune ouverture
   const loin = Math.round(64 * plan.chateau.echelle) + ENCEINTE;
   centre(w, CX, CY, loin + 4, MURAILLE + 3, (put, chaque) =>

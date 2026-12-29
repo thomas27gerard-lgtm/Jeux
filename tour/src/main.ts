@@ -9,7 +9,7 @@ import { Bouclier } from './bouclier.ts';
 import { Dome } from './dome.ts';
 import { BOIS as TOURS_BOIS, FORT, LA_PORTE, PETIT, PORTE_I, reglerPlan, TOURS_PHASES, type Trait } from './batiments.ts';
 import { DUREE, Film } from './film.ts';
-import { CHATEAU, type Etape, type Plan, ESSAI, SIMULATEUR } from './jeu.ts';
+import { aPart, CHATEAU, type Etape, type Plan, ESSAI, SIMULATEUR } from './jeu.ts';
 import { Eau } from './eau.ts';
 import { bords, dansLaRiviere, RIVIERE, rive } from './riviere.ts';
 import { achats, acheter, ARBRE, ARTICLES, bloque, BULLDOZER, DEPART, depense, GRANDE_RAMPE, GROS_BULLDOZER, MIEUX, ouvertes, PETIT_MAGASIN, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
@@ -208,6 +208,44 @@ const siege = new Siege({
   },
   choc: (qui, at, cap, v, i) => choc(qui, at, cap, v, i),
   poussiere: (at, f) => ambiance.fumee.impact(at, f, BETON),
+  manche: (n, nom, dit, q) => {
+    ambiancer(0);
+    ui.gros(`VAGUE ${n}`);
+    ui.annoncer(`${nom} : ${q} ennemis. ${dit}`, 5000);
+    sons.corne(Math.min(12, 3 + n));
+  },
+  mancheFinie: (n) => {
+    ui.annoncer(`Vague ${n} repoussée ! La suivante arrive`, 2600);
+    sons.fanfare();
+    ambiancer(3);
+  },
+  soldat: (quoi, at, i) => {
+    const d = distance(at);
+    const moi = i === monEngin && i >= 0;
+    if (quoi === 0) {
+      sons.parer(d);
+      sons.sledge(d, 3);
+      ambiance.fumee.sparks(at.toArray(), 34, 10);
+      if (moi) conseil('Son bouclier t’arrête ! Prends-le de côté, par derrière, ou en boost');
+    } else if (quoi === 1) {
+      sons.blast(5, d);
+      ambiance.fumee.impact([at.x, at.y, 0.3], 30, BETON);
+      impacts.hit([at.x, at.y, 0.2], [0, 0, 1], 9, 0.5, ANNEAU, 0.8);
+      secousse = Math.max(secousse, Math.min(1, 14 / (d + 8)));
+    } else {
+      sons.sledge(d, 6);
+      ambiance.fumee.sparks(at.toArray(), 24, 8);
+      if (moi) figure('costaud', 'Costaud sonné', 200);
+    }
+    if (moi) secousse = Math.max(secousse, 0.8);
+  },
+  pousser: (i, vx, vy) => {
+    // (En deux fois : bousculer() borne chaque coup)
+    for (let k = 0; k < 2; k++) {
+      if (maitre(i)) parc.bousculer(i, 0, 0, vx / 2, vy / 2);
+      else reseau.a(conducteurs[i], { t: 'choc', i, d: [0, 0, vx / 2, vy / 2] });
+    }
+  },
 }, cavaliers, archers);
 let alerte = -99;
 /** Les boulets de feu sur les grandes rampes qui traînent. */
@@ -291,7 +329,7 @@ function perdre(): void {
 }
 /** Un cavalier ou un archer se fait percuter : le pantin, le sang, le bruit, et la secousse pour celui qui conduit. */
 const serie = { n: 0, t: 0 };
-function choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: number[], i: number): void {
+function choc(qui: 'cavalier' | 'archer' | 'porteur' | 'costaud', at: THREE.Vector3, cap: number, v: number[], i: number): void {
   if (reseau.estHote && i >= 0) stats.ajouter(conducteurDe(i), 'ennemis');
   const elan = new THREE.Vector3(v[0], v[1], v[2]);
   const vit = Math.hypot(v[0], v[1]);
@@ -314,7 +352,8 @@ function choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: num
   const t = performance.now();
   serie.n = t - serie.t < 2500 ? serie.n + 1 : 1;
   serie.t = t;
-  figure('ennemi', qui === 'cavalier' ? 'Cavalier écrasé' : 'Archer écrasé', qui === 'cavalier' ? 200 : 150);
+  const [cle, nom, points] = ({ cavalier: ['ennemi', 'Cavalier écrasé', 200], archer: ['ennemi', 'Archer écrasé', 150], porteur: ['porteur', 'Bouclier débordé', 250], costaud: ['geant', 'COSTAUD ABATTU', 1000] } as const)[qui];
+  figure(cle, nom, points);
   if (CHATEAU ? serie.n >= 8 : serie.n > 1) ui.gros(serie.n >= 8 ? `CARNAGE ×${serie.n}` : `×${serie.n}`);
 }
 /** Le bouclier de la voiture `i` est levé. */
@@ -407,6 +446,8 @@ let [quandEtape, quandFilm] = [0, -1];
 const etapeEnCours = (): Etape | undefined => NIVEAUX[niveau].plan?.etapes[ARBRE.phase - 1];
 /** Les tours en bois à casser avant ou pendant l'étape `p` (la première : 1). */
 const toursVues = (p: number): number => NIVEAUX[niveau].plan!.etapes.slice(0, p).filter((e) => e === 'tour').length;
+/** On est dans « L'arène ». */
+const arene = () => NIVEAUX[niveau].plan?.arene;
 /** Sous son dôme, le château ne craint rien tant qu'il reste une tour en bois. */
 const gardee = (t: number): boolean => !!NIVEAUX[niveau].plan && etapeEnCours() !== 'chateau' && PETIT.some((p) => p.i === t);
 /** Les bâtiments que l'étape `p` demande de casser. */
@@ -576,7 +617,8 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   reglerPlateau(ce.tourne ?? 0);
   bouclier.placer();
   // (Le laser part du toit de chaque tour en bois)
-  dome.placer(FORT.x, FORT.y, ce.plan && !SIMULATEUR ? FORT.demi + 4 : 0, ce.plan && !SIMULATEUR ? TOURS_BOIS.map((t): [number, number, number, number] => [t.i, t.x, t.y, 17]) : []);
+  const garde = ce.plan && !SIMULATEUR && !ce.plan.arene;
+  dome.placer(FORT.x, FORT.y, garde ? FORT.demi + 4 : 0, garde ? TOURS_BOIS.map((t): [number, number, number, number] => [t.i, t.x, t.y, 17]) : []);
   gel.value = ce.glace ? 1 : 0;
   view.floorRoughness(ce.glace ? 0.16 : ce.siege ? 0.95 : 0.5);
   panne.object.visible = !!ce.panne;
@@ -585,6 +627,8 @@ function construire(n: number, p: number, acquis: number[] = []): void {
     eclairerDehors();
   }
   ({ city, tours } = ce.construire(p % 1000));
+  neuves = ce.plan?.arene ? city.material.slice() : null;
+  relevent.clear();
   structure = new Structure(city);
   structure.margin = ce.marge;
   seuil = ce.seuil ?? 0.3;
@@ -755,6 +799,7 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   }
   if (ce.plan?.etapes[0] === 'riviere' && !survols.has(niveau)) quandFilm = parc.temps + 1.2;
   siege.installer(!!ce.siege);
+  if (ce.plan?.arene) livrerTout();
   carnage.vider();
   ambiancer(ce.siege ? 3 : 1);
   ui.fin(null, false);
@@ -969,6 +1014,52 @@ function toutDebloquer(): void {
   ui.gros('TOUT DÉBLOQUÉ');
   ui.annoncer('Tous les achats sont offerts, et ta barre spéciale est pleine', 3000);
 }
+/** (L'arène) Quand chaque tour tombée se relève (s) ; et la matière de chaque cube au départ. */
+const relevent = new Map<number, number>();
+let neuves: City['material'] | null = null;
+/** (Hôte) Les tours tombées reviennent, dès que personne n'est dessus. */
+function releverTours(): void {
+  for (const [t, quand] of relevent) {
+    const f = city.fragiles?.get(t);
+    if (!f || parc.temps < quand) continue;
+    if (parc.tous.some((m, i) => (i < ENGINS ? parc.existe(i) : conducteurs[i] >= 0) && !parc.etats[i].mort && Math.hypot(m.position.x - f.x, m.position.y - f.y) < f.rayon + 5)) continue;
+    reseau.tous({ t: 'debout', p: partie, k: t });
+    redresser(t);
+    // (Une à la fois : c'est un gros calcul)
+    return;
+  }
+}
+/** Chez tous : la tour `t` est de nouveau là, toute neuve, avec ses archers. */
+function redresser(t: number): void {
+  const f = city.fragiles?.get(t);
+  if (!f || !neuves) return;
+  relevent.delete(t);
+  const cubes = Array.from(city.buildings[t].cells).filter((v) => v >= 0);
+  physics.restore(cubes.filter((v) => city.state[v] !== State.Fixed));
+  for (const v of cubes) {
+    city.material[v] = neuves[v];
+    city.color[v] = city.base![v];
+    attente.delete(v);
+    tries.delete(v);
+    repos[v] = 0;
+  }
+  f.niveaux.fill(0);
+  view.repaintEach(cubes.map((v) => physics.body[v]), cubes.map((v) => city.color[v]));
+  const s = new Structure(city);
+  s.keepDesign(structure);
+  structure = s;
+  for (let k = cedent.length - 1; k >= 0; k--) if (cedent[k][1] === t) cedent.splice(k, 1);
+  for (const k of [...usees.keys()]) if (Math.floor(k / 65536) === t) usees.delete(k);
+  degats.clear();
+  for (const m of [abattues, blessures, gelees, givres, dernierChoc]) m.delete(t);
+  PENCHES[f.rang].set(0, 0, 0, 0);
+  siege.revivre(t);
+  derange = true;
+  const d = distance(new THREE.Vector3(f.x, f.y, 4));
+  for (let k = 0; k < 10; k++) ambiance.fumee.impact([f.x + Math.cos(k * 0.63) * (f.rayon + 1), f.y + Math.sin(k * 0.63) * (f.rayon + 1), 0.6 + (k % 3) * 3], 20, BETON);
+  sons.briser(d, true);
+  if (d < 160) ui.annoncer('Une tour s’est relevée !', 2200);
+}
 /** Le siège avance : les tours d'abord, puis le donjon, puis le roi. `muet` : on rattrape une partie en cours. */
 function progres(muet = false): void {
   if (!siege.actif || fini) return;
@@ -976,6 +1067,7 @@ function progres(muet = false): void {
     const f = city.fragiles?.get(t);
     if (abattues.has(t) || ((structure.standing(t) - dur) / (plein - dur) > reglageDe(f).reste / 100 && !(f?.tour && souche(f)))) continue;
     abattues.add(t);
+    if (arene()) relevent.set(t, parc.temps + arene()!.relever);
     if (dome.couper(t) && !muet) sons.zap();
     if (muet) continue;
     const aMoi = parc.temps - (dernierChoc.get(t) ?? -99) < 12;
@@ -1006,6 +1098,7 @@ function progres(muet = false): void {
   }
   if (!reseau.estHote || muet) return;
   relever();
+  if (arene()) return;
   if (!SIMULATEUR && etapeEnCours() === 'chateau' && ciblesDe(ARBRE.phase).every((t) => abattues.has(t))) {
     // (Le temps de voir le dernier morceau s'écrouler)
     if (quandFin < 0) quandFin = parc.temps + 3.5;
@@ -1305,11 +1398,11 @@ function allerAuNiveau(v: number): void {
   if (!salon) presenter();
 }
 const presenter = () => {
-  ui.gros(NIVEAUX[niveau].plan?.essai ? 'Essai' : `Niveau ${niveau + 1}`);
+  ui.gros(arene() ? 'L’ARÈNE' : NIVEAUX[niveau].plan?.essai ? 'Essai' : `Niveau ${niveau + 1}`);
   ui.annoncer(NIVEAUX[niveau].but, 6000);
 };
 function afficherSalon(): void {
-  montrerSalon(salon ? { code: reseau.code, joueurs: reseau.joueurs, hote: reseau.hote, moi: reseau.id, niveau: `${NIVEAUX[niveau].plan?.essai ? '' : `Niveau ${niveau + 1} : `}${NIVEAUX[niveau].nom}`, go: () => partir(true) } : null);
+  montrerSalon(salon ? { code: reseau.code, joueurs: reseau.joueurs, hote: reseau.hote, moi: reseau.id, niveau: `${aPart(NIVEAUX[niveau].plan) ? '' : `Niveau ${niveau + 1} : `}${NIVEAUX[niveau].nom}`, go: () => partir(true) } : null);
 }
 /** L'hôte a dit go : la partie commence chez tout le monde. */
 function partir(ordre = false): void {
@@ -2038,6 +2131,7 @@ reseau.recu = (m) => {
   else if (m.t === 'combo') montrerCombo(m.q);
   else if (m.t === 'bulle') buller(m.l);
   else if (m.t === 'gel') geler(m.i, m.x, m.y);
+  else if (m.t === 'debout') redresser(m.k);
   else if (m.t === 'go') {
     objectif = m.o;
     partir();
@@ -2382,9 +2476,9 @@ function finir(st?: ReturnType<Stats['bilan']>): void {
   document.exitPointerLock?.();
   const s = Math.round((performance.now() - debutPartie) / 1000);
   const record = ui.reussi(niveau, s);
-  if (CHATEAU && reseau.estHote && !triche && !debloque && !NIVEAUX[niveau].plan?.essai) garderAcquis();
+  if (CHATEAU && reseau.estHote && !triche && !debloque && !aPart(NIVEAUX[niveau].plan)) garderAcquis();
   ui.ouvrirBoutique(0, false);
-  const dernierNiveau = CHATEAU && (niveau === NIVEAUX.length - 1 || !!NIVEAUX[niveau + 1].plan?.essai);
+  const dernierNiveau = CHATEAU && (niveau === NIVEAUX.length - 1 || aPart(NIVEAUX[niveau + 1].plan));
   film.vider();
   ui.cine(false);
   ui.fin(`${NIVEAUX[niveau].nom} : ${CHATEAU ? 'réussi' : siege.actif ? 'conquis' : 'démoli'} en ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}${CHATEAU && !TROU.ouvert ? '' : `<br>${avales.toLocaleString('fr')} cubes jetés dans le trou`}${record ? '<br>Ton meilleur temps !' : ''}${dernierNiveau && !NIVEAUX[niveau].plan?.essai ? '<br>La suite est en cours de construction.' : ''}${tableau(st)}`, reseau.estHote, () => allerAuNiveau(dernierNiveau ? 0 : (niveau + 1) % NIVEAUX.length), false, dernierNiveau);
@@ -2541,7 +2635,7 @@ function installerEssai(plan?: Plan): void {
   parc.chaines = [];
   rangs.clear();
   affiches.removeFromParent();
-  affiches = panneaux(plan?.essai?.panneaux ?? []);
+  affiches = plan?.arene ? panneaux(plan.arene.panneaux, 9, 4.2) : panneaux(plan?.essai?.panneaux ?? []);
   view.scene.add(affiches);
   for (const id of [...places.keys()]) if (estRobot(id)) places.delete(id);
   conducteurs = conducteurs.map((c) => (estRobot(c) ? -1 : c));
@@ -2922,6 +3016,7 @@ function image(maintenant: number): void {
     roi.image(dt, maintenant / 1000, view.camera.position, reseau.estHote);
     if (roi.phase === 1 || roi.phase === 3 || roi.phase === 6) sons.panique(distance(roi.position));
     if (images % 12 === 0) progres();
+    if (images % 12 === 6 && reseau.estHote && relevent.size) releverTours();
     if (siege.actif) {
       nature.regler(ambiance.qualite);
       nature.image(dt, maintenant / 1000, rouler());
@@ -3042,7 +3137,11 @@ function affichage(): void {
       ui.annoncer('À couvert : les archers ne te voient plus', 2200);
     }
   }
-  if (plan) {
+  if (plan?.arene) {
+    const { en, total, reste, suite } = siege.manche;
+    const dans = Math.max(0, Math.ceil(suite - siege.heure));
+    ui.siege({ phase: 1, etapes: [], mission: 'Repousse les vagues. Tout est débloqué : A pour ton pouvoir, B pour en changer', nom: siege.vague ? `Vague ${siege.vague}` : 'Vague 1', part: en ? reste / Math.max(1, total) : 1, dit: en ? `${reste} ennemi${reste > 1 ? 's' : ''}` : `dans ${dans} s`, camp: null, or: null, bouton: null, boulet: null });
+  } else if (plan) {
     const e = etapeEnCours()!;
     const l = plan.essai && e === 'tour' ? TOURS_BOIS.map((t) => t.i) : ciblesDe(ARBRE.phase);
     const reste = l.filter((t) => !abattues.has(t)).length;

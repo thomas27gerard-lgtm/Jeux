@@ -32,9 +32,9 @@ test('état : aller-retour', () => {
 
 test('« Le jeu du château » : les plans tiennent debout', () => {
   for (const p of PLANS) {
-    const n = p.garnison ? p.tours.length * (p.garnison.bois[0] + p.garnison.bois[1]) + (p.chateau.tours.length + 1) * p.garnison.chateau : 0;
+    const n = p.garnison ? p.tours.length * (p.garnison.bois[0] + p.garnison.bois[1]) + (p.chateau.tours.length + (p.arene?.pierres.length ?? 0) + 1) * p.garnison.chateau : 0;
     assert.ok(n + p.archers.length + p.gardes.length + (p.embuscade?.length ?? 0) <= 120, `${p.nom} : trop d'archers`);
-    assert.equal(p.etapes.filter((e) => e === 'tour').length, p.tours.length, `${p.nom} : une étape par tour`);
+    if (!p.arene) assert.equal(p.etapes.filter((e) => e === 'tour').length, p.tours.length, `${p.nom} : une étape par tour`);
     if (p.etapes.includes('trou')) assert.ok(p.trou, `${p.nom} : où est le trou ?`);
     if (p.etapes.includes('charrettes')) assert.ok(p.charrettes && p.cavaliers, `${p.nom} : d'où sort la charrette ?`);
     if (p.cle !== undefined) assert.ok(p.etal!.includes(p.cle), `${p.nom} : l'article demandé n'est pas en vente`);
