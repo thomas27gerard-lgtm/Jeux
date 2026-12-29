@@ -2256,11 +2256,11 @@ try {
   // pas de stockage
 }
 const touches = new Set<string>();
-/** Combien de fois on a demandé à sauter (A, ou clic droit), au volant d'une voiture du château. */
+/** Combien de fois on a demandé à sauter (A), au volant d'une voiture du château. */
 let sauts = 0;
 let specials = 0;
 let specialTenu = false;
-/** Le pouvoir de la barre (W, ou clic droit) : il faut qu'elle soit pleine ; pendant la visée, la même touche fait partir. */
+/** Le pouvoir de la barre (Maj) : il faut qu'elle soit pleine ; pendant la visée, la même touche fait partir. */
 const demanderSpecial = () => {
   const c = parc.tous[monEngin];
   if (!CHATEAU || !enJeu || !(c instanceof Voiture) || !jeConduis() || salon || film.quoi) return;
@@ -2327,7 +2327,7 @@ addEventListener('keydown', (e) => {
   }
   if (!jeConduis()) return;
   if (e.code === 'KeyQ') demanderSaut();
-  if (e.code === 'KeyZ') demanderSpecial();
+  if (/^Shift/.test(e.code)) demanderSpecial();
   if (e.code === 'KeyH' && CHATEAU && monEngin < VOITURES) {
     if (!parc.auCamp(monEngin)) return ui.annoncer('On change de pouvoir au camp, là où tu pars', 1800);
     choisirPouvoir(pouvoir() + 1);
@@ -2348,16 +2348,19 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => {
   touches.delete(e.code);
-  if (e.code === 'KeyZ') specialTenu = false;
+  if (/^Shift/.test(e.code)) specialTenu = false;
 });
-addEventListener('blur', () => touches.clear());
+addEventListener('blur', () => {
+  touches.clear();
+  specialTenu = false;
+});
 view.renderer.domElement.addEventListener('click', () => {
   if (enJeu && !fini && document.pointerLockElement && monEngin >= ENGINS && jeConduis()) donnerUnCoup();
   if (enJeu && !fini && !document.pointerLockElement && monEngin >= ENGINS) void (view.renderer.domElement.requestPointerLock() as Promise<void> | undefined)?.catch(() => {});
 });
 view.renderer.domElement.addEventListener('contextmenu', (e) => enJeu && e.preventDefault());
-view.renderer.domElement.addEventListener('mousedown', (e) => e.button === 2 && demanderSpecial());
-addEventListener('mouseup', (e) => e.button === 2 && (specialTenu = false));
+view.renderer.domElement.addEventListener('mousedown', (e) => e.button === 2 && enJeu && touches.add('ClicDroit'));
+addEventListener('mouseup', (e) => e.button === 2 && touches.delete('ClicDroit'));
 addEventListener('mousedown', (e) => {
   if (!enJeu || e.button !== 1) return;
   e.preventDefault();
@@ -2498,7 +2501,7 @@ function effetsADeux(dt: number, t: number): void {
     const la = c.roquette >= ASPIRATION.duree * 0.98;
     if (la && !plein) {
       sons.charge(3);
-      ui.annoncer('Nitro pleine ! Maj pour doubler', 2000);
+      ui.annoncer('Nitro pleine ! W pour doubler', 2000);
     }
     plein = la;
   }
@@ -2529,7 +2532,8 @@ function commandes(i: number): Commandes {
     gaz: grue || lame ? k('KeyW') - k('KeyS') : k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'),
     tourne: grue || i >= ENGINS ? k('KeyA') - k('KeyD') : k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight'),
     frein: k('Space') === 1,
-    boost: k('ShiftLeft', 'ShiftRight') === 1,
+    // (Au volant d'une voiture du château, Maj est au pouvoir spécial : la nitro est sur W, ou clic droit)
+    boost: (CHATEAU && i < VOITURES ? k('KeyZ', 'ClicDroit') : k('ShiftLeft', 'ShiftRight')) === 1,
     saut: sauts,
     special: specials,
     tenue: specialTenu,
@@ -2930,7 +2934,7 @@ function affichage(): void {
   const vie = siege.actif ? `<small>état</small>${barre('sante', e.vie)}` : '';
   if (m instanceof Pieton) return ui.compteur(vie);
   const jets = AMELIORATIONS.air && m instanceof Voiture ? `<small>air</small>${barre('air', e.jets / 10)}` : '';
-  ui.compteur(vie + jets + (m instanceof Voiture ? `${vite}<br>${siege.actif && !AMELIORATIONS.booster && !MECA.aspiration ? '' : `<small>${CHATEAU ? 'nitro (Maj)' : m.roquette > 0 ? 'roquette' : 'pas de roquette'}</small>${barre('', m.roquette / (MECA.aspiration ? ASPIRATION.duree : CHATEAU ? [1, 1.3, 2.2][Math.min(2, AMELIORATIONS.booster)] : 3))}`}` : GENRES[monEngin] === 'bull' ? `${vite}<br><small>${e.effort >= 0.99 ? 'bien chargé !' : 'charge'}</small>${barre('', e.effort)}` : vite));
+  ui.compteur(vie + jets + (m instanceof Voiture ? `${vite}<br>${siege.actif && !AMELIORATIONS.booster && !MECA.aspiration ? '' : `<small>${CHATEAU ? 'nitro (W)' : m.roquette > 0 ? 'roquette' : 'pas de roquette'}</small>${barre('', m.roquette / (MECA.aspiration ? ASPIRATION.duree : CHATEAU ? [1, 1.3, 2.2][Math.min(2, AMELIORATIONS.booster)] : 3))}`}` : GENRES[monEngin] === 'bull' ? `${vite}<br><small>${e.effort >= 0.99 ? 'bien chargé !' : 'charge'}</small>${barre('', e.effort)}` : vite));
 }
 /** Ce que chaque engin écrase : son emprise, l'écart et la demi-largeur de ses roues. */
 const EMPRISE = { voiture: [4.4, 1.9, 0.8, 0.12], grue: [9, 4.6, 1.86, 0.44], bull: CHATEAU ? [4.6, 3.6, 1.4, 0.42] : [6, 5.6, 2.15, 0.62], belier: [6.6, 2.9, 1.2, 0.18], pied: [0, 0, 0, 0] };
@@ -3031,7 +3035,7 @@ function menerCombo(dt: number): void {
       sons.encaisser(total / COMBO.pleine);
       if (combo.pleine && !avant) {
         sons.barrePleine();
-        ui.annoncer(`${POUVOIRS[pouvoir()].signe} ${POUVOIRS[pouvoir()].nom} prêt : touche W ou clic droit`, 2600);
+        ui.annoncer(`${POUVOIRS[pouvoir()].signe} ${POUVOIRS[pouvoir()].nom} prêt : touche Maj`, 2600);
       }
       remplie = combo.pleine;
     }

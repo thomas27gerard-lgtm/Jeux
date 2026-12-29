@@ -258,7 +258,7 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
       ],
       panneaux: [
         { x: 74, y: -72, dit: ['1. LA CHAÎNE', 'X près de la voiture bleue : la chaîne vous relie', 'Passez chacun d’un côté de la tour pour la scier'] },
-        { x: 110, y: 66, dit: ['2. L’ASPIRATION', 'Colle-toi derrière la voiture qui tourne', 'La nitro se remplit : Maj pour la doubler'] },
+        { x: 110, y: 66, dit: ['2. L’ASPIRATION', 'Colle-toi derrière la voiture qui tourne', 'La nitro se remplit : W pour la doubler'] },
         { x: 92, y: -14, dit: ['3. LA LAME BOUCLIER', 'Le bulldozer lève sa lame contre les flèches', 'Avance caché derrière lui'] },
       ],
     },

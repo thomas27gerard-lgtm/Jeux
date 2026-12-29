@@ -22,7 +22,7 @@ export interface Article {
 export const DEBRIS = 2000;
 export const ARTICLES: Article[] = [
   CHATEAU
-    ? { nom: 'Petite nitro', signe: '🔥', dit: 'Maj : un petit coup d’accélérateur, qui se recharge tout seul', prix: [600, 1500], cle: 'booster', palier: 1 }
+    ? { nom: 'Petite nitro', signe: '🔥', dit: 'W ou clic droit : un petit coup d’accélérateur, qui se recharge tout seul', prix: [600, 1500], cle: 'booster', palier: 1 }
     : { nom: 'Booster', signe: '🚀', dit: 'Maj : une fusée au dos de toutes les voitures', prix: [250], cle: 'booster', palier: 2 },
   { nom: 'Propulseurs d’air', signe: '💨', dit: 'En plein saut, les flèches poussent', prix: [350], cle: 'air', palier: 2, apres: 0 },
   { nom: 'Rampe en plus', signe: '📐', dit: 'Livrée au camp, à installer à la grue', prix: [400, 700], palier: 2 },
