@@ -2913,8 +2913,10 @@ function etincelles(i: number, c: Voiture, dt: number): void {
   }
   const avant = vu.tenu;
   vu.tenu = c.patin ? avant + dt : 0;
-  const jaillit = vu.tenu >= AVANT_ETINCELLES || n > 0;
-  const [debut, palier] = [jaillit && avant < AVANT_ETINCELLES, n > vu.etincelle];
+  // (Tout droit, juste le petit bond)
+  const delai = c.patin === 3 ? 0.35 : AVANT_ETINCELLES;
+  const jaillit = vu.tenu >= delai || n > 0;
+  const [debut, palier] = [jaillit && avant < delai, n > vu.etincelle];
   [vu.patin, vu.etincelle, vu.turbo] = [c.patin, n, c.niveauTurbo];
   vu.eclat = Math.max(0, vu.eclat - dt * 3.5);
   c.bond = Math.max(0, c.bond - dt * 4.5);

@@ -40,9 +40,11 @@ export const NITRO = { poussee: [0, 9, 13], duree: [0, 1.3, 2.2], recharge: 7 } 
 /**
  * Le dérapage du château, comme dans un jeu de kart : après combien de temps (s) chaque palier, combien de temps pousse
  * le turbo (s), sa force (m/s²), et l'allure où il ne pousse plus (m/s). `angle` : de combien elle se met de travers
- * (rad), volant à contre, lâché ou braqué ; `vire` : de combien sa route tourne (rad/s), pareil.
+ * (rad), volant à contre, lâché ou braqué ; `vire` : de combien sa route tourne (rad/s), pareil. `mou` : la charge
+ * quand on ne braque pas vers l'intérieur ; `appui` : après Espace, le temps (s) pour tourner ; `repos` : entre deux
+ * dérapages (s) ; `rate` : l'élan gardé si on lâche avant la première flamme.
  */
-export const DERAPAGE = { paliers: [0.6, 1.25, 2.1], duree: [0.5, 0.85, 1.3], poussee: [12, 14, 17], plafond: 44, angle: [0.36, 0.52, 0.68], vire: [0.22, 0.72, 1.3] } as const;
+export const DERAPAGE = { paliers: [0.7, 1.5, 2.5], duree: [0.5, 0.85, 1.3], poussee: [9, 14, 17], plafond: 44, mou: 0.4, appui: 0.3, repos: 0.35, rate: 0.9, angle: [0.36, 0.52, 0.68], vire: [0.22, 0.72, 1.3] } as const;
 export const ELAN = 13;
 /** Les propulseurs d'air : ce que donne une bouffée (m/s), le temps entre deux (s), combien par saut. */
 export const JET = { cote: 2.1, haut: 1.7, repos: 0.24, combien: 10 } as const;
@@ -299,6 +301,10 @@ export class Voiture {
   private charge = 0;
   /** De quel côté elle dérape (1 : à gauche, -1 : à droite, 0 : non), tant qu'Espace est tenu. */
   private kart = 0;
+  /** Depuis quand Espace est tenu (s), le repos qui reste avant de pouvoir redéraper (s), son élan au pas d'avant. */
+  private appui = 0;
+  private repos = 0;
+  private readonly elan = new THREE.Vector2();
   /** Ce qu'on voit chez tous : 0, rien ; 1 et 2, elle dérape à gauche ou à droite ; 3, Espace sans tourner. */
   patin = 0;
   /** Pour l'œil seulement : le petit bond au départ (0 à 1), la caisse qui se couche (rad). */
@@ -409,6 +415,8 @@ export class Voiture {
   }
   /** Prête à avancer d'un pas : la conduite (gaz, volant, frein à main), la roquette. */
   piloter(dt: number, k: Pilotage, conduite: boolean): void {
+    // (Au château, Espace gaz à fond sans déraper ne fait pas glisser : elle accroche)
+    const lancee = CHATEAU && conduite && k.frein && k.gaz > 0 && this.speed > 9;
     this.ecrire();
     const b = this.corps;
     if (this.vriller(dt, k)) return;
@@ -434,7 +442,8 @@ export class Voiture {
     // Au-dessus du bouclier (ou déjà dedans) : il ne porte pas, elle passe au travers
     this.circuit.dedans = profondeur(this.position.x, this.position.y) > 0 || (this.position.z > ZONE.bas + ZONE.haut - 0.4 && profondeur(this.position.x, this.position.y, 4) > 0);
     b.collisionFilterMask = (this.engagee ? G_FIXE : G_FIXE | G_RAMPE) | (this.circuit.dedans ? 0 : G_BOUCLIER);
-    if (CHATEAU) this.deraper(k, conduite);
+    if (CHATEAU) this.deraper(dt, k, conduite);
+    if (lancee && !this.kart) k = { ...k, frein: false };
     const glace = this.glisse;
     // (La terre du château glisse un peu plus que l'herbe, et la boue bien plus)
     this.controle.surface = glace ? 0.36 : this.kart ? 0.2 : (1 - 0.5 * this.derive) * (DEHORS ? 1 - Math.max(0.2 * terreEn(this.position.x, this.position.y), 0.42 * boueEn(this.position.x, this.position.y)) : 1);
@@ -456,13 +465,21 @@ export class Voiture {
     if (this.synergie && k.gaz > 0 && this.auSol && this.velocity.length() < this.plafond) b.velocity.vadd(b.quaternion.vmult(new CANNON.Vec3(0, 0, 1)).scale(this.synergie * dt), b.velocity);
     if (CHATEAU) this.charger(dt, k);
   }
-  /** Espace tenu en tournant : elle part de ce côté et y reste jusqu'à ce qu'on lâche. */
-  private deraper(k: Pilotage, conduite: boolean): void {
+  /** Espace et le volant braqué ensemble : elle part de ce côté et y reste jusqu'à ce qu'on lâche. */
+  private deraper(dt: number, k: Pilotage, conduite: boolean): void {
     const v = this.velocity.length();
+    this.repos = Math.max(0, this.repos - dt);
+    this.appui = k.frein && !this.repos ? this.appui + dt : 0;
+    // Un mur : la charge est perdue
+    if (this.kart && (this.elan.length() - v > 5 || this.elan.dot(this.velocity) < 0)) {
+      this.kart = this.charge = this.etincelle = 0;
+      this.repos = DERAPAGE.repos;
+    }
+    this.elan.copy(this.velocity);
     const tient = conduite && k.frein && k.gaz >= 0 && !this.renversee && this.gel < 0.5;
     if (!tient || this.engagee || (this.auSol && v < 4.5)) this.kart = 0;
-    else if (!this.kart && this.auSol && this.speed > 7 && k.gaz > 0 && Math.abs(k.tourne) > 0.1) this.kart = Math.sign(k.tourne);
-    this.patin = this.kart ? (this.kart > 0 ? 1 : 2) : tient && this.auSol && (v > 2 || k.gaz > 0) ? 3 : 0;
+    else if (!this.kart && this.auSol && this.speed > 7 && k.gaz > 0 && Math.abs(k.tourne) >= 0.5 && this.appui > 0 && this.appui <= DERAPAGE.appui) this.kart = Math.sign(k.tourne);
+    this.patin = this.kart ? (this.kart > 0 ? 1 : 2) : tient && this.auSol && (v > 2 || k.gaz > 0) && !this.repos && (k.gaz === 0 || v < 9 || this.appui <= DERAPAGE.appui) ? 3 : 0;
   }
   /** Le dérapage lui-même : pas de vraie glisse, sa route tourne et son nez reste en travers, à un angle facile à tenir. */
   private glisserEnKart(dt: number, k: Pilotage, v: number): void {
@@ -473,7 +490,7 @@ export class Voiture {
     const vire = s * Math.min(dose(DERAPAGE.vire), 32 / Math.max(1, v));
     const route = Math.atan2(b.velocity.x, b.velocity.z) + vire * dt;
     // Elle garde son élan : lente elle reprend, vite elle ne perd presque rien
-    const pousse = k.gaz > 0 ? (v < 16 ? 7 : v < 30 ? 2.5 : -1) : -6;
+    const pousse = k.gaz > 0 ? (v < 16 ? 7 : v < 24 ? 1.5 : -3) : -6;
     const vite = Math.max(0, v + pousse * dt);
     b.velocity.x = Math.sin(route) * vite;
     b.velocity.z = Math.cos(route) * vite;
@@ -495,8 +512,8 @@ export class Voiture {
       if (!this.turbo) this.niveauTurbo = 0;
     }
     if (this.kart) {
-      // (Bien braquée, elle charge un peu plus vite)
-      if (this.auSol) this.charge += dt * (1 + 0.25 * k.tourne * this.kart);
+      // Il faut braquer vers l'intérieur du virage : sinon, elle charge bien plus lentement
+      if (this.auSol) this.charge += dt * (k.tourne * this.kart >= 0.5 ? 1 : DERAPAGE.mou);
       this.etincelle = DERAPAGE.paliers.filter((t) => this.charge > t).length;
       return;
     }
@@ -504,7 +521,11 @@ export class Voiture {
     if (this.etincelle && k.gaz >= 0 && this.velocity.length() > 5) {
       [this.niveauTurbo, this.turbo] = [this.etincelle, DERAPAGE.duree[this.etincelle - 1]];
       this.derive = 0.1;
+    } else if (!this.etincelle && this.auSol && !this.engagee) {
+      b.velocity.x *= DERAPAGE.rate;
+      b.velocity.z *= DERAPAGE.rate;
     }
+    this.repos = DERAPAGE.repos;
     this.charge = this.etincelle = 0;
   }
   /** Une chaîne accrochée à l'arrière tire vers (dx, dy) (unitaire), de `a` m/s² : de travers, elle fait pivoter la voiture. */
