@@ -12,7 +12,7 @@ import { DUREE, Film } from './film.ts';
 import { aPart, CHATEAU, type Etape, type Plan, ESSAI, SIMULATEUR } from './jeu.ts';
 import { Eau } from './eau.ts';
 import { bords, dansLaRiviere, RIVIERE, rive } from './riviere.ts';
-import { achats, acheter, ARBRE, ARTICLES, bloque, BULLDOZER, DEPART, depense, GRANDE_RAMPE, GROS_BULLDOZER, MIEUX, ouvertes, PETIT_MAGASIN, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
+import { achats, acheter, ARBRE, ARTICLES, avantDe, bloque, BULLDOZER, DEPART, depense, fixer, GRANDE_RAMPE, GROS_BULLDOZER, MIEUX, ouvertes, PETIT_MAGASIN, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
 import { BOULET, Boulets } from './boulet.ts';
 import { BOMBE, LAME, LEURRE, NOMS_EQUIPEMENT } from './equipement.ts';
 import { Banniere } from './banniere.ts';
@@ -45,6 +45,8 @@ import { GARAGE, Garage, reglerGarage } from './garage.ts';
 import { Arcs, auPlus, Combos } from './synergie.ts';
 import { aCote, circuit, estRobot, garer, ROBOT } from './robot.ts';
 import { ASPIRATION, Bouclier2, CHAINE, Chaines, MECA, panneaux, reglerMecaniques, scier, Vent } from './deux.ts';
+import { Essai, type Options } from './essai.ts';
+import { type Ennemi as SorteEnnemi, GAIN, NORMAL, REGLAGE } from './vagues.ts';
 import { Votes } from './votes.ts';
 import { type Musique } from './musique.ts';
 import { Pings } from './ping.ts';
@@ -144,6 +146,8 @@ const siege = new Siege({
   maitre: (i) => maitre(i),
   envoyer: (m) => reseau.tous({ ...m, p: partie }),
   blesser: (i, d, par) => {
+    d *= REGLAGE.degats;
+    if (!d) return;
     if (maitre(i)) blesse(i, d, par);
     else reseau.a(conducteurs[i], { t: 'blesse', p: partie, i, d, par });
   },
@@ -171,9 +175,10 @@ const siege = new Siege({
     sons.briser(d, fin);
     impacts.hit(at.toArray(), [0, 0, 1], fin ? 5 : 2.5, 0.5, ANNEAU, 0.7);
     if (d < 30) secousse = Math.max(secousse, fin ? 0.8 : 0.4);
+    if (fin) gagner(GAIN.char);
     if (fin && d < 60) ui.annoncer('Charrette pulvérisée !', 1500);
   },
-  triche: () => triche,
+  triche: () => optTest.intuable,
   repoussee: () => {
     ui.annoncer(`Vague ${siege.vague} repoussée !`, 2200);
     sons.fanfare();
@@ -237,6 +242,7 @@ const siege = new Siege({
     ui.annoncer(`Vague ${n} repoussée ! La suivante arrive`, 2600);
     sons.fanfare();
     ambiancer(3);
+    gagner(GAIN.vague + GAIN.suite * Math.min(20, n));
   },
   soldat: (quoi, at, i) => {
     const d = distance(at);
@@ -251,6 +257,9 @@ const siege = new Siege({
       ambiance.fumee.impact([at.x, at.y, 0.3], 30, BETON);
       impacts.hit([at.x, at.y, 0.2], [0, 0, 1], 9, 0.5, ANNEAU, 0.8);
       secousse = Math.max(secousse, Math.min(1, 14 / (d + 8)));
+    } else if (quoi === 3) {
+      sons.sledge(d, 4);
+      ambiance.fumee.sparks(at.toArray(), 14, 6);
     } else {
       sons.sledge(d, 6);
       ambiance.fumee.sparks(at.toArray(), 24, 8);
@@ -350,6 +359,7 @@ function perdre(): void {
 const serie = { n: 0, t: 0 };
 function choc(qui: 'cavalier' | 'archer' | 'porteur' | 'costaud', at: THREE.Vector3, cap: number, v: number[], i: number): void {
   if (reseau.estHote && i >= 0) stats.ajouter(conducteurDe(i), 'ennemis');
+  if (i >= 0) gagner(GAIN[qui]);
   const elan = new THREE.Vector3(v[0], v[1], v[2]);
   const vit = Math.hypot(v[0], v[1]);
   const force = i < 0 ? 0 : Math.min(1, Math.max(0.12, (vit - 5) / 24));
@@ -394,7 +404,7 @@ function buller(l: number[]): void {
 type Blessure = Trait | 'cavalier' | 'huile' | 'pierres';
 /** Une flèche ou un cavalier abîme ce que je conduis. */
 function blesse(i: number, d: number, par: Blessure): void {
-  if (triche) return;
+  if (optTest.intuable) return;
   const c = parc.voitures[i];
   if (protege(i)) {
     // La bulle prend le coup ; trop de coups, elle casse
@@ -560,6 +570,8 @@ function acquisPour(n: number): number[] {
     // pas de stockage
   }
   // (Tout reste pour toujours, sauf ce que le niveau demande d'acheter, et le gros bulldozer là où il n'a pas de place)
+  // (Avant, le bouclier et le gel étaient donnés : qui a déjà joué les garde)
+  if (l.length && l.length < 24) l[22] = l[23] = 1;
   const absent = (k: number) => k === plan.cle || (k === GROS_BULLDOZER && !plan.bulldozer2);
   return ARTICLES.map((a, k) => Math.min(a.prix.length, Math.max(plan.deja![k] ?? 0, absent(k) ? 0 : Number(l[k]) || 0)));
 }
@@ -600,9 +612,12 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   view.digPit(TROU.x, TROU.y, TROU.ouvert ? TROU.demi : 0.01);
   film.vider();
   ARBRE.phase = 1;
-  ARBRE.magasin = !ce.plan;
+  ARBRE.magasin = !ce.plan || !!ce.plan.arene;
+  ARBRE.arene = !!ce.plan?.arene;
+  ARBRE.engins = !!ce.plan?.bulldozer;
   // (La rampe améliorée se pose face à la deuxième tour, et le bulldozer a besoin de sa place : sans elles, on ne les vend pas)
   ARBRE.etal = [...(ce.plan?.etal ?? PETIT_MAGASIN), ...(CHATEAU ? MIEUX : [])].filter((k) => !ce.plan || ((k !== GRANDE_RAMPE || ce.plan.tours.length > 1) && (k !== BULLDOZER || !!ce.plan.bulldozer)));
+  reglerTest();
   [quandEtape, quandFilm] = [0, -1];
   [releve, releves] = [0, 2];
   [aCouvert, ditCouvert] = [false, 0];
@@ -841,7 +856,9 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   }
   if (ce.plan?.etapes[0] === 'riviere' && !survols.has(niveau)) quandFilm = parc.temps + 1.2;
   siege.installer(!!ce.siege);
-  if (ce.plan?.arene) livrerTout();
+  if (triche) avantTest = [...achats];
+  debloque = triche;
+  pupitre?.dessiner();
   carnage.vider();
   ambiancer(ce.siege ? 3 : 1);
   ui.fin(null, false);
@@ -995,66 +1012,144 @@ const ciblesDome = () => TOURS_BOIS.filter((t) => !abattues.has(t.i));
 let ralenti = 0;
 /** (Hôte) Le château est à terre : la partie finit à (s). */
 let quandFin = -1;
-/** Le mode triche de l'hôte, pour toute l'équipe : intuable, camp compris, et des points sans fin. `offert` : ce qu'il a payé. */
+/**
+ * Le mode test de l'hôte (touche 9), pour toute l'équipe : ses options (essai.ts), ce qu'on avait avant de l'allumer (rendu
+ * quand on le quitte), et ce qui est `offert` : les points gagnés autrement qu'en poussant des cubes, et ce que le mode test a payé.
+ */
 let triche = false;
 let offert = 0;
+let debloque = false;
+let avantTest: number[] = [];
+const optTest: Options = { intuable: false, points: false, barre: false };
+let pupitre: Essai | null = null;
 /** Ce que vaut un cube dans le trou : à « Spécial château », le double, puisque la moitié des débris disparaît. */
 const VALEUR = CHATEAU ? 1 : 2;
-const monOr = () => (triche ? Infinity : avales * VALEUR + DEPART + offert - depense());
+const monOr = () => (optTest.points ? Infinity : avales * VALEUR + DEPART + offert - depense());
+/** (Hôte, dans l'arène) Des points de plus pour l'équipe. */
+function gagner(n: number): void {
+  if (!arene()) return;
+  if (reseau.estHote) offert += n;
+  ui.touche('or');
+}
+/** Ce que tous doivent savoir du mode test : allumé, les points, les options, les réglages de l'arène. */
+type EtatTest = [boolean, number, Options, typeof REGLAGE];
+const etatTest = (): EtatTest => [triche, offert, optTest, REGLAGE];
+/** (Hôte) Les options et les réglages du pupitre ne comptent que quand le mode test est allumé. */
+function reglerTest(): void {
+  if (!reseau.estHote) return;
+  Object.assign(optTest, triche ? (pupitre?.options ?? { intuable: true, points: true }) : { intuable: false, points: false, barre: false });
+  Object.assign(REGLAGE, triche && arene() && pupitre ? pupitre.reglages : NORMAL);
+}
+function direTest(): void {
+  reseau.tous({ t: 'triche', p: partie, tr: etatTest() });
+}
 function tricher(oui: boolean, muet = false): void {
   if (triche === oui) return;
   triche = oui;
+  reglerTest();
+  if (oui) {
+    avantTest = [...achats];
+    debloque = true;
+  }
   ui.touches = oui;
   if (monEngin >= 0) placesChangees();
-  if (oui) for (const e of parc.etats) Object.assign(e, { feu: 0, gel: 0 }, e.mort ? {} : { vie: 1 });
   ui.partie(reseau.code, reseau.joueurs, niveau, reseau.estHote, triche);
   if (muet) return;
   sons.click();
-  ui.annoncer(oui ? 'Mode triche : intuable et points illimités' : 'Mode triche coupé', 2600);
+  ui.annoncer(oui ? (CHATEAU ? 'Mode test : rien de ce que tu débloques ici n’est gardé' : 'Mode triche : intuable et points illimités') : CHATEAU ? 'Mode test quitté' : 'Mode triche coupé', 2600);
 }
 /** 9 du pavé numérique : l'hôte l'allume ou le coupe. */
 function basculerTriche(): void {
   if (!reseau.estHote) return ui.annoncer('Seul celui qui a créé la partie peut tricher', 2200);
   tricher(!triche);
-  reseau.tous({ t: 'triche', p: partie, tr: [triche, offert] });
+  direTest();
 }
-function prendreTriche(tr: [boolean, number], muet: boolean): void {
+function prendreTriche(tr: EtatTest, muet: boolean): void {
   tricher(tr[0], muet);
   offert = tr[1];
+  Object.assign(optTest, tr[2]);
+  Object.assign(REGLAGE, tr[3]);
 }
-/** La touche 9, pour essayer : tout le magasin d'un coup, offert, et les barres de pouvoir pleines. Rien n'en est gardé pour le niveau d'après. */
-let debloque = false;
-function demanderTout(): void {
+/** Au château, 9 ouvre le pupitre du mode test, et l'allume. */
+function ouvrirTest(): void {
   if (!siege.actif || fini || salon) return;
-  if (!reseau.estHote) return ui.annoncer('Seul celui qui a créé la partie peut tout débloquer', 2200);
-  reseau.tous({ t: 'tout', p: partie });
-  toutDebloquer();
-}
-/** Le magasin ouvert et les bulldozers au camp, là où ils ont une place. */
-function livrerTout(): void {
-  const { plan } = NIVEAUX[niveau];
-  debloque = true;
-  ARBRE.magasin = true;
-  if (plan?.bulldozer) parc.ouvrir(BULL_I);
-  if (plan?.bulldozer2 && ARBRE.etal.includes(GROS_BULLDOZER)) parc.ouvrir(GROS_BULL_I);
-}
-function toutDebloquer(): void {
-  livrerTout();
-  for (const k of [BULLDOZER, ...ARBRE.etal]) {
-    if (ARTICLES[k].sansFin) continue;
-    for (let p = prix(k); p !== null; p = prix(k)) {
-      offert += p;
-      acheter(k, parc);
-    }
+  if (!reseau.estHote) return ui.annoncer('Seul celui qui a créé la partie peut ouvrir le mode test', 2200);
+  pupitre ??= new Essai({
+    fixer: (a) => {
+      // (On ne retire pas un bulldozer sous les fesses de quelqu'un)
+      for (const [k, i] of ENGINS_ACHETES) if (a[k] < achats[k] && conducteurs[i] >= 0) (a[k] = achats[k]), ui.annoncer('Descends d’abord du bulldozer', 2000);
+      const avant = depense();
+      prendreCases(a);
+      offert += depense() - avant;
+      reseau.tous({ t: 'essai', p: partie, a: [...achats], mg: ARBRE.magasin, tr: etatTest() });
+      sons.click();
+    },
+    change: () => {
+      reglerTest();
+      direTest();
+    },
+    vague: (n) => siege.lancerVague(n),
+    sortir: (e, n) => faireSortir(e, n),
+    arreter: () => siege.arreter(false),
+    enlever: () => siege.arreter(true),
+    relever: () => {
+      for (const [t, f] of city.fragiles ?? []) if (f.tour && (abattues.has(t) || f.niveaux.some((v) => v > 0))) relevent.set(t, 0);
+      if (!relevent.size) ui.annoncer('Toutes les tours sont déjà neuves', 1800);
+    },
+    pleine: () => {
+      reseau.tous({ t: 'bravo', p: partie });
+      pleine();
+    },
+    quitter: () => {
+      pupitre!.montrer(false);
+      const [avant, eux] = [depense(), avantTest];
+      for (const [k, i] of ENGINS_ACHETES) if (eux[k] < achats[k] && conducteurs[i] >= 0) monter(conducteurs[i], ENGINS);
+      prendreCases(eux);
+      offert += depense() - avant;
+      tricher(false);
+      reseau.tous({ t: 'essai', p: partie, a: [...achats], mg: ARBRE.magasin, tr: etatTest() });
+    },
+  });
+  if (!triche) {
+    tricher(true);
+    direTest();
   }
-  labo.allumees.value = 1;
+  if (ui.boutique) ui.ouvrirBoutique(0, false);
+  pupitre.montrer(!pupitre.ouvert);
+}
+/** (Hôte) Des ennemis apparaissent à 45 m devant moi, tournés vers moi. */
+function faireSortir(e: SorteEnnemi, n: number): void {
+  const m = parc.tous[Math.max(0, monEngin)];
+  const libre = [0, 0.7, -0.7, 1.4, -1.4, 2.3, -2.3, 3.1].map((d) => m.heading + d).find((a) => Math.hypot(m.position.x + 60 * Math.cos(a), m.position.y + 60 * Math.sin(a)) < 215) ?? m.heading;
+  const fait = siege.apparaitre(e, n, m.position.x + 45 * Math.cos(libre), m.position.y + 45 * Math.sin(libre), libre + Math.PI);
+  ui.annoncer(fait < n ? `${fait} seulement : il y en a déjà beaucoup sur le terrain` : `${fait} de plus`, 1800);
+}
+/** La barre spéciale de chacun est pleine. */
+function pleine(): void {
   combo.jauge = 1;
-  sons.caisse();
   sons.barrePleine();
+}
+const ENGINS_ACHETES = [[BULLDOZER, BULL_I], [GROS_BULLDOZER, GROS_BULL_I]] as const;
+/** Les bulldozers achetés sont au camp (dans l'arène et en mode test : ailleurs, ils arrivent avec leur scène). */
+function livrerEngins(): void {
+  const { plan } = NIVEAUX[niveau];
+  if (!plan || !(plan.arene || triche)) return;
+  for (const [k, i] of ENGINS_ACHETES) {
+    if (!(i === BULL_I ? plan.bulldozer : plan.bulldozer2)) continue;
+    if (achats[k]) parc.ouvrir(i);
+    else if (parc.existe(i)) parc.fermer(i);
+  }
   if (monEngin >= 0) placesChangees();
+}
+/** Chez tous : on a exactement ces cases-là. */
+function prendreCases(a: number[]): void {
+  fixer(a, parc);
+  livrerEngins();
+  labo.allumees.value = AMELIORATIONS.booster ? 1 : 0.04;
+  if (AMELIORATIONS.booster) for (const c of parc.voitures) c.roquette = Math.max(c.roquette, 1.3);
   ui.aide(monEngin, jeConduis());
-  ui.gros('TOUT DÉBLOQUÉ');
-  ui.annoncer('Tous les achats sont offerts, et ta barre spéciale est pleine', 3000);
+  if (ui.boutique) ui.ouvrirBoutique(monOr(), true);
+  pupitre?.dessiner();
 }
 /** (L'arène) Quand chaque tour tombée se relève (s) ; et la matière de chaque cube au départ. */
 const relevent = new Map<number, number>();
@@ -1120,6 +1215,7 @@ function progres(muet = false): void {
     if (arene()) relevent.set(t, parc.temps + arene()!.relever);
     if (dome.couper(t) && !muet) sons.zap();
     if (muet) continue;
+    gagner(GAIN.tour);
     const aMoi = parc.temps - (dernierChoc.get(t) ?? -99) < 12;
     if (aMoi) figure('chute', t === tours[0] ? 'DONJON ABATTU' : 'TOUR ABATTUE', 1500);
     const ph = TOURS_PHASES.findIndex((l) => l.includes(t)) + 1;
@@ -1276,7 +1372,7 @@ function menacer(dt: number): void {
     const du = e.du;
     e.du = 0;
     const fort = q.mal > 0.35 * DANGER[q.garde].mal;
-    if (i === monEngin && fort && !triche) {
+    if (i === monEngin && fort && !optTest.intuable) {
       if (q.garde === 'bois') sons.mat(2);
       else sons.pshit(3);
       secousse = Math.max(secousse, q.garde === 'bois' ? 0.3 : 0.25);
@@ -1649,6 +1745,8 @@ let derange = false;
 
 /** Un engin conduit ici casse : tout de suite chez nous, et chez les autres dans l'ordre de l'hôte. */
 function frapper(coups: Coup[], i: number): void {
+  // (Un choc qui ne touche que la pierre noire, ou des blocs déjà partis, n'abîme rien)
+  if (!coups.length) return;
   if (SIMULATEUR && coups[0]?.[6] === 6) chocs[coups[0][0]]++;
   if (fini && !coups.some((c) => c[6] === 1)) return;
   if (CHATEAU && i === monEngin && i < VOITURES && coups[0]?.[6] === 6) {
@@ -2132,8 +2230,8 @@ function etatComplet(): Message {
     rq: achats[REMORQUES] ? etatRemorques() : undefined,
     ph: ARBRE.phase,
     ch: parc.chaines,
-    tr: [triche, offert],
-    db: debloque,
+    tr: etatTest(),
+    mg: ARBRE.magasin,
     // (Seulement ce qui est abîmé : le bâtiment, puis section et niveau)
     bois: [...(city.fragiles ?? [])].map(([i, f]) => [i, ...[...f.niveaux].flatMap((n, s) => (n ? [s, n] : []))]).filter((l) => l.length > 1),
   };
@@ -2173,7 +2271,7 @@ function prendreEtat(m: Message): void {
   conducteurs = m.k;
   places = new Map(m.s);
   passerPhase(m.ph, true);
-  if (m.db) livrerTout();
+  if (m.mg) ARBRE.magasin = true;
   for (const [k, [x, y, z, cap]] of (m.r as number[][]).entries()) parc.rampes[k].place(x, y, cap, z);
   for (const e of m.e as Pose[]) if (neuf || !maitre(e.i)) parc.recevoir(e, neuf);
   placesChangees();
@@ -2184,6 +2282,7 @@ function prendreEtat(m: Message): void {
   prendreVotes(m.vo ?? [], -1);
   siege.prendre(m.g, m.gb[0], m.gb[1]);
   if (siege.actif) remettre(true, parc, m.ach);
+  livrerEngins();
   prendreRemorques(m.rq);
   parc.chaines = m.ch ?? [];
   prendreTriche(m.tr, true);
@@ -2281,7 +2380,11 @@ reseau.recu = (m) => {
     partir();
   } else if (m.t === 'votes') prendreVotes(m.v, m.g);
   else if (m.t === 'triche') prendreTriche(m.tr, false);
-  else if (m.t === 'tout') toutDebloquer();
+  else if (m.t === 'essai') {
+    if (m.mg) ARBRE.magasin = true;
+    prendreCases(m.a);
+    prendreTriche(m.tr, true);
+  } else if (m.t === 'bravo') pleine();
   else if (m.t === 'phase') passerPhase(m.n);
   else if (m.t === 'boulet') boulets.lancer(m.k, m.at);
   else if (m.t === 'boum') exploser(m.i);
@@ -2349,8 +2452,10 @@ function vendre(k: number, id: number): void {
   achete(k, x);
 }
 function achete(k: number, par: string): void {
-  if (triche) offert += prix(k) ?? 0;
+  if (optTest.points) offert += prix(k) ?? 0;
   acheter(k, parc);
+  if (arene()) livrerEngins();
+  pupitre?.dessiner();
   sons.caisse();
   labo.allumees.value = AMELIORATIONS.booster ? 1 : 0.04;
   ui.touche('or');
@@ -2408,11 +2513,11 @@ ui.acheter = (k) => {
   const non = bloque(k);
   if (non === 'phase' || non === 'avant') {
     sons.non();
-    return ui.annoncer(CHATEAU ? (non === 'avant' ? 'Prends d’abord le bulldozer : il est gratuit' : 'Le magasin est encore fermé') : non === 'phase' ? `S’ouvre à la phase ${ARTICLES[k].palier} : ${PHASES[ARTICLES[k].palier - 1].toLowerCase()}` : `Débloque d’abord : ${ARTICLES[ARTICLES[k].apres!].nom}`, 2200);
+    return ui.annoncer(CHATEAU ? (non === 'avant' ? (avantDe(k) === BULLDOZER ? 'Prends d’abord le bulldozer : il est gratuit' : `Débloque d’abord : ${ARTICLES[avantDe(k)!].nom.toLowerCase()}`) : 'Le magasin est encore fermé') : non === 'phase' ? `S’ouvre à la phase ${ARTICLES[k].palier} : ${PHASES[ARTICLES[k].palier - 1].toLowerCase()}` : `Débloque d’abord : ${ARTICLES[ARTICLES[k].apres!].nom}`, 2200);
   }
   if (p === null || p > monOr()) {
     sons.non();
-    ui.annoncer(p === null ? 'Déjà au maximum' : `Il manque ${p - monOr()} points : pousse des cubes dans le trou`, 1800);
+    ui.annoncer(p === null ? 'Déjà au maximum' : `Il manque ${p - monOr()} points : ${arene() ? 'écrase des ennemis, abats des tours' : 'pousse des cubes dans le trou'}`, 1800);
     return;
   }
   jeLeVeux = k;
@@ -2592,7 +2697,7 @@ function envoyer(t: number): void {
   }
   if (t - quandChk > 2) {
     quandChk = t;
-    if (!reseau.seul) reseau.tous({ t: 'chk', p: partie, n: coupsVus, h: horloge.t, e: empreinte(city), rq: achats[REMORQUES] ? etatRemorques() : undefined, ph: ARBRE.phase, tr: [triche, offert] });
+    if (!reseau.seul) reseau.tous({ t: 'chk', p: partie, n: coupsVus, h: horloge.t, e: empreinte(city), rq: achats[REMORQUES] ? etatRemorques() : undefined, ph: ARBRE.phase, tr: etatTest() });
   }
 }
 /** (Hôte) Le joueur qui conduit l'engin `i`. */
@@ -2675,11 +2780,9 @@ addEventListener('keydown', (e) => {
   touches.add(e.code);
   if (/^(Key[ZQSDWAR]|Arrow)/.test(e.code)) tirFini();
   if (e.code === 'Numpad9') {
-    basculerTriche();
-    if (CHATEAU && triche) demanderTout();
-    return;
+    return CHATEAU && !SIMULATEUR ? ouvrirTest() : basculerTriche();
   }
-  if (e.code === 'Digit9' && CHATEAU && !SIMULATEUR) return demanderTout();
+  if (e.code === 'Digit9' && CHATEAU && !SIMULATEUR) return ouvrirTest();
   const chiffre = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
   if (e.code === 'KeyV' && monEngin >= 0) {
     // Le bulldozer a aussi ses vues de côté
@@ -2706,6 +2809,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyB' && siege.actif && !fini && !salon) {
     // (Au château, on y choisit aussi son pouvoir : il s'ouvre même avant le magasin)
     if (ARBRE.magasin || CHATEAU) {
+      pupitre?.montrer(false);
       ui.ouvrirBoutique(monOr());
       dessinerVotes();
     }
@@ -3291,7 +3395,7 @@ function affichage(): void {
   if (plan?.arene) {
     const { en, total, reste, suite } = siege.manche;
     const dans = Math.max(0, Math.ceil(suite - siege.heure));
-    ui.siege({ phase: 1, etapes: [], mission: 'Repousse les vagues. Tout est débloqué : A pour ton pouvoir, B pour en changer', nom: siege.vague ? `Vague ${siege.vague}` : 'Vague 1', part: en ? reste / Math.max(1, total) : 1, dit: en ? `${reste} ennemi${reste > 1 ? 's' : ''}` : `dans ${dans} s`, camp: null, or: null, bouton: null, boulet: null });
+    ui.siege({ phase: 1, etapes: [], mission: 'Repousse les vagues. Ennemis écrasés et tours abattues rapportent des points : B pour le magasin', nom: siege.vague ? `Vague ${siege.vague}` : 'Vague 1', part: en ? reste / Math.max(1, total) : 1, dit: en || (reste && dans > 0) ? `${reste} ennemi${reste > 1 ? 's' : ''}` : REGLAGE.auto ? `dans ${dans} s` : 'à la demande', camp: null, or: monOr(), bouton: null, boulet: null });
   } else if (plan) {
     const e = etapeEnCours()!;
     const l = plan.essai && e === 'tour' ? TOURS_BOIS.map((t) => t.i) : ciblesDe(ARBRE.phase);
@@ -3436,6 +3540,7 @@ function rater(): void {
 function menerCombo(dt: number): void {
   const c = parc.tous[monEngin];
   const auVolant = c instanceof Voiture && enJeu && !fini && jeConduis();
+  if (optTest.barre) combo.jauge = 1;
   if (auVolant) {
     if (parc.etats[monEngin].mort) rater();
     if (!c.auSol && !c.vise) {

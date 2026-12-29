@@ -13,6 +13,23 @@ export const ENSEMBLE: Record<Ennemi, number> = { archer: 36, porteur: 30, costa
 /** Une vague ne dépasse jamais ce nombre d'ennemis, joueurs en plus compris. */
 export const GROSSE = 180;
 
+/** Le mode expert (essai.ts) : tout se multiplie ; `pause` en secondes ; `auto` : les vagues s'enchaînent. */
+export interface Reglages {
+  nombre: number;
+  vie: number;
+  degats: number;
+  vitesse: number;
+  pause: number;
+  auto: boolean;
+}
+export const NORMAL: Readonly<Reglages> = { nombre: 1, vie: 1, degats: 1, vitesse: 1, pause: PAUSE.entre, auto: true };
+/** Les réglages en cours, les mêmes chez tous. */
+export const REGLAGE: Reglages = { ...NORMAL };
+/** La vie d'un ennemi qui en a `n` d'habitude. */
+export const viePour = (n: number): number => Math.max(1, Math.round(n * REGLAGE.vie));
+/** Ce que rapporte chaque ennemi, une vague repoussée et une tour abattue : dans l'arène, c'est ce qui paie le magasin. */
+export const GAIN = { archer: 25, porteur: 45, cavalier: 35, costaud: 200, char: 60, vague: 150, suite: 50, tour: 400 } as const;
+
 /** Les cinq premières présentent chacune un ennemi. */
 const DEBUT: Vague[] = [
   { nom: 'LES ARCHERS', dit: 'Des archers à pied : roule-leur dessus', qui: { archer: 10 } },
@@ -32,7 +49,7 @@ const SUITE: Vague[] = [
 /** La vague `n` (la première : 1), pour `joueurs` joueurs. */
 export function vague(n: number, joueurs = 1): Vague {
   const v = n <= DEBUT.length ? DEBUT[n - 1] : SUITE[(n - DEBUT.length - 1) % SUITE.length];
-  const f = (1 + 0.18 * Math.max(0, n - DEBUT.length)) * (1 + 0.35 * (joueurs - 1));
+  const f = (1 + 0.18 * Math.max(0, n - DEBUT.length)) * (1 + 0.35 * (joueurs - 1)) * REGLAGE.nombre;
   // (Les gros se multiplient moins vite)
   const l = Object.entries(v.qui).map(([k, q]) => [k, Math.max(1, Math.round(q * (k === 'costaud' || k === 'char' ? 1 + (f - 1) * 0.5 : f)))] as const);
   const total = l.reduce((a, [, q]) => a + q, 0);

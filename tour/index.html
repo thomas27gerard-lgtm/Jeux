@@ -321,27 +321,42 @@
       .simulateur #aide { right: 500px; }
       .simulateur #annonce, .simulateur #gros { width: calc(100% - 340px); }
       @media (max-width: 1400px) { .simulateur #aide { display: none; } }
-      #simu { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 318px; display: flex; flex-direction: column; color: #fff; background: rgba(14,15,20,.86); border-radius: 14px; font-size: 14px; z-index: 5; overflow: hidden; }
-      #simu.plie { bottom: auto; }
-      #simu.plie .corps { display: none; }
-      #simu header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; font-size: 16px; }
-      #simu .corps { overflow-y: auto; padding: 0 14px 14px; }
-      #simu section { border-top: 1px solid rgba(255,255,255,.16); padding: 10px 0 12px; }
-      #simu h3 { margin: 0 0 8px; font-size: 15px; color: #ffb347; }
-      #simu button { font: inherit; font-weight: 600; color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer; flex: 1; }
-      #simu header button { flex: none; width: 34px; }
-      #simu button:hover { background: rgba(255,255,255,.24); }
-      #simu button.fort, #simu button.pris { background: #ffb347; color: #1b1206; }
-      #simu .onglets, #simu .rang { display: flex; gap: 8px; margin: 0 0 8px; }
-      #simu .curseur { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; margin: 0 0 9px; }
-      #simu .curseur input { grid-column: 1 / -1; width: 100%; height: 18px; padding: 0; margin: 0; accent-color: #ffb347; }
-      #simu .curseur small { grid-column: 1 / -1; }
-      #simu output { font-weight: 700; font-variant-numeric: tabular-nums; }
-      #simu small { opacity: .72; font-size: 12px; line-height: 1.35; }
-      #simu .case input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: #ffb347; }
-      #simu .case { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
-      #simu .suivi { margin: 4px 0 0; }
-      #simu textarea { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; color: #fff; background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 8px; resize: none; }
+      :is(#simu, #essai) { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 318px; display: flex; flex-direction: column; color: #fff; background: rgba(14,15,20,.86); border-radius: 14px; font-size: 14px; z-index: 5; overflow: hidden; }
+      #essai { z-index: 8; width: 340px; pointer-events: auto; }
+      #essai.cache, #essai .cache { display: none; }
+      #essai header button { padding: 4px; }
+      #essai .plusieurs { flex-wrap: wrap; }
+      #essai .plusieurs button { flex: 1 1 30%; }
+      #essai .case input[type=number] { width: 70px; height: 32px; box-sizing: border-box; padding: 4px 8px; font: inherit; border-radius: 7px; border: 0; background: #fff; color: #111; }
+      #essai .liste { display: grid; gap: 7px; }
+      #essai .ligne { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; align-items: center; padding: 7px 9px; border-radius: 9px; background: rgba(255,179,71,.13); }
+      #essai .ligne.non { background: rgba(255,255,255,.05); }
+      #essai .ligne.non b { opacity: .7; }
+      #essai .ligne span { display: flex; gap: 4px; }
+      #essai .ligne button { flex: none; min-width: 30px; padding: 5px 8px; }
+      #essai .ligne small { grid-column: 1 / -1; }
+      .pouvoirs button.ferme { opacity: .45; }
+      .pouvoirs button.ferme i { filter: grayscale(1); }
+:is(#simu, #essai).plie { bottom: auto; }
+      :is(#simu, #essai).plie .corps { display: none; }
+      :is(#simu, #essai) header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; font-size: 16px; }
+      :is(#simu, #essai) .corps { overflow-y: auto; padding: 0 14px 14px; }
+      :is(#simu, #essai) section { border-top: 1px solid rgba(255,255,255,.16); padding: 10px 0 12px; }
+      :is(#simu, #essai) h3 { margin: 0 0 8px; font-size: 15px; color: #ffb347; }
+      :is(#simu, #essai) button { font: inherit; font-weight: 600; color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer; flex: 1; }
+      :is(#simu, #essai) header button { flex: none; width: 34px; }
+      :is(#simu, #essai) button:hover { background: rgba(255,255,255,.24); }
+      :is(#simu, #essai) button.fort, :is(#simu, #essai) button.pris { background: #ffb347; color: #1b1206; }
+      :is(#simu, #essai) .onglets, :is(#simu, #essai) .rang { display: flex; gap: 8px; margin: 0 0 8px; }
+      :is(#simu, #essai) .curseur { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; margin: 0 0 9px; }
+      :is(#simu, #essai) .curseur input { grid-column: 1 / -1; width: 100%; height: 18px; padding: 0; margin: 0; accent-color: #ffb347; }
+      :is(#simu, #essai) .curseur small { grid-column: 1 / -1; }
+      :is(#simu, #essai) output { font-weight: 700; font-variant-numeric: tabular-nums; }
+      :is(#simu, #essai) small { opacity: .72; font-size: 12px; line-height: 1.35; }
+      :is(#simu, #essai) .case input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: #ffb347; }
+      :is(#simu, #essai) .case { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
+      :is(#simu, #essai) .suivi { margin: 4px 0 0; }
+      :is(#simu, #essai) textarea { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; color: #fff; background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 8px; resize: none; }
     </style>
   </head>
   <body>

@@ -177,7 +177,7 @@ interface Etat {
   figeY: number;
 }
 /** Les améliorations achetées au château (ailleurs : le booster est donné, le reste absent). */
-export const AMELIORATIONS = { booster: 1, air: 0, blindage: 0, chocs: 0, bull: 0, belier: 0, lame: 0, bombe: 0, charge: 0, leurre: 0, allure: 0, synergie: 0, plaques: 0, giga: 0, bouclier: 0, gel: 0 };
+export const AMELIORATIONS = { booster: 1, air: 0, blindage: 0, chocs: 0, bull: 0, belier: 0, lame: 0, bombe: 0, charge: 0, leurre: 0, allure: 0, synergie: 0, plaques: 0, giga: 0, bouclier: 0, gel: 0, aBouclier: 0, aGel: 0 };
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -335,6 +335,21 @@ export class Parc {
     if (!this.verrous.delete(i)) return;
     this.auDepart(i);
     if (i === GRUE_I) this.rampes.forEach((r, k) => Math.abs(r.position.x) > 600 && RAMPES[k] && r.place(...RAMPES[k]));
+  }
+  /** (Le mode test) Il disparaît, la petite rampe `k` aussi, ou la grande retourne où elle était. */
+  fermer(i: number): void {
+    this.verrous.add(i);
+    this.auDepart(i);
+  }
+  ranger(): void {
+    this.remorques.forEach((r, k) => {
+      this.atteler(k, -1);
+      Object.assign(r, { air: 0, retour: -1 });
+      r.place(900, 900 + 20 * k, 0);
+    });
+  }
+  rapetisser(): void {
+    this.rampes[4].place(...(RAMPES[4] ?? [900, 880, 0]));
   }
   /** Il perd `d` de sa santé ; vrai s'il n'en a plus. */
   blesser(i: number, d: number): boolean {

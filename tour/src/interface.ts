@@ -233,7 +233,7 @@ export class Interface {
     this.dernier.set('etal', cle);
     // (Magasin encore fermé : il ne reste que le choix du pouvoir)
     $('articles').classList.toggle('cache', !ARBRE.magasin);
-    if (CHATEAU) document.querySelector('#boutique > p')!.textContent = ARBRE.magasin ? 'Pousse les débris des tours dans le trou : un cube, un point.' : NIVEAUX[this.enCours].plan?.trou ? 'Les articles arrivent quand la première tour est tombée.' : 'Rien à acheter dans ce niveau.';
+    if (CHATEAU) document.querySelector('#boutique > p')!.textContent = ARBRE.arene ? 'Écrase des ennemis, repousse des vagues, abats des tours : tout rapporte des points.' : ARBRE.magasin ? 'Pousse les débris des tours dans le trou : un cube, un point.' : NIVEAUX[this.enCours].plan?.trou ? 'Les articles arrivent quand la première tour est tombée.' : 'Rien à acheter dans ce niveau.';
     $('articles').innerHTML =
       rangees()
         .map((cases, c) => {
@@ -314,7 +314,7 @@ export class Interface {
   }
   partie(code: string, joueurs: { name: string; online: boolean }[], niveau: number, hote: boolean, triche: boolean): void {
     this.enCours = niveau;
-    const n = `<br><small>${aPart(NIVEAUX[niveau].plan) ? '' : `Niveau ${niveau + 1} : `}${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>${triche ? '<br><strong class="triche">★ Mode triche</strong>' : ''}`;
+    const n = `<br><small>${aPart(NIVEAUX[niveau].plan) ? '' : `Niveau ${niveau + 1} : `}${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>${triche ? '<br><strong class="triche">★ ' + (CHATEAU ? 'Mode test' : 'Mode triche') + '</strong>' : ''}${CHATEAU && hote ? '<br><small><kbd>9</kbd> mode test</small>' : ''}`;
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
     this.mettre('partie', (code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo') + n);
   }

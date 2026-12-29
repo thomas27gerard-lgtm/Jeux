@@ -139,9 +139,8 @@ const ARENE: Plan = {
   bulldozer2: [196, 44],
   cavaliers: [-212, 14],
   chemins: [[[200, 14], MILIEU], [BOIS_1, BOIS_2], [BOIS_2, PIERRE_2], [PIERRE_2, PIERRE_1], [PIERRE_1, BOIS_1]],
-  // (Tout est déjà acheté, au maximum)
-  etal: [4, 8, 0, 17, 18],
-  deja: { 0: 9, 4: 9, 8: 9, 15: 1, 16: 1, 17: 9, 18: 9, 19: 9, 20: 9, 21: 9 },
+  // (Rien n'est débloqué d'avance : les ennemis écrasés paient le magasin)
+  etal: [15, 16, 18, 4, 0, 17, 8],
   arene: {
     pierres: [PIERRE_1, PIERRE_2],
     portes: [[-212, 14], [30, -206], [30, 212], [150, -146], [150, 158]],

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { choisirPouvoir, COMBO, Combo, pouvoir, POUVOIRS } from '../src/combo.ts';
+import { choisirPouvoir, DEBLOQUES, COMBO, Combo, pouvoir, POUVOIRS } from '../src/combo.ts';
 import { bouclierDe, gelDe, gigaDe } from '../src/forces.ts';
 
 test('combo : la série se multiplie, s’encaisse, et la même figure s’use', () => {
@@ -27,6 +27,8 @@ test('combo : la série se multiplie, s’encaisse, et la même figure s’use',
 test('pouvoirs : trois au choix, sans le salto', () => {
   assert.deepEqual(POUVOIRS.map((p) => p.nom), ['Giga boost', 'Bouclier', 'Zone de gel']);
   choisirPouvoir(9);
+  assert.equal(pouvoir(), 0); // (pas encore débloqué)
+  DEBLOQUES[2] = true;
   assert.equal(pouvoir(), 2);
   choisirPouvoir(0);
   assert.equal(pouvoir(), 0);

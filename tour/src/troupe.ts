@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Archers } from './cavalier.ts';
 import { Voiture } from './conduite.ts';
+import { REGLAGE, viePour } from './vagues.ts';
 import { BULL_I, ENGINS, GENRES, GROS_BULL_I, type Parc, VOITURES } from './parc.ts';
 
 export type Sorte = 'archer' | 'porteur' | 'costaud';
@@ -90,7 +91,7 @@ export class Troupe {
   }
   ajouter(id: number, sorte: Sorte, x: number, y: number): void {
     if (this.soldats.length >= MAX) return;
-    this.soldats.push({ id, s: SORTES.indexOf(sorte), x, y, cap: Math.atan2(-y, -x), vx: 0, vy: 0, vie: SOLDAT[sorte].vie, pas: Math.random() * 6, recharge: 1 + 2 * Math.random(), touche: -9, sonne: -9, coup: -1, sens: Math.random() < 0.5 ? -1 : 1 });
+    this.soldats.push({ id, s: SORTES.indexOf(sorte), x, y, cap: Math.atan2(-y, -x), vx: 0, vy: 0, vie: viePour(SOLDAT[sorte].vie), pas: Math.random() * 6, recharge: 1 + 2 * Math.random(), touche: -9, sonne: -9, coup: -1, sens: Math.random() < 0.5 ? -1 : 1 });
   }
   estGele(c: Soldat): boolean {
     return (c.gele ?? -1) > this.temps;
@@ -154,7 +155,7 @@ export class Troupe {
         const l = Math.hypot(ex, ey);
         if (l < large) [sx, sy] = [sx + (ex / (l + 0.1)) * (large - l), sy + (ey / (l + 0.1)) * (large - l)];
       }
-      const v = loin && Math.abs(tour) < 1.3 ? allure : 0;
+      const v = loin && Math.abs(tour) < 1.3 ? allure * REGLAGE.vitesse : 0;
       c.x += (Math.cos(c.cap) * v + sx * 1.5) * dt;
       c.y += (Math.sin(c.cap) * v + sy * 1.5) * dt;
       [c.vx, c.vy] = [(c.x - x0) / dt, (c.y - y0) / dt];
@@ -188,6 +189,21 @@ export class Troupe {
       if (i < VOITURES) this.monde.pousser(i, (dx / (d + 0.1)) * 13 * f, (dy / (d + 0.1)) * 13 * f);
     });
   }
+  /** (Le mode expert) Il a encore de la vie : il encaisse, sonné, un peu plus loin. Vrai s'il en meurt. */
+  private achever(c: Soldat, m: { velocity: THREE.Vector2 }, elan: number[], i: number): boolean {
+    if (c.vie > 1) {
+      if (this.temps - c.touche < 0.7) return false;
+      c.vie--;
+      c.touche = this.temps;
+      c.sonne = this.temps + 0.6;
+      const v = m.velocity.length() || 1;
+      [c.x, c.y] = [c.x + (m.velocity.x / v) * 2.5, c.y + (m.velocity.y / v) * 2.5];
+      this.monde.dire(3, c.x, c.y, i);
+      return false;
+    }
+    this.monde.tuer(c.id, elan, i);
+    return true;
+  }
   /** Un engin lui rentre dedans. Vrai s'il en meurt. */
   private heurter(c: Soldat): boolean {
     const { parc } = this.monde;
@@ -206,10 +222,16 @@ export class Troupe {
       const giga = m instanceof Voiture && (m.giga > 0 || m.perce > 0 || m.salto === 8);
       const fort = giga || i === BULL_I || i === GROS_BULL_I || v > RAPIDE || (m instanceof Voiture && (m.turbo > 0 || m.niveauTurbo > 0 || (m.allumee && m.roquette > 0)));
       const gele = this.estGele(c);
-      if (c.s === 0 || (c.s === 1 && (fort || gele))) return this.monde.tuer(c.id, elan, i), true;
+      if (c.s === 0 || (c.s === 1 && (fort || gele))) {
+        if (this.achever(c, m, elan, i)) return true;
+        continue;
+      }
       if (c.s === 1) {
         const de = Math.atan2(-dy, -dx) - c.cap;
-        if (Math.abs(Math.atan2(Math.sin(de), Math.cos(de))) > FACE) return this.monde.tuer(c.id, elan, i), true;
+        if (Math.abs(Math.atan2(Math.sin(de), Math.cos(de))) > FACE) {
+          if (this.achever(c, m, elan, i)) return true;
+          continue;
+        }
         if (this.temps - c.touche < 0.6) continue;
         // De face : le bouclier tient, la voiture rebondit, et lui recule d'un pas
         c.touche = this.temps;

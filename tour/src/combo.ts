@@ -58,6 +58,8 @@ export class Combo {
   }
 }
 
+/** Les pouvoirs qu'on a (le giga boost, toujours ; les autres s'achètent : boutique.ts). */
+export const DEBLOQUES = [true, false, false];
 const RANGE = 'chateau-pouvoir-2';
 let choisi = 0;
 try {
@@ -65,7 +67,7 @@ try {
 } catch {
   // pas de stockage
 }
-export const pouvoir = () => choisi;
+export const pouvoir = () => (DEBLOQUES[choisi] ? choisi : 0);
 export function choisirPouvoir(k: number): void {
   choisi = Math.max(0, Math.min(POUVOIRS.length - 1, k));
   try {

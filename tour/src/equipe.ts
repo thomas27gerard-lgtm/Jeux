@@ -1,7 +1,7 @@
 // Ce qui se fait ensemble, à l'écran : la salle d'attente avant le départ, les votes du magasin, la carte de ce qu'on
 // vient d'acheter, le volume, et les chiffres de la partie à la fin.
 import { achats, ARTICLES, ditDe } from './boutique.ts';
-import { choisirPouvoir, pouvoir, POUVOIRS } from './combo.ts';
+import { choisirPouvoir, DEBLOQUES, pouvoir, POUVOIRS } from './combo.ts';
 import { CHATEAU } from './jeu.ts';
 import { COMPTES, type Compte, type Ligne } from './stats.ts';
 import { REFLEXION } from './votes.ts';
@@ -24,10 +24,10 @@ export function choixPouvoir(): HTMLElement {
   l.className = 'pouvoirs';
   l.innerHTML = '<p>Ton pouvoir spécial, quand la barre du combo est pleine :</p>' + POUVOIRS.map((p) => `<button type="button" title="${p.dit}"><i>${p.signe}</i>${p.nom}</button>`).join('') + '<small></small>';
   const montrer = () => {
-    l.querySelectorAll('button').forEach((b, k) => b.classList.toggle('pris', k === pouvoir()));
+    l.querySelectorAll('button').forEach((b, k) => (b.classList.toggle('pris', k === pouvoir()), b.classList.toggle('ferme', !DEBLOQUES[k])));
     l.querySelector('small')!.textContent = POUVOIRS[pouvoir()].dit;
   };
-  l.querySelectorAll('button').forEach((b, k) => (b.onclick = () => (b.blur(), choisirPouvoir(k), montrer())));
+  l.querySelectorAll('button').forEach((b, k) => (b.onclick = () => (b.blur(), DEBLOQUES[k] ? (choisirPouvoir(k), montrer()) : (l.querySelector('small')!.textContent = `${POUVOIRS[k].nom} : à débloquer au magasin (touche B)`))));
   montrer();
   return l;
 }

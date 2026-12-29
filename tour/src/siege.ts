@@ -22,7 +22,7 @@ import { TROU } from './trou.ts';
 import { Voiture } from './conduite.ts';
 import { abrite, MECA } from './deux.ts';
 import { type MondeTroupe, Troupe } from './troupe.ts';
-import { combien, type Ennemi, ENSEMBLE, PAUSE, vague } from './vagues.ts';
+import { combien, type Ennemi, ENSEMBLE, PAUSE, REGLAGE, vague, viePour } from './vagues.ts';
 import type { Bulldozer } from './engins.ts';
 
 /** Les tours seules, que les cavaliers contournent : [x, y, rayon]. */
@@ -122,6 +122,9 @@ interface Char {
   gele?: number;
 }
 interface Cavalier {
+  /** (Le mode expert) Les chocs qu'il encaisse encore, et le dernier reçu (s). */
+  vie?: number;
+  touche?: number;
   id: number;
   x: number;
   y: number;
@@ -431,7 +434,7 @@ export class Siege {
     if (t - this.quandEnvoi > (this.cavaliers.length + this.chars.length + this.troupe.soldats.length ? 0.1 : 0.4)) {
       this.quandEnvoi = t;
       const dix = (v: number) => Math.round(v * 100) / 100;
-      this.monde.envoyer({ t: 'siege', a: this.etat(), r: this.rampes.map((r) => r.blocs), b: Math.round(this.banniere * 1000) / 1000, w: this.vague, c: this.cavaliers.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap)]), h: this.chars.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap), c.vie]), ...(PLAINE.plan?.arene ? { f: this.troupe.etat(), m: [this.manche.en ? 1 : 0, this.manche.total, this.manche.reste, dix(this.manche.suite - t)] } : {}) });
+      this.monde.envoyer({ t: 'siege', a: this.etat(), r: this.rampes.map((r) => r.blocs), b: Math.round(this.banniere * 1000) / 1000, w: this.vague, c: this.cavaliers.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap)]), h: this.chars.map((c) => [c.id, dix(c.x), dix(c.y), dix(c.cap), c.vie]), ...(PLAINE.plan?.arene ? { f: this.troupe.etat(), m: [this.manche.en ? 1 : 0, this.manche.total, this.manche.reste, dix(Math.min(9999, this.manche.suite - t))] } : {}) });
     }
     if (this.aTirer.length && t % 0.12 < dt) this.monde.envoyer({ t: 'tirs', l: this.aTirer.splice(0) });
   }
@@ -599,8 +602,8 @@ export class Siege {
       const veut = Math.atan2(dy, dx);
       const tour = Math.atan2(Math.sin(veut - c.cap), Math.cos(veut - c.cap));
       c.cap += Math.max(-1.7 * dt, Math.min(1.7 * dt, tour));
-      c.x += Math.cos(c.cap) * CHAR.vitesse * dt;
-      c.y += Math.sin(c.cap) * CHAR.vitesse * dt;
+      c.x += Math.cos(c.cap) * CHAR.vitesse * REGLAGE.vitesse * dt;
+      c.y += Math.sin(c.cap) * CHAR.vitesse * REGLAGE.vitesse * dt;
       if (Math.hypot(c.x, c.y) > LIMITE - 12) c.sens = -c.sens;
       c.recharge -= dt * CHAR.archers;
       if (!but || but.d > 80 || c.recharge > 0) continue;
@@ -751,11 +754,12 @@ export class Siege {
     const lasse = t - this.debutManche > PAUSE.traine && m.reste <= PAUSE.peu;
     if (m.en && !this.aSortir.length && (!m.reste || lasse)) {
       m.en = false;
-      m.suite = t + PAUSE.entre;
+      m.suite = t + REGLAGE.pause;
       this.monde.envoyer({ t: 'manche', w: this.vague, fin: 1 });
       this.monde.mancheFinie(this.vague);
     }
-    if (!m.en && t > m.suite) {
+    if (!m.en && t > m.suite && (REGLAGE.auto || this.demandee)) {
+      this.demandee = false;
       const v = vague(++this.vague, this.monde.joueurs());
       m.en = true;
       m.total = combien(v);
@@ -780,10 +784,42 @@ export class Siege {
     const [px, py] = this.portes[this.numero % this.portes.length];
     const cap = Math.atan2(-py, -px);
     const cote = (Math.random() - 0.5) * 26;
-    const [x, y] = [px - Math.sin(cap) * cote, py + Math.cos(cap) * cote];
-    if (e === 'cavalier') this.cavaliers.push({ id: ++this.numero, x, y, cap, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0, ecart: cote * 0.8, vit: 11 + Math.random() * 3, sens: Math.random() < 0.5 ? -1 : 1, gout: 2 });
-    else if (e === 'char') this.chars.push({ id: ++this.numero, x, y, cap, vx: 0, vy: 0, vie: 2, sens: Math.random() < 0.5 ? -1 : 1, pas: 0, recharge: 3, touche: -9 });
+    this.naitre(e, px - Math.sin(cap) * cote, py + Math.cos(cap) * cote, cap, cote);
+  }
+  private naitre(e: Ennemi, x: number, y: number, cap: number, cote: number): void {
+    if (e === 'cavalier') this.cavaliers.push({ id: ++this.numero, x, y, cap, vx: 0, vy: 0, pas: Math.random() * 6, frappe: 0, ecart: cote * 0.8, vit: 11 + Math.random() * 3, sens: Math.random() < 0.5 ? -1 : 1, gout: 2, vie: viePour(1) });
+    else if (e === 'char') this.chars.push({ id: ++this.numero, x, y, cap, vx: 0, vy: 0, vie: viePour(2), sens: Math.random() < 0.5 ? -1 : 1, pas: 0, recharge: 3, touche: -9 });
     else this.troupe.ajouter(++this.numero, e, x, y);
+  }
+  /** (Hôte, mode expert) La vague `n` sort tout de suite, à la place de celle qui sortait. */
+  private demandee = false;
+  lancerVague(n: number): void {
+    this.aSortir = [];
+    this.vague = n - 1;
+    this.demandee = true;
+    Object.assign(this.manche, { en: false, suite: this.temps - 1 });
+  }
+  /** `n` ennemis apparaissent autour de (x, y), tournés vers `cap`. Rend combien : il n'y a pas toujours la place. */
+  apparaitre(e: Ennemi, n: number, x: number, y: number, cap: number): number {
+    const la = e === 'cavalier' ? this.cavaliers.length : e === 'char' ? this.chars.length : this.troupe.compter(e);
+    n = Math.min(n, ENSEMBLE[e] - la);
+    const pas = { archer: 3, porteur: 3, cavalier: 3.4, char: 9, costaud: 7 }[e];
+    for (let k = 0; k < n; k++) {
+      const [u, w] = [Math.floor(k / 10) * pas, ((k % 10) - (Math.min(10, n) - 1) / 2) * pas];
+      this.naitre(e, x - Math.cos(cap) * u - Math.sin(cap) * w, y - Math.sin(cap) * u + Math.cos(cap) * w, cap, w);
+    }
+    return Math.max(0, n);
+  }
+  /** Plus rien ne sort ; `tous` : ceux qui sont là disparaissent aussi. */
+  arreter(tous: boolean): void {
+    this.aSortir = [];
+    this.demandee = false;
+    if (tous) {
+      this.cavaliers = [];
+      this.chars = [];
+      this.troupe.soldats = [];
+    }
+    Object.assign(this.manche, { en: false, suite: this.temps + REGLAGE.pause });
   }
   /** Un soldat à pied tombe. */
   private coucher(id: number, v: number[], i: number): void {
@@ -930,7 +966,7 @@ export class Siege {
       const [vieuxX, vieuxY] = [c.x, c.y];
       c.cap += Math.max(-3.2 * dt, Math.min(3.2 * dt, Math.atan2(Math.sin(veut - c.cap), Math.cos(veut - c.cap))));
       const contact = d < but.rayon + 1.6;
-      const v = contact ? 0 : c.vit;
+      const v = contact ? 0 : c.vit * REGLAGE.vitesse;
       c.x += (Math.cos(c.cap) * v + sx * 4) * dt;
       c.y += (Math.sin(c.cap) * v + sy * 4) * dt;
       if (dansLaRiviere(c.x, c.y, 1.2)) [c.x, c.y] = [vieuxX, vieuxY];
@@ -972,6 +1008,10 @@ export class Siege {
     this.monde.banniere(this.banniere);
     if (!this.banniere) this.monde.perdu();
   }
+  private dire(k: number, x: number, y: number, i: number): void {
+    this.monde.envoyer({ t: 'soldat', k, x, y, i });
+    this.monde.soldat(k, new THREE.Vector3(x, y, 1.2), i);
+  }
   /** (Hôte) Un engin lui roule dessus. */
   private ecrase(c: Cavalier): boolean {
     const { parc } = this.monde;
@@ -984,6 +1024,14 @@ export class Siege {
       const [a, b] = [Math.abs(dx * cs + dy * sn), Math.abs(-dx * sn + dy * cs)];
       const [l, w] = { voiture: [3, 1.7], grue: [6, 2.8], bull: i === GROS_BULL_I || !CHATEAU ? [6, 5] : [4, 2.8], belier: [5.4, 2.2], pied: [0, 0] }[GENRES[i]];
       if (a > l || b > w) continue;
+      if ((c.vie ?? 1) > 1) {
+        if (this.temps - (c.touche ?? -9) < 0.7) continue;
+        c.vie!--;
+        c.touche = this.temps;
+        [c.x, c.y] = [c.x + (m.velocity.x / v) * 3, c.y + (m.velocity.y / v) * 3];
+        this.dire(3, c.x, c.y, i);
+        continue;
+      }
       this.abattre(c, [m.velocity.x, m.velocity.y, 1.6 + v * 0.07], i);
       return true;
     }
@@ -1094,7 +1142,7 @@ export class Siege {
       if (m.f) {
         this.troupe.prendre(m.f);
         const [en, total, reste, suite] = m.m as number[];
-        this.manche = { en: !!en, total, reste, suite: this.temps + suite };
+        this.manche = { en: !!en, total, reste, suite: this.temps + (suite ?? 0) };
       }
       for (const c of [...this.cavaliers, ...this.chars, ...this.troupe.soldats]) this.numero = Math.max(this.numero, c.id);
       if (this.cavaliers.length && !PLAINE.plan?.arene) this.prochaine = this.temps + HORDE.apres[1];
