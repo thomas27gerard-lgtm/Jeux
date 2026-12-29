@@ -267,6 +267,8 @@ export function front(f: Fragile, [x, y, z]: number[], n: number): { nets: numbe
 }
 /** Ce qu'une voiture peut casser. */
 export const TENDRES: ReadonlySet<Solide> = new Set<Solide>(['bois', 'pierre', 'muret']);
+/** Le giga boost amélioré ne traverse que les tours en bois. */
+export const traversable = (f: Fragile): boolean => !f.tour || (f.matieres[0] === 'bois' && !f.fort);
 /** Le giga boost : les blocs du tunnel de `r` m autour d'une voiture en (x, y, z) qui file vers (dx, dy), et ceux du bord. */
 export function tunnel(f: Fragile, [x, y, z]: number[], [dx, dy]: number[], r: number): { nets: number[]; voisins: number[] } {
   const [nets, voisins]: number[][] = [[], []];

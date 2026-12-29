@@ -5,7 +5,7 @@ import { gigaDe, TUNNEL_GELE } from '../src/forces.ts';
 // (Les tours du château : la page le dit par son adresse)
 Object.assign(globalThis, { location: { pathname: '/chateau/', search: '', hash: '' } });
 const { NIVEAUX } = await import('../src/carte.ts');
-const { CASSE, sape, tunnel } = await import('../src/casse.ts');
+const { CASSE, sape, traversable, tunnel } = await import('../src/casse.ts');
 
 test('giga boost : une tour ne tombe jamais en un seul passage, même au maximum et gelée ; chaque amélioration compte', () => {
   const { city } = NIVEAUX[0].construire();
@@ -34,4 +34,11 @@ test("obsidienne : le bas de chaque tour ne casse jamais, et rien ne descend plu
       assert.ok(noirs.length > 100 && haut < bas, `${n.nom} ${i} : ${noirs.length} ${haut} ${bas}`);
     }
   }
+});
+
+test('giga boost : amélioré, il traverse le bois ; la pierre et le château, jamais', () => {
+  assert.deepEqual([0, 1, 4].map((n) => gigaDe(n).perceBois), [false, true, true]);
+  for (const n of NIVEAUX) for (const [, f] of n.construire().city.fragiles!) if (f.tour) assert.equal(traversable(f), f.matieres[0] === 'bois' && !f.fort);
+  const { city } = NIVEAUX.find((n) => n.plan?.arene)!.construire();
+  assert.deepEqual([...city.fragiles!.values()].filter((f) => f.tour).map(traversable), [true, true, false, false, false]);
 });

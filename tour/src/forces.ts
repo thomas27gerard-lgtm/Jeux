@@ -1,7 +1,11 @@
 // Ce que donne chaque pouvoir spécial selon ses améliorations achetées (`n` : combien de cases, dans l'ordre du magasin).
 
-/** Le giga boost : son temps (s), la demi-largeur de son tunnel (m), s'il vise d'abord, et s'il part en l'air. */
-export const gigaDe = (n: number) => ({ tunnel: n >= 1 ? 0.8 : 0.6, duree: n >= 2 ? 2.4 : 1.4, visee: n >= 3, enLair: n >= 4 });
+/**
+ * Le giga boost : son temps (s), s'il vise d'abord, et s'il part en l'air. Contre une tour, c'est un gros choc (`choc` : tant de fois
+ * les blocs d'un choc normal), et la voiture rebondit. Amélioré, il traverse les tours en bois, jamais la pierre (règle de Thomas) :
+ * dans son tunnel (demi-largeur, m), il casse la part `part` des blocs et abîme les autres.
+ */
+export const gigaDe = (n: number) => ({ choc: n >= 1 ? 0.62 : 0.55, perceBois: n >= 1, tunnel: 0.8, part: 0.3, duree: n >= 2 ? 2.4 : 1.4, visee: n >= 3, enLair: n >= 4 });
 /** Le bouclier : son temps (s), les dégâts qu'il encaisse avant de casser (1 : toute la vie d'une voiture), combien d'alliés il couvre aussi, et à quelle distance (m). */
 export const bouclierDe = (n: number) => ({ duree: n >= 1 ? 10 : 6, solide: n >= 2 ? 0.8 : 0.3, allies: Math.max(0, Math.min(3, n - 2)), loin: 14 });
 /** La zone de gel : son temps (s), son rayon (m), et si la glace fait des dégâts en éclatant à la fin. */

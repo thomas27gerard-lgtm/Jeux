@@ -21,8 +21,10 @@ export interface Reglages {
   vitesse: number;
   pause: number;
   auto: boolean;
+  /** Les dégâts du giga boost sur les tours (dans tous les niveaux). */
+  boost: number;
 }
-export const NORMAL: Readonly<Reglages> = { nombre: 1, vie: 1, degats: 1, vitesse: 1, pause: PAUSE.entre, auto: true };
+export const NORMAL: Readonly<Reglages> = { nombre: 1, vie: 1, degats: 1, vitesse: 1, pause: PAUSE.entre, auto: true, boost: 1 };
 /** Les réglages en cours, les mêmes chez tous. */
 export const REGLAGE: Reglages = { ...NORMAL };
 /** La vie d'un ennemi qui en a `n` d'habitude. */

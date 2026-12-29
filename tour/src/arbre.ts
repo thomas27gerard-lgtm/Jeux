@@ -11,7 +11,7 @@ interface Branche {
 }
 const [BOOST, BLEU, GLACE, AUTO, ENGIN, ARC] = ['#ff9a4d', '#5aa6ff', '#86e6ff', '#ffd45a', '#b9e05a', '#c98bff'];
 export const BRANCHES: Record<number, Branche> = {
-  19: { c: BOOST, cases: [[1.15, 0], [2.2, 0], [3.25, 0], [4.3, 0]], noms: ['Boost plus fort', 'Boost plus long', 'Boost visé', 'Boost en l’air'] },
+  19: { c: BOOST, cases: [[1.15, 0], [2.2, 0], [3.25, 0], [4.3, 0]], noms: ['Traverse le bois', 'Boost plus long', 'Boost visé', 'Boost en l’air'] },
   [A_BOUCLIER]: { c: BLEU, cases: [[1.15, -1.1]], noms: ['Bouclier'] },
   20: { c: BLEU, cases: [[2.2, -1.1], [3.25, -1.1], [4.3, -1.1], [4.3, -2.2], [3.25, -2.2]], noms: ['Plus long', 'Plus solide', '1 allié', '2 alliés', '3 alliés'] },
   [A_GEL]: { c: GLACE, cases: [[1.15, 1.1]], noms: ['Zone de gel'] },

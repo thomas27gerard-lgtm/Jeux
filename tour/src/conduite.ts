@@ -339,6 +339,8 @@ export class Voiture {
   giga = 0;
   /** En train de traverser une tour (s) ; les blocs que ce giga boost a déjà cassés ; et ce qu'il reste au bouclier (s). */
   perce = 0;
+  /** La tour qu'elle vient d'achever : celle-là, elle la traverse. */
+  acheve = -1;
   readonly troues = new Set<number>();
   bulle = 0;
   /** Les dégâts que son bouclier peut encore prendre. */

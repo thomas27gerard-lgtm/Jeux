@@ -3,7 +3,7 @@
 // une boîte dans le solveur, pour bousculer les gravats.
 import * as THREE from 'three/webgpu';
 import { BELIER, VoitureBelier } from './belier.ts';
-import { combatDe, COUP, front, NET, reglageDe, TENDRES, TROP_LENT, tunnel } from './casse.ts';
+import { combatDe, COUP, front, NET, reglageDe, TENDRES, TROP_LENT, traversable, tunnel } from './casse.ts';
 import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAINE, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
 import { auGarage, GARAGE } from './garage.ts';
 import { ASPIRATION, aspire, CHAINE, MECA } from './deux.ts';
@@ -19,6 +19,7 @@ import { Flames } from './moteur/flames.ts';
 import type { CityPhysics } from './moteur/physics.ts';
 import { SkidMarks } from './moteur/skids.ts';
 import { type City, type Fragile, isGlass, Mat, State, VOXEL, voxelAt } from './moteur/world.ts';
+import { REGLAGE } from './vagues.ts';
 import { FRAGILE, gigaDe, TUNNEL_GELE } from './forces.ts';
 import { dansLaRiviere, NOYE, RIVIERE, vaseEn } from './riviere.ts';
 import { dansLeTrou, TROU } from './trou.ts';
@@ -883,7 +884,7 @@ export class Parc {
   /** Les blocs qu'un choc de plein fouet casse, et ceux qu'il abîme. */
   private choc(f: Fragile, t: number, c: Voiture, nez: THREE.Vector3, v: number): { nets: number[]; voisins: number[] } {
     const r = reglageDe(f);
-    return front(f, nez.toArray(), Math.round(combatDe(f).choc * (this.monde.gelee(t) ? FRAGILE : 1) * (r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10))));
+    return front(f, nez.toArray(), Math.round((c.giga ? gigaDe(AMELIORATIONS.giga).choc * REGLAGE.boost : 1) * combatDe(f).choc * (this.monde.gelee(t) ? FRAGILE : 1) * (r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10))));
   }
   /**
    * Le choc de trop : la tour ne tenait plus qu'à un fil, ou ce coup-là la fait tomber. La voiture ne rebondit pas : elle passe
@@ -910,10 +911,12 @@ export class Parc {
     this.monde.acheve(i, nez);
     // (Le temps de ressortir de l'autre côté : le socle noir, lui, ne tombe pas)
     c.perce = 0.9;
+    c.acheve = t;
     return this.percer(i, c, touche);
   }
   /**
-   * Le giga boost traverse une tour : il casse net tout ce qui est dans son tunnel, et abîme le tour. Les murailles, le métal
+   * Le giga boost amélioré traverse une tour en bois : il casse une part de ce qui est dans son tunnel, et abîme le reste. On traverse
+   * aussi, sans boost, une tour qu'on vient d'achever. Sur toutes les autres, faux : elle cogne et rebondit. Les murailles, le métal
    * et ce qui ne craint encore rien l'arrêtent comme d'habitude (faux) ; la pierre noire ne casse pas, il passe au-dessus.
    */
   private percer(i: number, c: Voiture, touche: number[]): boolean {
@@ -924,6 +927,7 @@ export class Parc {
     for (const t of bats) {
       const f = city.fragiles.get(t);
       if (!f || this.monde.garde(t)) return false;
+      if (f.tour && !(c.perce && c.acheve === t) && !(gigaDe(AMELIORATIONS.giga).perceBois && traversable(f))) return false;
       const noirs = touche.filter((u) => city.building[u] === t && !f.de.has(u));
       const dur = touche.some((u) => city.building[u] === t && f.de.has(u) && !TENDRES.has(f.matieres[f.de.get(u)!]));
       if (dur || (noirs.length && !f.tour)) return false;
@@ -937,12 +941,12 @@ export class Parc {
     for (const t of bats) {
       const f = city.fragiles.get(t)!;
       const { nets, voisins } = tunnel(f, [x, y, z], [dx, dy], gigaDe(AMELIORATIONS.giga).tunnel * (this.monde.gelee(t) ? TUNNEL_GELE : 1));
-      const neufs = nets.filter((s) => !c.troues.has(65536 * t + s));
-      for (const s of neufs) {
-        c.troues.add(65536 * t + s);
-        coups.push([t, s, 0, NET, 0, 0, 6]);
-      }
-      if (neufs.length) for (const s of voisins) coups.push([t, s, 0, reglageDe(f).autour * COUP + AMELIORATIONS.chocs, 0, 0, 6]);
+      // (Chaque bloc ne prend qu'un coup par passage, même si la voiture reste longtemps dans la tour)
+      const neufs = (l: number[]) => l.filter((s) => !c.troues.has(65536 * t + s) && c.troues.add(65536 * t + s));
+      const abime = reglageDe(f).autour * COUP + AMELIORATIONS.chocs;
+      const part = f.tour ? gigaDe(AMELIORATIONS.giga).part * REGLAGE.boost : 1;
+      for (const s of neufs(nets)) coups.push([t, s, 0, Math.random() < part ? NET : abime, 0, 0, 6]);
+      for (const s of neufs(voisins)) coups.push([t, s, 0, abime, 0, 0, 6]);
     }
     if (!c.perce) {
       const nez = new THREE.Vector3(x + dx * 2, y + dy * 2, z + 0.7);

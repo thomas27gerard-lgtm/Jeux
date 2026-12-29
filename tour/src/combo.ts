@@ -5,7 +5,7 @@
 export const COMBO = { pleine: 6000, delai: 3.4, presse: 0.14, delaiMin: 1.8, usure: 0.7, multi: 12 } as const;
 /** (Dans l'ordre que lit conduite.ts `special`.) */
 export const POUVOIRS = [
-  { nom: 'Giga boost', signe: '🚀', dit: 'à fond, tout droit : tu traverses la tour en creusant un tunnel' },
+  { nom: 'Giga boost', signe: '🚀', dit: 'à fond, tout droit : un gros choc sur les tours. Amélioré, il traverse le bois' },
   { nom: 'Bouclier', signe: '🛡️', dit: 'une bulle prend les coups à ta place, jusqu’à ce qu’elle casse' },
   { nom: 'Zone de gel', signe: '❄️', dit: 'autour de toi, les ennemis sont figés et les tours gelées cassent bien plus' },
 ] as const;

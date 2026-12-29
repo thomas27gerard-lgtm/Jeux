@@ -56,7 +56,7 @@ import { Panne } from './panne.ts';
 import { Carnage } from './carnage.ts';
 import { chargerArchers, chargerCavaliers } from './cavalier.ts';
 import { Roi } from './roi.ts';
-import { abime, CASSE, cede, combatDe, COUP, force as forceDe, front, MURE, NET, part, reglageDe, restants, souche, sape, SOLIDE, TENDRES, tombent, verser } from './casse.ts';
+import { abime, CASSE, cede, combatDe, COUP, force as forceDe, front, MURE, NET, part, reglageDe, restants, souche, sape, SOLIDE, TENDRES, tombent, traversable, verser } from './casse.ts';
 import { LUEURS, PENCHES } from './penche.ts';
 import { Mures } from './mures.ts';
 import { Simulateur, type Tir } from './simulateur.ts';
@@ -1038,7 +1038,7 @@ const etatTest = (): EtatTest => [triche, offert, optTest, REGLAGE];
 function reglerTest(): void {
   if (!reseau.estHote) return;
   Object.assign(optTest, triche ? (pupitre?.options ?? { intuable: true, points: true }) : { intuable: false, points: false, barre: false });
-  Object.assign(REGLAGE, triche && arene() && pupitre ? pupitre.reglages : NORMAL);
+  Object.assign(REGLAGE, triche && arene() && pupitre ? pupitre.reglages : NORMAL, { boost: triche && pupitre ? pupitre.reglages.boost : 1 });
 }
 function direTest(): void {
   reseau.tous({ t: 'triche', p: partie, tr: etatTest() });
@@ -1755,7 +1755,8 @@ function frapper(coups: Coup[], i: number): void {
     dernierChoc.set(coups[0][0], parc.temps);
     // (Un tunnel, c'est plusieurs coups : une seule figure)
     const finie = coups[0][4] === 1;
-    if (!perce && !(giga && avant < 1.5)) figure('tour', giga || finie ? 'Tour traversée' : 'Tour percutée', giga || finie ? 700 : 400);
+    const perceuse = giga > 0 && gigaDe(AMELIORATIONS.giga).perceBois && traversable(city.fragiles!.get(coups[0][0])!);
+    if (!perce && !(giga && avant < 1.5)) figure('tour', perceuse || finie ? 'Tour traversée' : 'Tour percutée', perceuse || finie ? 700 : 400);
   }
   if (reseau.estHote) return ordonner(coups, i, reseau.id);
   appliquer(coups, false);

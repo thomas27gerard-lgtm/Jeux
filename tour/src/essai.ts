@@ -15,6 +15,7 @@ const CURSEURS: [Exclude<keyof Reglages, 'auto'>, string, string, number, number
   ['vie', 'Vie des ennemis', 'Les prochains à sortir encaissent plus de chocs', 0.5, 5, 0.5, ' ×'],
   ['degats', 'Dégâts des ennemis', 'Ce qu’ils enlèvent à ta voiture', 0, 5, 0.25, ' ×'],
   ['vitesse', 'Vitesse des ennemis', '', 0.25, 2.5, 0.25, ' ×'],
+  ['boost', 'Force du giga boost sur les tours', 'Plus bas : il faut plus de passages', 0.25, 3, 0.25, ' ×'],
   ['pause', 'Pause entre deux vagues', '', 0, 30, 1, ' s'],
 ];
 const ENNEMIS: [Ennemi, string][] = [['archer', 'Archers'], ['porteur', 'Boucliers'], ['cavalier', 'Cavaliers'], ['char', 'Charrettes'], ['costaud', 'Costauds']];
@@ -33,6 +34,7 @@ export interface Faire {
   pleine(): void;
   quitter(): void;
 }
+const curseur = ([k, t, aide, de, a, pas]: (typeof CURSEURS)[number]): string => `<label class="curseur"><span>${t}</span><output></output><input type="range" data-r="${k}" min="${de}" max="${a}" step="${pas}">${aide ? `<small>${aide}</small>` : ''}</label>`;
 /** Le texte à coller dans la conversation. */
 export const enTexte = (r: Reglages): string => `Mes réglages de l’arène\n${CURSEURS.map(([k, , , , , , u]) => `${k} ${beau(r[k])}${u.trim() === 's' ? ' s' : ''}`).join(' | ')} | vagues ${r.auto ? 'automatiques' : 'à la main'}`;
 
@@ -59,14 +61,14 @@ export class Essai {
     r.className = 'cache';
     r.innerHTML = `<header><b>★ Mode test</b><button data-f="cacher" title="Cacher (touche 9)">✕</button></header><div class="corps">
 <div class="onglets"><button data-o="cases">Débloquer</button><button data-o="arene">Arène expert</button></div>
-<div data-page="cases"><section>${OPTIONS.map(([k, t]) => `<label class="case"><input type="checkbox" data-c="${k}"> ${t}</label>`).join('')}<div class="rang"><button data-f="pleine">Remplir ma barre</button></div></section>
+<div data-page="cases"><section>${OPTIONS.map(([k, t]) => `<label class="case"><input type="checkbox" data-c="${k}"> ${t}</label>`).join('')}<div class="rang"><button data-f="pleine">Remplir ma barre</button></div>${CURSEURS.filter(([k]) => k === 'boost').map(curseur).join('')}</section>
 <section><div class="rang"><button class="fort" data-f="tout">Tout débloquer</button><button data-f="rien">Tout bloquer</button></div><div class="liste"></div></section>
 <section><div class="rang"><button data-f="quitter">Quitter le mode test</button></div><small>Tu retrouves ce que tu avais acheté avant.</small></section></div>
 <div data-page="arene"><section><h3>Lancer une vague</h3><label class="case">Vague n° <input type="number" data-n="numero" min="1" max="99" value="1"></label><p class="suivi" data-dit></p>
 <div class="rang"><button class="fort" data-f="vague">Lancer cette vague</button></div><label class="case"><input type="checkbox" data-c="auto"> Les vagues s’enchaînent toutes seules</label></section>
 <section><h3>Faire apparaître devant toi</h3><label class="case">Combien <input type="number" data-n="combien" min="1" max="40" value="5"></label><div class="rang plusieurs">${ENNEMIS.map(([e, t]) => `<button data-e="${e}">${t}</button>`).join('')}</div></section>
 <section><div class="rang plusieurs"><button data-f="arreter">Arrêter les vagues</button><button data-f="enlever">Enlever les ennemis</button><button data-f="relever">Relever les tours</button></div></section>
-<section><h3>Difficulté</h3>${CURSEURS.map(([k, t, aide, de, a, pas]) => `<label class="curseur"><span>${t}</span><output></output><input type="range" data-r="${k}" min="${de}" max="${a}" step="${pas}">${aide ? `<small>${aide}</small>` : ''}</label>`).join('')}<div class="rang"><button data-f="normal">Difficulté normale</button></div></section>
+<section><h3>Difficulté</h3>${CURSEURS.map(curseur).join('')}<div class="rang"><button data-f="normal">Difficulté normale</button></div></section>
 <section><div class="rang"><button class="fort" data-f="copier">Copier mes réglages</button></div><textarea readonly rows="4" aria-label="Mes réglages"></textarea><small>Colle ce texte dans notre conversation, et je le mets dans le jeu.</small></section></div></div>`;
     document.body.append(r);
     for (const e of ['wheel', 'mousedown', 'pointerdown', 'mouseup', 'pointerup']) r.addEventListener(e, (x) => x.stopPropagation(), { passive: true });
