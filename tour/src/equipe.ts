@@ -18,6 +18,19 @@ interface Present {
   online: boolean;
   id: number;
 }
+/** Les trois pouvoirs, chacun pour soi : dans la salle d'attente et en haut du menu B. */
+export function choixPouvoir(): HTMLElement {
+  const l = document.createElement('div');
+  l.className = 'pouvoirs';
+  l.innerHTML = '<p>Ton pouvoir spécial, quand la barre du combo est pleine :</p>' + POUVOIRS.map((p) => `<button type="button" title="${p.dit}"><i>${p.signe}</i>${p.nom}</button>`).join('') + '<small></small>';
+  const montrer = () => {
+    l.querySelectorAll('button').forEach((b, k) => b.classList.toggle('pris', k === pouvoir()));
+    l.querySelector('small')!.textContent = POUVOIRS[pouvoir()].dit;
+  };
+  l.querySelectorAll('button').forEach((b, k) => (b.onclick = () => (b.blur(), choisirPouvoir(k), montrer())));
+  montrer();
+  return l;
+}
 /** La salle d'attente : le code à donner, qui est là, et le bouton de l'hôte. `null` : la partie a commencé. */
 export function salon(q: { code: string; joueurs: Present[]; hote: number; moi: number; niveau: string; go: () => void } | null): void {
   const s = $('salon');
@@ -28,18 +41,7 @@ export function salon(q: { code: string; joueurs: Present[]; hote: number; moi: 
   s.innerHTML = `<h2>${texte(q.niveau)}</h2><p>Donne ce code à tes amis</p><b class="code">${texte(q.code)}</b><ul>${la
     .map((j) => `<li style="--c:${couleurDe(j.slot)}">${texte(j.name)}${j.id === q.hote ? '<small>hôte</small>' : ''}</li>`)
     .join('')}</ul>${q.moi === q.hote ? `<button type="button" id="go">GO ! ${la.length > 1 ? `On est ${la.length}` : 'Partir seul'}</button><p>La partie commence pour tout le monde quand tu appuies.</p>` : '<p class="patiente">L’hôte lance la partie quand tout le monde est là.</p>'}`;
-  if (CHATEAU) {
-    const l = document.createElement('div');
-    l.className = 'pouvoirs';
-    l.innerHTML = '<p>Ton pouvoir, quand la barre du combo est pleine :</p>' + POUVOIRS.map((p, k) => `<button type="button" data-k="${k}" title="${p.dit}"><i>${p.signe}</i>${p.nom}</button>`).join('') + '<small></small>';
-    const montrer = () => {
-      l.querySelectorAll('button').forEach((b, k) => b.classList.toggle('pris', k === pouvoir()));
-      l.querySelector('small')!.textContent = POUVOIRS[pouvoir()].dit;
-    };
-    l.querySelectorAll('button').forEach((b, k) => (b.onclick = () => (b.blur(), choisirPouvoir(k), montrer())));
-    montrer();
-    s.querySelector('ul')!.after(l);
-  }
+  if (CHATEAU) s.querySelector('ul')!.after(choixPouvoir());
   const b = document.getElementById('go');
   if (b) b.onclick = () => (b.blur(), q.go());
 }

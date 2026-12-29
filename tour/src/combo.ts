@@ -103,8 +103,8 @@ export class PanneauCombo {
     (document.getElementById('compteur')?.parentElement ?? document.body).append(this.boite);
   }
   private fige = 0;
-  /** `vu` : au volant d'une voiture. `camp` : on peut changer de pouvoir. */
-  dessiner(c: Combo, dt: number, vu: boolean, camp: boolean): void {
+  /** `vu` : au volant d'une voiture. */
+  dessiner(c: Combo, dt: number, vu: boolean): void {
     this.boite.style.display = vu ? '' : 'none';
     if (!vu) return;
     const serie = this.q('.serie');
@@ -122,11 +122,11 @@ export class PanneauCombo {
       this.q('.temps b').style.width = `${Math.max(0, (100 * c.reste) / c.delai)}%`;
     } else if (!this.fige) serie.classList.remove('la');
     const p = POUVOIRS[choisi];
-    const j = `${c.pleine}|${p.nom}|${camp}`;
+    const j = `${c.pleine}|${p.nom}`;
     if (j !== texte.jauge) {
       texte.jauge = j;
       this.q('.special').classList.toggle('pleine', c.pleine);
-      this.q('.special span').innerHTML = `${p.signe} ${p.nom}${c.pleine ? ' : <kbd>A</kbd> ou <kbd>clic gauche</kbd>' : camp ? ' &nbsp;<kbd>H</kbd> changer' : ''}`;
+      this.q('.special span').innerHTML = `${p.signe} ${p.nom}${c.pleine ? ' : <kbd>A</kbd> ou <kbd>clic gauche</kbd>' : ' &nbsp;<kbd>B</kbd> changer'}`;
     }
     this.q('.special i b').style.width = `${Math.round(c.jauge * 100)}%`;
   }

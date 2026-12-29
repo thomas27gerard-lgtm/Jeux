@@ -12,7 +12,7 @@ import { DUREE, Film } from './film.ts';
 import { CHATEAU, type Etape, type Plan, ESSAI, SIMULATEUR } from './jeu.ts';
 import { Eau } from './eau.ts';
 import { bords, dansLaRiviere, RIVIERE, rive } from './riviere.ts';
-import { achats, acheter, ARBRE, ARTICLES, bloque, BULLDOZER, DEPART, depense, GROS_BULLDOZER, ouvertes, PETIT_MAGASIN, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
+import { achats, acheter, ARBRE, ARTICLES, bloque, BULLDOZER, DEPART, depense, GRANDE_RAMPE, GROS_BULLDOZER, ouvertes, PETIT_MAGASIN, PHASES, prix, remettre, REMORQUES } from './boutique.ts';
 import { BOULET, Boulets } from './boulet.ts';
 import { BOMBE, LAME, LEURRE, NOMS_EQUIPEMENT } from './equipement.ts';
 import { Banniere } from './banniere.ts';
@@ -61,7 +61,7 @@ import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
 import { assoupir } from './regrouper.ts';
 import { fleche, RETOUR, Siege } from './siege.ts';
 import { horloge, ouvrirZone, reglerPlateau, reglerZone, ZONE } from './zone.ts';
-import { Combo, COMBO, choisirPouvoir, PanneauCombo, pouvoir, POUVOIRS } from './combo.ts';
+import { Combo, COMBO, PanneauCombo, pouvoir, POUVOIRS } from './combo.ts';
 import { SPECIAL, Voiture } from './conduite.ts';
 
 const essai = new URLSearchParams(location.search).has('test');
@@ -504,7 +504,8 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   film.vider();
   ARBRE.phase = 1;
   ARBRE.magasin = !ce.plan;
-  ARBRE.etal = ce.plan?.etal ?? PETIT_MAGASIN;
+  // (La rampe améliorée se pose face à la deuxième tour, et le bulldozer a besoin de sa place : sans elles, on ne les vend pas)
+  ARBRE.etal = (ce.plan?.etal ?? PETIT_MAGASIN).filter((k) => !ce.plan || ((k !== GRANDE_RAMPE || ce.plan.tours.length > 1) && (k !== BULLDOZER || !!ce.plan.bulldozer)));
   [quandEtape, quandFilm] = [0, -1];
   [releve, releves] = [0, 2];
   [aCouvert, ditCouvert] = [false, 0];
@@ -583,6 +584,7 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   repos = new Float32Array(city.count);
   poussiereVue = new Float32Array(city.count);
   coupsVus = enVol = avales = offert = 0;
+  debloque = false;
   entres.clear();
   votes.vider();
   combos.vider();
@@ -886,6 +888,41 @@ function basculerTriche(): void {
 function prendreTriche(tr: [boolean, number], muet: boolean): void {
   tricher(tr[0], muet);
   offert = tr[1];
+}
+/** La touche 9, pour essayer : tout le magasin d'un coup, offert, et les barres de pouvoir pleines. Rien n'en est gardé pour le niveau d'après. */
+let debloque = false;
+function demanderTout(): void {
+  if (!siege.actif || fini || salon) return;
+  if (!reseau.estHote) return ui.annoncer('Seul celui qui a créé la partie peut tout débloquer', 2200);
+  reseau.tous({ t: 'tout', p: partie });
+  toutDebloquer();
+}
+/** Le magasin ouvert et les bulldozers au camp, là où ils ont une place. */
+function livrerTout(): void {
+  const { plan } = NIVEAUX[niveau];
+  debloque = true;
+  ARBRE.magasin = true;
+  if (plan?.bulldozer) parc.ouvrir(BULL_I);
+  if (plan?.bulldozer2 && ARBRE.etal.includes(GROS_BULLDOZER)) parc.ouvrir(GROS_BULL_I);
+}
+function toutDebloquer(): void {
+  livrerTout();
+  for (const k of [BULLDOZER, ...ARBRE.etal]) {
+    if (ARTICLES[k].sansFin) continue;
+    for (let p = prix(k); p !== null; p = prix(k)) {
+      offert += p;
+      acheter(k, parc);
+    }
+  }
+  labo.allumees.value = 1;
+  combo.jauge = 1;
+  remplie = true;
+  sons.caisse();
+  sons.barrePleine();
+  if (monEngin >= 0) placesChangees();
+  ui.aide(monEngin, jeConduis());
+  ui.gros('TOUT DÉBLOQUÉ');
+  ui.annoncer('Tous les achats sont offerts, et ta barre spéciale est pleine', 3000);
 }
 /** Le siège avance : les tours d'abord, puis le donjon, puis le roi. `muet` : on rattrape une partie en cours. */
 function progres(muet = false): void {
@@ -1755,6 +1792,7 @@ function etatComplet(): Message {
     ph: ARBRE.phase,
     ch: parc.chaines,
     tr: [triche, offert],
+    db: debloque,
     // (Seulement ce qui est abîmé : le bâtiment, puis section et niveau)
     bois: [...(city.fragiles ?? [])].map(([i, f]) => [i, ...[...f.niveaux].flatMap((n, s) => (n ? [s, n] : []))]).filter((l) => l.length > 1),
   };
@@ -1794,6 +1832,7 @@ function prendreEtat(m: Message): void {
   conducteurs = m.k;
   places = new Map(m.s);
   passerPhase(m.ph, true);
+  if (m.db) livrerTout();
   for (const [k, [x, y, z, cap]] of (m.r as number[][]).entries()) parc.rampes[k].place(x, y, cap, z);
   for (const e of m.e as Pose[]) if (neuf || !maitre(e.i)) parc.recevoir(e, neuf);
   placesChangees();
@@ -1890,6 +1929,7 @@ reseau.recu = (m) => {
     partir();
   } else if (m.t === 'votes') prendreVotes(m.v, m.g);
   else if (m.t === 'triche') prendreTriche(m.tr, false);
+  else if (m.t === 'tout') toutDebloquer();
   else if (m.t === 'phase') passerPhase(m.n);
   else if (m.t === 'boulet') boulets.lancer(m.k, m.at);
   else if (m.t === 'boum') exploser(m.i);
@@ -2227,7 +2267,7 @@ function finir(st?: ReturnType<Stats['bilan']>): void {
   document.exitPointerLock?.();
   const s = Math.round((performance.now() - debutPartie) / 1000);
   const record = ui.reussi(niveau, s);
-  if (CHATEAU && reseau.estHote && !triche && !NIVEAUX[niveau].plan?.essai) garderAcquis();
+  if (CHATEAU && reseau.estHote && !triche && !debloque && !NIVEAUX[niveau].plan?.essai) garderAcquis();
   ui.ouvrirBoutique(0, false);
   const dernierNiveau = CHATEAU && (niveau === NIVEAUX.length - 1 || !!NIVEAUX[niveau + 1].plan?.essai);
   film.vider();
@@ -2277,7 +2317,12 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   touches.add(e.code);
   if (/^(Key[ZQSDWAR]|Arrow)/.test(e.code)) tirFini();
-  if (e.code === 'Numpad9') return basculerTriche();
+  if (e.code === 'Numpad9') {
+    basculerTriche();
+    if (CHATEAU && triche) demanderTout();
+    return;
+  }
+  if (e.code === 'Digit9' && CHATEAU && !SIMULATEUR) return demanderTout();
   const chiffre = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
   if (e.code === 'KeyV' && monEngin >= 0) {
     // Le bulldozer a aussi ses vues de côté
@@ -2302,7 +2347,8 @@ addEventListener('keydown', (e) => {
   if (chiffre && CHATEAU && !triche && !SIMULATEUR) return ui.annoncer('Pour changer d’engin : descends avec E, cours jusqu’à l’autre, et remonte avec E', 2800);
   if (chiffre && rangsDesEngins()[+chiffre[1] - 1] !== undefined) demanderPlace(rangsDesEngins()[+chiffre[1] - 1]);
   if (e.code === 'KeyB' && siege.actif && !fini && !salon) {
-    if (ARBRE.magasin) {
+    // (Au château, on y choisit aussi son pouvoir : il s'ouvre même avant le magasin)
+    if (ARBRE.magasin || CHATEAU) {
       ui.ouvrirBoutique(monOr());
       dessinerVotes();
     }
@@ -2328,12 +2374,6 @@ addEventListener('keydown', (e) => {
   if (!jeConduis()) return;
   if (e.code === 'KeyZ') demanderSaut();
   if (e.code === 'KeyQ') demanderSpecial();
-  if (e.code === 'KeyH' && CHATEAU && monEngin < VOITURES) {
-    if (!parc.auCamp(monEngin)) return ui.annoncer('On change de pouvoir au camp, là où tu pars', 1800);
-    choisirPouvoir(pouvoir() + 1);
-    const p = POUVOIRS[pouvoir()];
-    ui.annoncer(`${p.signe} ${p.nom} : ${p.dit}`, 2400);
-  }
   if (e.code === 'KeyR' && monEngin !== GRUE_I) parc.auDepart(monEngin);
   if (e.code === 'KeyX' && siege.actif && monEngin >= 0 && monEngin < VOITURES && !salon) MECA.chaine ? jeConduis() && demanderChaine() : changerEquipement();
   if (e.code === 'KeyP' && CHATEAU && achats[REMORQUES] && !fini && !salon) demanderRappel();
@@ -3039,7 +3079,7 @@ function menerCombo(dt: number): void {
       remplie = combo.pleine;
     }
   } else combo.perdre();
-  panneau?.dessiner(combo, dt, auVolant && !film.quoi, auVolant && parc.auCamp(monEngin));
+  panneau?.dessiner(combo, dt, auVolant && !film.quoi);
 }
 let remplie = false;
 const sautsVus = Array.from({ length: VOITURES }, () => ({ salto: 0 }));

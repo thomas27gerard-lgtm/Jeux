@@ -285,11 +285,6 @@ export class Parc {
     this.slotsObstacles = blocs.map((o) => physics.vehicle(o.taille, [o.x, o.y, o.taille[2] / 2]));
     for (const t of this.traces) t.clear();
   }
-  /** Tout près de son départ : au camp. */
-  auCamp(i: number): boolean {
-    const d = DEPARTS[i];
-    return !!d && Math.hypot(this.tous[i].position.x - d[0], this.tous[i].position.y - d[1]) < 35;
-  }
   auDepart(i: number): void {
     // (Pas de voiture-bélier ailleurs qu'au château)
     const absent = i < ENGINS && !this.existe(i);

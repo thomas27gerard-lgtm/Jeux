@@ -4,6 +4,7 @@ import { type Ambiance, QUALITES } from './ambiance.ts';
 import { eclaboussure } from './carnage.ts';
 import { NIVEAUX } from './carte.ts';
 import { MECA } from './deux.ts';
+import { choixPouvoir } from './equipe.ts';
 import { dessinerGivre } from './effets.ts';
 import { CHATEAU, EN_CHANTIER } from './jeu.ts';
 import { AMELIORATIONS, ENGINS, GENRES, NOMS, VOITURES } from './parc.ts';
@@ -23,6 +24,8 @@ const texte = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`
 export class Interface {
   private minuteur = 0;
   private dernier = new Map<string, string>();
+  /** Le niveau où on joue. */
+  private enCours = 0;
   /** Le niveau choisi au menu. */
   niveau = 0;
   constructor() {
@@ -214,7 +217,13 @@ export class Interface {
   ouvrirBoutique(or: number, ouvre = !this.boutique): void {
     $('boutique').classList.toggle('cache', !ouvre);
     if (!ouvre) this.apercu(null);
-    if (ouvre) document.exitPointerLock?.(), this.etal(or);
+    if (!ouvre) return;
+    document.exitPointerLock?.();
+    this.etal(or);
+    if (CHATEAU) {
+      document.querySelector('#boutique .pouvoirs')?.remove();
+      document.querySelector('#boutique h2')!.after(choixPouvoir());
+    }
   }
   /** L'arbre : une colonne par phase, les cases reliées ; fermée tant que sa phase n'est pas atteinte. */
   private etal(or: number): void {
@@ -222,6 +231,9 @@ export class Interface {
     const cle = `${achats}|${ARBRE.phase}|${ARBRE.magasin}|${ARTICLES.map((_, k) => (prix(k) ?? 1e9) <= or)}`;
     if (this.dernier.get('etal') === cle) return;
     this.dernier.set('etal', cle);
+    // (Magasin encore fermé : il ne reste que le choix du pouvoir)
+    $('articles').classList.toggle('cache', !ARBRE.magasin);
+    if (CHATEAU) document.querySelector('#boutique > p')!.textContent = ARBRE.magasin ? 'Pousse les débris des tours dans le trou : un cube, un point.' : NIVEAUX[this.enCours].plan?.trou ? 'Les articles arrivent quand la première tour est tombée.' : 'Rien à acheter dans ce niveau.';
     $('articles').innerHTML =
       rangees()
         .map((cases, c) => {
@@ -301,6 +313,7 @@ export class Interface {
     $('braise').style.opacity = feu > 0 ? String(Math.min(1, feu) * (0.62 + 0.2 * Math.sin(t * 17) + 0.18 * Math.sin(t * 41))) : '0';
   }
   partie(code: string, joueurs: { name: string; online: boolean }[], niveau: number, hote: boolean, triche: boolean): void {
+    this.enCours = niveau;
     const n = `<br><small>${NIVEAUX[niveau].plan?.essai ? '' : `Niveau ${niveau + 1} : `}${NIVEAUX[niveau].nom}${hote ? '<br><kbd>N</kbd> changer de niveau' : ''}</small>${triche ? '<br><strong class="triche">★ Mode triche</strong>' : ''}`;
     const noms = joueurs.map((j) => texte(j.name) + (j.online ? '' : ' (déconnecté)')).join('<br>');
     this.mettre('partie', (code ? `Code <b>${texte(code)}</b><br>${noms}` : 'Partie solo') + n);
