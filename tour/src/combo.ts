@@ -126,7 +126,7 @@ export class PanneauCombo {
     if (j !== texte.jauge) {
       texte.jauge = j;
       this.q('.special').classList.toggle('pleine', c.pleine);
-      this.q('.special span').innerHTML = `${p.signe} ${p.nom}${c.pleine ? ' : <kbd>Maj</kbd>' : camp ? ' &nbsp;<kbd>H</kbd> changer' : ''}`;
+      this.q('.special span').innerHTML = `${p.signe} ${p.nom}${c.pleine ? ' : <kbd>A</kbd> ou <kbd>clic gauche</kbd>' : camp ? ' &nbsp;<kbd>H</kbd> changer' : ''}`;
     }
     this.q('.special i b').style.width = `${Math.round(c.jauge * 100)}%`;
   }
