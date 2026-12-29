@@ -46,6 +46,15 @@ export const NITRO = { poussee: [0, 9, 13], duree: [0, 1.3, 2.2], recharge: 7 } 
  */
 export const DERAPAGE = { paliers: [0.7, 1.5, 2.5], duree: [0.5, 0.85, 1.3], poussee: [9, 14, 17], plafond: 44, mou: 0.4, appui: 0.3, repos: 0.35, rate: 0.9, angle: [0.36, 0.52, 0.68], vire: [0.22, 0.72, 1.3] } as const;
 export const ELAN = 13;
+/** Le petit saut (touche A) : l'élan vers le haut (m/s), et au sol, avant de resauter (s). */
+export const SAUT = { haut: 4.9, repos: 0.45 } as const;
+/**
+ * Les pouvoirs de la barre spéciale. Le salto : un tour (s), l'élan vers le haut, vers l'avant et de côté (m/s). La visée :
+ * le temps pour choisir (s), à quelle allure elle tourne (rad/s), et l'allure au départ (m/s). Le giga boost : combien de
+ * temps (s), sa poussée (m/s²). `plafond` : l'allure qu'aucun ne dépasse (m/s).
+ */
+export const SPECIAL = { duree: 0.62, haut: 5.6, avant: 18, cote: 13, viser: 3, tourne: 2.4, depart: 42, giga: 1.5, apresVisee: 1, poussee: 48, plafond: 54 } as const;
+
 /** Les propulseurs d'air : ce que donne une bouffée (m/s), le temps entre deux (s), combien par saut. */
 export const JET = { cote: 2.1, haut: 1.7, repos: 0.24, combien: 10 } as const;
 
@@ -318,6 +327,17 @@ export class Voiture {
   }
   turbo = 0;
   niveauTurbo = 0;
+  /** Le pouvoir en cours : 0 aucun, 1 salto avant, 2 arrière, 3 à gauche, 4 à droite, 7 elle vise, 8 giga boost ; un court instant, 5 : elle saute. */
+  salto = 0;
+  private saltoReste = 0;
+  /** Ce qu'il reste à viser, et de giga boost (s). */
+  vise = 0;
+  giga = 0;
+  /** Depuis quand elle a sauté (s) ; avant de resauter (s) ; son salto a déjà cogné ; il est fini depuis (s) ; les appuis déjà vus. */
+  private readonly bondir = { depuis: 99, dusol: false, repos: 0, touche: false, fini: 99, saut: undefined as number | undefined, special: undefined as number | undefined, tenu: 0 };
+  /** Pour l'œil seulement : le salto dessiné (lequel, où il en est de 0 à 1), et de combien il la soulève (m). */
+  readonly tour = { quoi: 0, u: 0 };
+  leve = 0;
   /** Prise dans la glace : 0 (non) à 1 (elle se traîne). */
   gel = 0;
   /** Sur la rampe vrillée : laquelle, où (m), à quelle allure (m/s). */
@@ -384,7 +404,9 @@ export class Voiture {
     b.force.setZero();
     b.torque.setZero();
     this.controle.reset();
-    this.cogne = this.derive = 0;
+    this.cogne = this.derive = this.salto = this.saltoReste = this.vise = this.giga = 0;
+    Object.assign(this.bondir, { depuis: 99, dusol: false, repos: 0, touche: false, fini: 99 });
+    this.tour.quoi = 0;
     this.ruban = null;
     this.lire();
     this.avant.copy(this.position);
@@ -425,6 +447,8 @@ export class Voiture {
     this.ecrire();
     const b = this.corps;
     if (this.vriller(dt, k)) return;
+    if (this.viser(dt, k)) return;
+    this.tournoyer(dt);
     // Engagée sur une rampe, seules ses roues la touchent ; par le côté ou par derrière, c'est un mur
     const loin = new THREE.Vector3(this.position.x + this.velocity.x * 0.05, this.position.y + this.velocity.y * 0.05, this.position.z);
     const etait = this.engagee;
@@ -580,6 +604,133 @@ export class Voiture {
     if (fin) this.ruban = null;
     return true;
   }
+  /** La touche de saut (`appuis` : combien de fois, en tout). Rend 1 : elle saute, -1 : interdit ici, 0 : rien. */
+  sauter(dt: number, appuis: number | undefined, interdit: () => boolean): number {
+    const s = this.bondir;
+    const appui = appuis !== undefined && s.saut !== undefined && appuis > s.saut;
+    s.saut = appuis;
+    s.depuis += dt;
+    s.fini += dt;
+    s.repos = Math.max(0, s.repos - dt);
+    if (this.auSol && s.dusol && s.depuis > 0.15) {
+      s.repos = SAUT.repos;
+      s.dusol = false;
+    }
+    if (!appui || !this.auSol || s.depuis < 0.15 || s.repos || this.engagee || !this.peutBondir) return 0;
+    if (interdit()) return -1;
+    this.ecrire();
+    const v = this.corps.velocity;
+    v.y = Math.max(0, v.y) + SAUT.haut;
+    s.depuis = 0;
+    s.dusol = true;
+    [this.salto, this.saltoReste] = [5, 0.15];
+    this.lire();
+    return 1;
+  }
+  get peutBondir(): boolean {
+    return !this.renversee && !this.ruban && this.gel <= 0.5 && !this.vise;
+  }
+  /**
+   * La touche du pouvoir (`appuis` : combien de fois en tout, `tenue` : encore enfoncée). `quoi` : 0 salto, 1 visée, 2 giga
+   * boost. Pendant la visée, on part en lâchant la touche si on l'a gardée, sinon en rappuyant. Rend vrai s'il démarre.
+   */
+  special(dt: number, k: Pilotage, appuis: number | undefined, tenue: boolean, quoi: number): boolean {
+    const s = this.bondir;
+    const appui = appuis !== undefined && s.special !== undefined && appuis > s.special;
+    s.special = appuis;
+    if (this.vise) {
+      const long = s.tenu > 0.3;
+      s.tenu = tenue && s.tenu >= 0 ? s.tenu + dt : long ? s.tenu : -1;
+      this.vise = Math.max(0, this.vise - dt);
+      if (appui || !this.vise || (long && !tenue) || appuis === undefined) this.partir();
+      return false;
+    }
+    if (!appui || !this.peutBondir) return false;
+    this.ecrire();
+    const v = this.corps.velocity;
+    if (quoi === 1) {
+      this.vise = SPECIAL.viser;
+      s.tenu = 0;
+      this.salto = 7;
+      this.saltoReste = this.giga = this.turbo = this.niveauTurbo = 0;
+      this.kart = this.charge = this.etincelle = 0;
+      return true;
+    }
+    if (quoi === 2) {
+      this.giga = SPECIAL.giga;
+      this.salto = 8;
+      return true;
+    }
+    s.touche = false;
+    // (Sans rien tenir, il part vers l'avant)
+    this.salto = k.tourne > 0.3 ? 3 : k.tourne < -0.3 ? 4 : k.gaz < 0 ? 2 : 1;
+    this.saltoReste = SPECIAL.duree;
+    const [fx, fy] = [Math.cos(this.heading), Math.sin(this.heading)];
+    if (this.salto > 2) {
+      const c = this.salto === 3 ? SPECIAL.cote : -SPECIAL.cote;
+      v.x += fx * c;
+      v.z -= fy * c;
+    } else {
+      const sens = this.salto === 1 ? 1 : -1;
+      const va = (v.z * fx + v.x * fy) * sens;
+      const plus = Math.max(0, Math.min(SPECIAL.avant, SPECIAL.plafond - va)) * sens;
+      v.x += fy * plus;
+      v.z += fx * plus;
+    }
+    v.y = Math.max(v.y, this.auSol && !this.engagee ? SPECIAL.haut : 3);
+    s.depuis = 0;
+    this.lire();
+    return true;
+  }
+  /** Fin de la visée : elle part d'un coup, là où pointe son nez. */
+  private partir(): void {
+    this.vise = 0;
+    this.giga = SPECIAL.apresVisee;
+    this.salto = 8;
+    this.ecrire();
+    const f = this.forward;
+    this.corps.velocity.set(f.y * SPECIAL.depart, 0.6, f.x * SPECIAL.depart);
+    this.lire();
+  }
+  /** Elle vise : rien ne la bouge, même en l'air ; le volant la fait pivoter sur place. Rend vrai tant que ça dure. */
+  private viser(dt: number, k: Pilotage): boolean {
+    if (!this.vise) return false;
+    const b = this.corps;
+    b.quaternion.copy(new CANNON.Quaternion().setFromAxisAngle(new CANNON.Vec3(0, 1, 0), k.tourne * SPECIAL.tourne * dt).mult(b.quaternion));
+    b.velocity.setZero();
+    b.angularVelocity.setZero();
+    b.force.setZero();
+    b.position.y += 9.82 * dt * dt;
+    return true;
+  }
+  /** Pendant le salto, sa caisse reste à plat (le tour n'est que dessiné) ; et le giga boost pousse. */
+  private tournoyer(dt: number): void {
+    const b = this.corps;
+    if (this.giga) {
+      this.giga = Math.max(0, this.giga - dt);
+      const f = this.forward;
+      const pousse = SPECIAL.poussee * Math.max(0, Math.min(1, (SPECIAL.plafond - this.velocity.length()) / 5)) * dt;
+      b.velocity.x += f.y * pousse;
+      b.velocity.z += f.x * pousse;
+    }
+    if (this.saltoReste) {
+      this.saltoReste = Math.max(0, this.saltoReste - dt);
+      if (this.salto < 5) {
+        const plat = new CANNON.Quaternion().setFromAxisAngle(new CANNON.Vec3(0, 1, 0), this.heading);
+        b.quaternion.slerp(plat, 1 - Math.exp(-dt * 12), b.quaternion);
+        b.angularVelocity.set(0, b.angularVelocity.y * Math.exp(-dt * 6), 0);
+        if (!this.saltoReste) this.bondir.fini = 0;
+      }
+    }
+    if (!this.saltoReste) this.salto = this.giga ? 8 : 0;
+  }
+  /** Elle tape en plein salto (ou juste après) : une seule fois par salto. */
+  taperEnSalto(): boolean {
+    const s = this.bondir;
+    const oui = !s.touche && ((this.salto > 0 && this.salto < 5) || s.fini < 0.25);
+    s.touche = true;
+    return oui;
+  }
   /** Une bouffée des propulseurs d'air, en plein saut : de côté (1 : à gauche) ou en hauteur (1 : vers le haut). */
   bouffee(cote: number, haut: number): void {
     const [c, s] = [Math.cos(this.heading), Math.sin(this.heading)];
@@ -677,6 +828,8 @@ export class Voiture {
   }
   /** Freinée net par un mur : retour là où elle était, avec un petit rebond. */
   bloquer(p: THREE.Vector3, rebond: number): void {
+    this.bondir.touche = true;
+    this.giga = 0;
     const b = this.corps;
     b.position.copy(versCannon({ x: p.x, y: p.y, z: p.z + ASSIETTE }));
     b.velocity.scale(-rebond, b.velocity);
@@ -685,6 +838,8 @@ export class Voiture {
   }
   /** Elle a tapé dans du dur : renvoyée en arrière, le nez qui se lève un peu, puis elle retombe. */
   rebondir(p: THREE.Vector3): void {
+    this.bondir.touche = true;
+    this.giga = 0;
     const b = this.corps;
     b.position.copy(versCannon({ x: p.x, y: p.y, z: p.z + ASSIETTE }));
     const v = Math.hypot(b.velocity.x, b.velocity.z);
@@ -721,6 +876,21 @@ export class Voiture {
     this.object.position.z += ASSIETTE;
     this.object.quaternion.slerpQuaternions(this.qAvant, this.q, alpha);
     if (this.bond > 0) this.object.position.z += 0.34 * Math.sin(Math.PI * this.bond);
+    this.leve = 0;
+    const { quoi, u } = this.tour;
+    if (quoi) {
+      // (De l'intérieur, juste un coup de tangage : un tour complet donnerait mal au cœur)
+      const a = this.dansLaVoiture ? 0.22 * Math.sin(Math.PI * u) : 2 * Math.PI * (u * u * (3 - 2 * u) * 0.5 + u * 0.5);
+      const axe = quoi < 3 ? new THREE.Vector3(0, quoi === 1 ? 1 : -1, 0) : new THREE.Vector3(quoi === 3 ? -1 : 1, 0, 0);
+      const milieu = new THREE.Vector3(0, 0, 0.35);
+      const p = this.object.position;
+      p.add(milieu.clone().applyQuaternion(this.object.quaternion));
+      this.object.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axe, a));
+      p.sub(milieu.applyQuaternion(this.object.quaternion));
+      // Debout sur le nez, elle ne rentre pas dans le sol
+      if (!this.dansLaVoiture) this.leve = Math.max(0, Math.abs(Math.sin(a)) * (quoi < 3 ? 2.15 : 1) - Math.max(0, this.position.z) - 0.25);
+      p.z += this.leve;
+    }
     if (this.couche) this.object.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.couche));
     this.mesh.animer(this.roll, this.steer, this.revs, this.freine, this.gear < 0);
     // (La petite nitro du château sort des pots : pas de fusée sur le toit)

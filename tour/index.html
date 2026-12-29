@@ -269,6 +269,11 @@
       #salon ul { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 6px; }
       #salon li { padding: 8px 12px; border-radius: 9px; background: rgba(255,255,255,.08); border-left: 6px solid var(--c); text-align: left; font-weight: 700; }
       #salon li small { float: right; font-weight: 400; opacity: .7; }
+      #salon .pouvoirs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 18px; }
+      #salon .pouvoirs p, #salon .pouvoirs small { grid-column: 1 / -1; margin: 0; font-size: 13px; opacity: .8; }
+      #salon .pouvoirs button { font: inherit; font-size: 14px; font-weight: 700; padding: 8px 4px; border-radius: 10px; border: 2px solid transparent; background: rgba(255,255,255,.1); color: inherit; cursor: pointer; }
+      #salon .pouvoirs button.pris { border-color: #b87bff; background: rgba(176,75,255,.3); }
+      #salon .pouvoirs i { display: block; font-style: normal; font-size: 24px; }
       #salon #go { width: 100%; font-size: 26px; padding: 16px; margin-bottom: 10px; background: #58d468; color: #06240c; }
       .votants { position: relative; grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
       .votants span { background: var(--c); color: #111; font-weight: 800; font-size: 13px; padding: 3px 10px; border-radius: 20px; text-shadow: none; }

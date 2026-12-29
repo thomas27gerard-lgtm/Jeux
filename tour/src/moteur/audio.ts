@@ -404,6 +404,72 @@ export class Sounds {
     if (niveau > 2) this.cloche(f * 1.5, 0.1 * near, t + 0.165, 0.75);
     this.hiss((0.05 + 0.025 * niveau) * near, 3000, 0.07 + 0.03 * niveau);
   }
+  /** Elle saute : un « hop » de ressorts. */
+  sauter(distance: number): void {
+    const near = 1.3 / (1 + distance / 14);
+    const h = [0.9, 1, 1.1][this.varier('sauter', 3)];
+    this.tone(0.16 * near, 130 * h, 330 * h, 0.13, 'triangle');
+    this.rumble(0.25 * near, 700 * h, 220, 0.14);
+  }
+  /** Le salto : l'air qui siffle, d'un côté puis de l'autre du tour. */
+  salto(distance: number): void {
+    const near = 1.4 / (1 + distance / 14);
+    const h = [0.88, 1, 1.12][this.varier('salto', 3)];
+    this.swoosh(0.34 * near, 380 * h, 1500 * h, 0.3);
+    this.rumble(0.3 * near, 1400 * h, 300, 0.4);
+    this.tone(0.07 * near, 220 * h, 480 * h, 0.3, 'triangle');
+  }
+  /** Une tour touchée en plein salto : un gros coup grave, et deux notes qui brillent. */
+  coupSalto(): void {
+    if (!this.ctx) return;
+    const h = [0.94, 1, 1.06][this.varier('coupSalto', 3)];
+    this.tone(0.6, 120 * h, 34, 0.5, 'sine');
+    this.rumble(0.8, 2200 * h, 90, 0.6);
+    this.cloche(784 * h, 0.2, this.ctx.currentTime + 0.05, 0.5);
+    this.cloche(1175 * h, 0.2, this.ctx.currentTime + 0.13, 0.7);
+  }
+  /** Elle s'arrête net et vise : tout se tend, un souffle aspiré et une note qui monte. */
+  viser(distance: number): void {
+    const near = 1.3 / (1 + distance / 14);
+    const h = [0.92, 1, 1.09][this.varier('viser', 3)];
+    this.rumble(0.35 * near, 900 * h, 120, 0.25);
+    this.swoosh(0.2 * near, 1400 * h, 300 * h, 0.4);
+    this.tone(0.07 * near, 110 * h, 440 * h, 2.6, 'triangle', 0.1);
+  }
+  /** Le giga boost : une détonation, puis un long souffle. */
+  giga(distance: number): void {
+    const near = 1.5 / (1 + distance / 20);
+    const h = [0.9, 1, 1.1][this.varier('giga', 3)];
+    this.tone(0.5 * near, 130 * h, 32, 0.5, 'sine');
+    this.rumble(0.75 * near, 3600 * h, 140, 2.2);
+    this.swoosh(0.5 * near, 380 * h, 2300 * h, 0.8);
+    this.tone(0.08 * near, 120 * h, 620 * h, 1.1, 'sawtooth');
+  }
+  /** Une figure de plus dans la série : la note monte avec le multiplicateur. */
+  figure(multi: number): void {
+    if (!this.ctx) return;
+    const gamme = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26];
+    const f = 440 * 2 ** (gamme[Math.min(12, multi) - 1] / 12) * [0.994, 1, 1.006][this.varier('figure', 3)];
+    this.cloche(f, 0.13, this.ctx.currentTime, 0.3);
+    this.tone(0.06, f / 2, f / 2, 0.09, 'triangle');
+  }
+  /** La série est gagnée : un accord, plus riche quand elle vaut cher (1 : toute la barre). */
+  encaisser(part: number): void {
+    if (!this.ctx) return;
+    const f = [523, 587, 494][this.varier('encaisser', 3)];
+    [1, 1.26, 1.5, 2].slice(0, part > 0.4 ? 4 : part > 0.12 ? 3 : 2).forEach((r, k) => this.cloche(f * r, 0.12, this.ctx!.currentTime + 0.06 * k, 0.6));
+  }
+  serieRatee(): void {
+    const h = [0.93, 1, 1.07][this.varier('serieRatee', 3)];
+    this.tone(0.12, 330 * h, 160 * h, 0.28, 'triangle');
+    this.tone(0.1, 247 * h, 98 * h, 0.4, 'triangle', 0.16);
+  }
+  barrePleine(): void {
+    if (!this.ctx) return;
+    const h = [0.944, 1, 1.06][this.varier('barrePleine', 3)];
+    [523, 659, 784, 1047].forEach((f, k) => this.cloche(f * h, 0.16, this.ctx!.currentTime + 0.35 + 0.08 * k, 0.8));
+    this.swoosh(0.2, 300, 1800, 0.6);
+  }
   /** Lâché trop tôt, ou perdu contre un mur : ça retombe en « pfft ». */
   rate(distance: number): void {
     const near = 2.2 / (1 + distance / 14);

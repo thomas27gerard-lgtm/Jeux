@@ -10,7 +10,7 @@ import { AMELIORATIONS, ENGINS, GENRES, NOMS, VOITURES } from './parc.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const AIDES = {
-  voiture: `<kbd>ZQSD</kbd> conduire &nbsp;<kbd>Espace</kbd> ${CHATEAU ? '(maintenu en tournant) déraper, puis lâche : turbo' : 'frein à main'} &nbsp;<kbd>Maj</kbd> roquette &nbsp;<kbd>R</kbd> retour au départ`,
+  voiture: `<kbd>ZQSD</kbd> conduire &nbsp;<kbd>Espace</kbd> ${CHATEAU ? '(maintenu en tournant) déraper, puis lâche : turbo &nbsp;<kbd>A</kbd> sauter &nbsp;<kbd>W</kbd> pouvoir spécial, barre pleine' : 'frein à main'} &nbsp;<kbd>Maj</kbd> roquette &nbsp;<kbd>R</kbd> retour au départ`,
   grue: '<kbd>ZQSD</kbd> rouler &nbsp;<kbd>←→</kbd> tourner la flèche &nbsp;<kbd>↑↓</kbd> allonger &nbsp;<kbd>Espace</kbd> prendre ou poser une rampe &nbsp;<kbd>A</kbd><kbd>R</kbd> tourner la rampe',
   bull: '<kbd>ZQSD</kbd> pousser les blocs dans le trou &nbsp;<kbd>↑↓</kbd> lame &nbsp;<kbd>Maj</kbd> plus vite &nbsp;<kbd>R</kbd> retour au départ',
   belier: '<kbd>ZQSD</kbd> avancer (très lentement) &nbsp; fonce dans la porte : le tronc l’enfonce &nbsp;<kbd>R</kbd> retour au camp',

@@ -54,6 +54,12 @@ export interface Commandes {
   tourne: number;
   frein: boolean;
   boost: boolean;
+  /** Combien de fois la touche de saut a servi (château). */
+  saut?: number;
+  /** Le pouvoir spécial : combien de fois sa touche a servi, si elle est tenue, et lequel (0 à 2). */
+  special?: number;
+  tenue?: boolean;
+  pouvoir?: number;
   a: number;
   b: number;
   cap?: number;
@@ -77,6 +83,12 @@ export interface Monde {
   heurt(i: number, at: THREE.Vector3, vitesse: number, passe: boolean, quoi?: Matiere): void;
   /** Elle décolle de la mini-rampe d'une remorque. */
   tremplin(i: number): void;
+  /** Elle voulait sauter par-dessus la rivière sans rampe. */
+  tropLarge(i: number): void;
+  /** Son pouvoir spécial démarre. */
+  special(i: number): void;
+  /** Elle a tapé une tour en plein salto. */
+  salto(i: number, at: THREE.Vector3): void;
   /** Un joueur donne une bouffée de propulseur (0 gauche, 1 droite, 2 haut, 3 bas). */
   jet(i: number, sens: number): void;
   /** Trop lente contre la pierre : elle ne l'abîme pas. */
@@ -272,6 +284,11 @@ export class Parc {
     this.obstacles.poser(blocs);
     this.slotsObstacles = blocs.map((o) => physics.vehicle(o.taille, [o.x, o.y, o.taille[2] / 2]));
     for (const t of this.traces) t.clear();
+  }
+  /** Tout près de son départ : au camp. */
+  auCamp(i: number): boolean {
+    const d = DEPARTS[i];
+    return !!d && Math.hypot(this.tous[i].position.x - d[0], this.tous[i].position.y - d[1]) < 35;
   }
   auDepart(i: number): void {
     // (Pas de voiture-bélier ailleurs qu'au château)
@@ -582,6 +599,14 @@ export class Parc {
     // Garée et vide, elle ne coûte rien
     e.garee = !conduite && !k.gaz && c.auSol && vite < 0.15 && e.degage <= 0 && c.position.z < 0.3 ? e.garee + dt : 0;
     if (e.garee > 1.5 && !dansLeTrou(c.position.x, c.position.y, 2)) return;
+    if (CHATEAU) {
+      // La rivière se passe par la rampe, pas d'un saut
+      const alEau = () => RIVIERE.actif && [0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.5].some((t) => dansLaRiviere(c.position.x + c.velocity.x * t, c.position.y + c.velocity.y * t));
+      const libre = conduite && e.degage <= 0;
+      if (c.sauter(dt, libre ? k.saut : undefined, alEau) < 0) this.monde.tropLarge(i);
+      if (c.special(dt, k, libre ? k.special : undefined, !!k.tenue, k.pouvoir ?? 0)) this.monde.special(i);
+      if (c.vise) e.fige = e.garee = 0;
+    }
     if (AMELIORATIONS.air) this.propulser(i, c, e, k);
     const n = Math.max(1, Math.min(6, Math.ceil((vite * dt) / 0.35)));
     const h = dt / n;
@@ -621,7 +646,7 @@ export class Parc {
     if (DEHORS) this.debloquer(i, c, e, dt, k);
     // Les rampes qui sortent du château lancent toutes seules : même sans élan, on passe la muraille
     const { sous } = this.circuits[i];
-    if (CHATEAU && c.surRampe && k.gaz > 0 && sous && this.rampes.indexOf(sous) > 4 && Math.cos(c.heading - sous.heading) > 0.8) {
+    if (CHATEAU && c.surRampe && !c.vise && k.gaz > 0 && sous && this.rampes.indexOf(sous) > 4 && Math.cos(c.heading - sous.heading) > 0.8) {
       const f = c.forward;
       const v = c.speed;
       if (v < 15) c.lancer(c.velocity.x + f.x * Math.min(15 - v, 45 * dt), c.velocity.y + f.y * Math.min(15 - v, 45 * dt), c.vz);
@@ -704,7 +729,7 @@ export class Parc {
   /** Gaz ouverts et elle n'avance pas : une poussée dans l'autre sens, puis, si rien n'y fait, elle est reposée un peu en arrière. */
   private debloquer(i: number, c: Voiture, e: Etat, dt: number, k: Commandes): void {
     const { x, y } = c.position;
-    if (!k.gaz || k.frein || e.gel > 0.5 || Math.hypot(x - e.figeX, y - e.figeY) > 0.9) {
+    if (!k.gaz || k.frein || c.vise || e.gel > 0.5 || Math.hypot(x - e.figeX, y - e.figeY) > 0.9) {
       e.fige = 0;
       [e.figeX, e.figeY] = [x, y];
       return;
@@ -823,7 +848,9 @@ export class Parc {
       return true;
     }
     const r = reglageDe(f);
-    const { nets, voisins } = front(f, nez.toArray(), Math.round(r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10)));
+    const salto = c.taperEnSalto();
+    const { nets, voisins } = front(f, nez.toArray(), Math.round(r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10) + (salto ? r.blocs * 0.6 : 0)));
+    if (salto) this.monde.salto(i, nez);
     this.monde.frapper([...nets.map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.map((s): Coup => [t, s, 0, r.autour * COUP + AMELIORATIONS.chocs, 0, 0, 6])], i);
     this.monde.heurt(i, nez, v, false, 'gris');
     return true;
@@ -1285,7 +1312,7 @@ export class Parc {
     const e = this.etats[i];
     const r = (v: number) => Math.round(v * 1000) / 1000;
     const vals = [m.position.x, m.position.y, m.position.z, m.heading, m.velocity.x, m.velocity.y, e.vol ? e.vz || 0.01 : 0, m.yawRate];
-    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, e.vie, e.feu, e.gel, e.vitre, e.jet, this.equipe[i], m.etincelle + 4 * m.niveauTurbo, m.patin);
+    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, e.vie, e.feu, e.gel, e.vitre, e.jet, this.equipe[i], m.etincelle + 4 * m.niveauTurbo, m.patin, m.salto);
     if (m instanceof Grue) vals.push(m.fleche, m.portee, m.crochet, m.tient);
     if (m instanceof Bulldozer) vals.push(e.effort, m.leve, e.vie);
     if (m instanceof VoitureBelier) vals.push(e.vie, e.feu, e.gel, e.vitre, m.recul);
@@ -1331,6 +1358,7 @@ export class Parc {
       m.etincelle = (v[17] ?? 0) % 4;
       m.niveauTurbo = Math.floor((v[17] ?? 0) / 4);
       m.patin = v[18] ?? 0;
+      m.salto = v[19] ?? 0;
       m.auSol = !e.vol;
     } else if (m instanceof Grue) [m.fleche, m.portee, m.crochet, m.tient] = p.e.slice(8);
     else if (m instanceof Bulldozer) [e.effort, m.leve, e.vie] = p.e.slice(8);

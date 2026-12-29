@@ -61,7 +61,8 @@ import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
 import { assoupir } from './regrouper.ts';
 import { fleche, RETOUR, Siege } from './siege.ts';
 import { horloge, ouvrirZone, reglerPlateau, reglerZone, ZONE } from './zone.ts';
-import { Voiture } from './conduite.ts';
+import { Combo, COMBO, choisirPouvoir, PanneauCombo, pouvoir, POUVOIRS } from './combo.ts';
+import { SPECIAL, Voiture } from './conduite.ts';
 
 const essai = new URLSearchParams(location.search).has('test');
 const view = new CityRenderer(document.querySelector('#view') as HTMLCanvasElement);
@@ -303,7 +304,8 @@ function choc(qui: 'cavalier' | 'archer', at: THREE.Vector3, cap: number, v: num
   const t = performance.now();
   serie.n = t - serie.t < 2500 ? serie.n + 1 : 1;
   serie.t = t;
-  if (serie.n > 1) ui.gros(serie.n >= 8 ? `CARNAGE ×${serie.n}` : `×${serie.n}`);
+  figure('ennemi', qui === 'cavalier' ? 'Cavalier écrasé' : 'Archer écrasé', qui === 'cavalier' ? 200 : 150);
+  if (CHATEAU ? serie.n >= 8 : serie.n > 1) ui.gros(serie.n >= 8 ? `CARNAGE ×${serie.n}` : `×${serie.n}`);
 }
 /** Une flèche ou un cavalier abîme ce que je conduis. */
 function blesse(i: number, d: number, par: Trait | 'cavalier'): void {
@@ -479,6 +481,8 @@ const survols = new Set<number>();
 function construire(n: number, p: number, acquis: number[] = []): void {
   niveau = n % NIVEAUX.length;
   partie = p;
+  combo.perdre();
+  dernierChoc.clear();
   physics?.destroy();
   const ce = NIVEAUX[niveau];
   // (Le plan d'abord : les rampes de sortie se posent d'après la taille de son château)
@@ -651,6 +655,21 @@ function construire(n: number, p: number, acquis: number[] = []): void {
       if (i !== monEngin) return;
       if (quoi === 'plaque') elan = 1;
       else ui.annoncer('Roquette fixée ! Maj pour l’allumer', 2000);
+    },
+    tropLarge: (i) => {
+      if (i === monEngin) ui.annoncer('Trop large pour un saut : prends la rampe', 1800);
+    },
+    special: (i) => {
+      if (i !== monEngin) return;
+      combo.jauge = 0;
+      remplie = false;
+    },
+    salto: (i, at) => {
+      if (i !== monEngin) return;
+      sons.coupSalto();
+      secousse = Math.max(secousse, 1.1);
+      ambiance.fumee.sparks(at.toArray(), 60, 12);
+      ui.annoncer('SALTO ! Plus de dégâts', 1600);
     },
     tremplin: (i) => {
       const p = parc.tous[i].position;
@@ -877,6 +896,7 @@ function progres(muet = false): void {
     abattues.add(t);
     if (dome.couper(t) && !muet) sons.zap();
     if (muet) continue;
+    if (parc.temps - (dernierChoc.get(t) ?? -99) < 12) figure('chute', 'TOUR ABATTUE', 1500);
     const ph = TOURS_PHASES.findIndex((l) => l.includes(t)) + 1;
     const reste = restent(ph);
     const b = city.buildings[t];
@@ -1260,6 +1280,11 @@ let derange = false;
 function frapper(coups: Coup[], i: number): void {
   if (SIMULATEUR && coups[0]?.[6] === 6) chocs[coups[0][0]]++;
   if (fini && !coups.some((c) => c[6] === 1)) return;
+  if (CHATEAU && i === monEngin && i < VOITURES && coups[0]?.[6] === 6) {
+    dernierChoc.set(coups[0][0], parc.temps);
+    const salto = parc.voitures[i].salto > 0 && parc.voitures[i].salto < 5;
+    figure('tour', salto ? 'Salto dans la tour' : 'Tour percutée', salto ? 700 : 400);
+  }
   if (reseau.estHote) return ordonner(coups, i, reseau.id);
   appliquer(coups, false);
   enVol++;
@@ -1400,6 +1425,7 @@ function heurt(i: number, at: THREE.Vector3, v: number, passe: boolean, quoi: Ma
     sons.obsidienne(d, v);
     impacts.hit(at.toArray(), [0, 0, 1], 2.4, 0.3, BLEUTE, 0.9);
     if (i === monEngin) {
+      if (v > 9) rater();
       secousse = Math.max(secousse, Math.min(1.2, v / 24));
       const bois = [...(city.fragiles?.values() ?? [])].some((f) => Math.hypot(f.x - at.x, f.y - at.y) < 7);
       conseil(bois ? 'La pierre noire ne casse jamais : tape plus haut, dans le bois' : CHATEAU ? 'Cette muraille ne casse jamais : saute par-dessus, avec la rampe à quatre voitures du mur' : 'L’obsidienne ne casse jamais : tape plus haut, avec une rampe');
@@ -2230,6 +2256,21 @@ try {
   // pas de stockage
 }
 const touches = new Set<string>();
+/** Combien de fois on a demandé à sauter (A, ou clic droit), au volant d'une voiture du château. */
+let sauts = 0;
+let specials = 0;
+let specialTenu = false;
+/** Le pouvoir de la barre (W, ou clic droit) : il faut qu'elle soit pleine ; pendant la visée, la même touche fait partir. */
+const demanderSpecial = () => {
+  const c = parc.tous[monEngin];
+  if (!CHATEAU || !enJeu || !(c instanceof Voiture) || !jeConduis() || salon || film.quoi) return;
+  specialTenu = true;
+  if (combo.pleine || c.vise) specials++;
+  else sons.non();
+};
+const demanderSaut = () => {
+  if (CHATEAU && enJeu && monEngin >= 0 && monEngin < VOITURES && jeConduis()) sauts++;
+};
 addEventListener('keydown', (e) => {
   if (!enJeu || (e.target as HTMLElement).tagName === 'INPUT') return;
   if (/^(Space|Arrow|Tab)/.test(e.code)) e.preventDefault();
@@ -2285,6 +2326,14 @@ addEventListener('keydown', (e) => {
     compter();
   }
   if (!jeConduis()) return;
+  if (e.code === 'KeyQ') demanderSaut();
+  if (e.code === 'KeyZ') demanderSpecial();
+  if (e.code === 'KeyH' && CHATEAU && monEngin < VOITURES) {
+    if (!parc.auCamp(monEngin)) return ui.annoncer('On change de pouvoir au camp, là où tu pars', 1800);
+    choisirPouvoir(pouvoir() + 1);
+    const p = POUVOIRS[pouvoir()];
+    ui.annoncer(`${p.signe} ${p.nom} : ${p.dit}`, 2400);
+  }
   if (e.code === 'KeyR' && monEngin !== GRUE_I) parc.auDepart(monEngin);
   if (e.code === 'KeyX' && siege.actif && monEngin >= 0 && monEngin < VOITURES && !salon) MECA.chaine ? jeConduis() && demanderChaine() : changerEquipement();
   if (e.code === 'KeyP' && CHATEAU && achats[REMORQUES] && !fini && !salon) demanderRappel();
@@ -2297,12 +2346,18 @@ addEventListener('keydown', (e) => {
     sons.sledge(8, 2);
   }
 });
-addEventListener('keyup', (e) => touches.delete(e.code));
+addEventListener('keyup', (e) => {
+  touches.delete(e.code);
+  if (e.code === 'KeyZ') specialTenu = false;
+});
 addEventListener('blur', () => touches.clear());
 view.renderer.domElement.addEventListener('click', () => {
   if (enJeu && !fini && document.pointerLockElement && monEngin >= ENGINS && jeConduis()) donnerUnCoup();
   if (enJeu && !fini && !document.pointerLockElement && monEngin >= ENGINS) void (view.renderer.domElement.requestPointerLock() as Promise<void> | undefined)?.catch(() => {});
 });
+view.renderer.domElement.addEventListener('contextmenu', (e) => enJeu && e.preventDefault());
+view.renderer.domElement.addEventListener('mousedown', (e) => e.button === 2 && demanderSpecial());
+addEventListener('mouseup', (e) => e.button === 2 && (specialTenu = false));
 addEventListener('mousedown', (e) => {
   if (!enJeu || e.button !== 1) return;
   e.preventDefault();
@@ -2475,6 +2530,10 @@ function commandes(i: number): Commandes {
     tourne: grue || i >= ENGINS ? k('KeyA') - k('KeyD') : k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight'),
     frein: k('Space') === 1,
     boost: k('ShiftLeft', 'ShiftRight') === 1,
+    saut: sauts,
+    special: specials,
+    tenue: specialTenu,
+    pouvoir: pouvoir(),
     a: grue ? k('ArrowLeft') - k('ArrowRight') : 0,
     b: grue || lame ? k('ArrowUp') - k('ArrowDown') : 0,
     cap: camera.cap,
@@ -2536,7 +2595,9 @@ function placerCamera(dt: number, maintenant: number): void {
   else {
     const m = parc.tous[monEngin];
     const genre = GENRES[monEngin];
-    const p = parc.etats[monEngin].mort > 0 ? m.position : m.object.position;
+    const p = (parc.etats[monEngin].mort > 0 ? m.position : m.object.position).clone();
+    // (Pendant un salto, elle ne suit pas les à-coups de la caisse)
+    if (m instanceof Voiture) p.z -= 0.8 * m.leve;
     const [recul, plongee, vise] = RECUL[genre];
     // (En dérapage, la caméra suit la route plus que le nez : on voit la voiture de travers)
     const patine = CHATEAU && m instanceof Voiture && (m.patin === 1 || m.patin === 2) && m.velocity.length() > 4;
@@ -2654,6 +2715,7 @@ function image(maintenant: number): void {
   placerCamera(dt, maintenant);
   dessinerArcs();
   effetsVoitures(dt);
+  if (CHATEAU) menerCombo(dt);
   if (CHATEAU) effetsAEnsemble(dt, maintenant / 1000);
   effetsADeux(dt, maintenant / 1000);
   if (achats[REMORQUES] && enJeu && jeConduis() && monEngin < VOITURES && images % 30 === 0 && parc.voitures[monEngin].velocity.length() < 8 && !parc.remorques.some((r) => r.par === monEngin) && parc.remorqueProche(monEngin, 4) >= 0) conseil('F : accrocher la remorque');
@@ -2883,6 +2945,101 @@ const gerbes = new Etincelles();
 /** La voiture part de travers d'abord ; les étincelles suivent (s). */
 const AVANT_ETINCELLES = 0.2;
 view.scene.add(gerbes.object);
+/** La flèche au sol de celui qui vise. */
+const flecheVisee = (() => {
+  const f = new THREE.Shape();
+  for (const [k, [x, y]] of ([[0, -0.5], [9, -0.5], [9, -1.5], [13, 0], [9, 1.5], [9, 0.5], [0, 0.5]] as const).entries()) k ? f.lineTo(x, y) : f.moveTo(x, y);
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(f), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.7, 3), transparent: true, opacity: 0.85, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+  m.visible = false;
+  m.renderOrder = 5;
+  view.scene.add(m);
+  return m;
+})();
+/** Le saut et les pouvoirs, vus et entendus : les siens comme ceux des autres. */
+function effetsSalto(i: number, c: Voiture, dt: number): void {
+  const vu = sautsVus[i];
+  const moi = i === monEngin;
+  const loin = moi ? 0 : distance(c.position);
+  const pres = loin < 90;
+  const violet: [number, number, number] = [1.6, 0.6, 3.2];
+  if (c.salto !== vu.salto) {
+    const [q, avant] = [c.salto, vu.salto];
+    if (q > 0 && q < 5) Object.assign(c.tour, { quoi: q, u: 0 });
+    if (pres) {
+      if (q === 5) sons.sauter(loin);
+      else if (q === 7) sons.viser(loin);
+      else if (q === 8 && avant !== 5) sons.giga(loin);
+      else if (q && q < 5) sons.salto(loin);
+    }
+    if (moi && q && q !== 5 && q !== 7) {
+      secousse = Math.max(secousse, q === 8 ? 0.9 : 0.4);
+      elan = Math.max(elan, q === 8 ? 1.6 : 0.8);
+    }
+    vu.salto = q;
+  }
+  if (moi) {
+    flecheVisee.visible = c.salto === 7;
+    if (flecheVisee.visible) {
+      const p = c.object.position;
+      const bat = 1 + 0.06 * Math.sin(parc.temps * 14);
+      flecheVisee.position.set(p.x + 3 * Math.cos(c.heading), p.y + 3 * Math.sin(c.heading), Math.max(0.35, c.position.z + 0.25));
+      flecheVisee.rotation.z = c.heading;
+      flecheVisee.scale.set(bat, bat, 1);
+    }
+  }
+  const dedans = moi && camera.dedans;
+  if (pres && !dedans && c.salto === 7) c.pneus().forEach((p, k) => gerbes.lancer(p, new THREE.Vector3(0, 0, 3.5), new THREE.Vector3(), 2, 3, 2, 0.9 + 0.2 * k));
+  if (pres && !dedans && c.salto === 8) c.pots().forEach((p, k) => {
+    for (let j = 0; j < 6; j++) effets.flammes.ajouter(p.clone().addScaledVector(c.arriere, 0.2 + j * 0.6), 1.25 * (1 - j * 0.13), i * 3 + k + j, false, violet);
+  });
+  if (!c.tour.quoi) return;
+  c.tour.u += dt / SPECIAL.duree;
+  if (c.tour.u >= 1) return void (c.tour.quoi = 0);
+  if (pres && !dedans) c.pots().forEach((p, k) => effets.flammes.ajouter(p, 1.1 * (1 - 0.6 * c.tour.u), i * 3 + k, false, violet));
+}
+/** Mon combo : les figures au volant, la série qui s'encaisse ou se perd, et la barre du pouvoir. */
+const combo = new Combo();
+const panneau = CHATEAU ? new PanneauCombo() : null;
+const vol = { dure: 0, haut: 0 };
+const dernierChoc = new Map<number, number>();
+function figure(cle: string, nom: string, points: number): void {
+  if (!CHATEAU || fini || salon || film.quoi || !(parc.tous[monEngin] instanceof Voiture)) return;
+  combo.ajouter(cle, nom, points);
+  sons.figure(combo.multi);
+}
+function rater(): void {
+  if (!combo.multi || !combo.perdre()) return;
+  panneau?.finir(0);
+  sons.serieRatee();
+}
+function menerCombo(dt: number): void {
+  const c = parc.tous[monEngin];
+  const auVolant = c instanceof Voiture && enJeu && !fini && jeConduis();
+  if (auVolant) {
+    if (parc.etats[monEngin].mort) rater();
+    if (!c.auSol && !c.vise) {
+      vol.dure += dt;
+      vol.haut = Math.max(vol.haut, c.position.z);
+    } else if (c.auSol) {
+      if (vol.dure > 0.9 && vol.haut > 2.5 && !c.renversee) figure('saut', 'Grand saut', 100 + 100 * Math.min(4, vol.dure));
+      vol.dure = vol.haut = 0;
+    }
+    const total = combo.avancer(dt, c.patin === 1 || c.patin === 2 || !c.auSol || c.salto === 7 || c.salto === 8 || !!film.quoi);
+    if (total) {
+      const avant = remplie;
+      panneau?.finir(total);
+      sons.encaisser(total / COMBO.pleine);
+      if (combo.pleine && !avant) {
+        sons.barrePleine();
+        ui.annoncer(`${POUVOIRS[pouvoir()].signe} ${POUVOIRS[pouvoir()].nom} prêt : touche W ou clic droit`, 2600);
+      }
+      remplie = combo.pleine;
+    }
+  } else combo.perdre();
+  panneau?.dessiner(combo, dt, auVolant && !film.quoi, auVolant && parc.auCamp(monEngin));
+}
+let remplie = false;
+const sautsVus = Array.from({ length: VOITURES }, () => ({ salto: 0 }));
 const vus = Array.from({ length: VOITURES }, () => ({ patin: 0, glisse: false, tenu: 0, etincelle: 0, turbo: 0, eclat: 0, reste: 0, force: 0, son: null as ReturnType<typeof sons.derapage> }));
 const halo = document.createElement('div');
 halo.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .12s;z-index:1';
@@ -2908,6 +3065,7 @@ function etincelles(i: number, c: Voiture, dt: number): void {
   if (c.niveauTurbo && !vu.turbo) {
     sons.turbo(c.niveauTurbo, loin);
     if (moi) {
+      figure('derapage', `Dérapage ${['', 'bleu', 'orange', 'violet'][c.niveauTurbo]}`, [0, 100, 250, 500][c.niveauTurbo]);
       secousse = Math.max(secousse, 0.35 + 0.15 * c.niveauTurbo);
       elan = Math.max(elan, 0.5 + 0.25 * c.niveauTurbo);
     }
@@ -3015,7 +3173,10 @@ function effetsVoitures(dt: number): void {
     }
     parc.flammes[i].update(dt, e.mort > 0 ? at.map(() => new THREE.Vector3(0, 0, -50)) : at, back);
     // La roquette allumée : sa flamme, sa fumée, son souffle
-    if (CHATEAU && !e.mort) etincelles(i, c, dt);
+    if (CHATEAU && !e.mort) {
+      etincelles(i, c, dt);
+      effetsSalto(i, c, dt);
+    }
     if (c.allumee && c.roquette > 0 && !e.mort && !CHATEAU) {
       parc.feux[i].fire();
       ambiance.fumee.tyreSmoke(c.tuyere()[0].toArray(), 0.5);
