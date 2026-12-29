@@ -3,7 +3,7 @@
 // une boîte dans le solveur, pour bousculer les gravats.
 import * as THREE from 'three/webgpu';
 import { BELIER, VoitureBelier } from './belier.ts';
-import { COUP, front, NET, reglageDe, TROP_LENT } from './casse.ts';
+import { COUP, front, NET, reglageDe, TENDRES, TROP_LENT, tunnel } from './casse.ts';
 import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAINE, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
 import { auGarage, GARAGE } from './garage.ts';
 import { ASPIRATION, aspire, CHAINE, MECA } from './deux.ts';
@@ -18,6 +18,7 @@ import { Flames } from './moteur/flames.ts';
 import type { CityPhysics } from './moteur/physics.ts';
 import { SkidMarks } from './moteur/skids.ts';
 import { type City, isGlass, Mat, State, VOXEL, voxelAt } from './moteur/world.ts';
+import { FRAGILE, gigaDe, TUNNEL_GELE } from './forces.ts';
 import { dansLaRiviere, NOYE, RIVIERE, vaseEn } from './riviere.ts';
 import { dansLeTrou, TROU } from './trou.ts';
 import { direction, PLATEAU, versMonde } from './plateau.ts';
@@ -86,9 +87,11 @@ export interface Monde {
   /** Elle voulait sauter par-dessus la rivière sans rampe. */
   tropLarge(i: number): void;
   /** Son pouvoir spécial démarre. */
-  special(i: number): void;
-  /** Elle a tapé une tour en plein salto. */
-  salto(i: number, at: THREE.Vector3): void;
+  special(i: number, quoi: number): void;
+  /** En giga boost, elle entre dans une tour et la traverse. */
+  traverse(i: number, at: THREE.Vector3): void;
+  /** Cette tour est gelée : elle casse bien plus. */
+  gelee(t: number): boolean;
   /** Un joueur donne une bouffée de propulseur (0 gauche, 1 droite, 2 haut, 3 bas). */
   jet(i: number, sens: number): void;
   /** Trop lente contre la pierre : elle ne l'abîme pas. */
@@ -170,7 +173,7 @@ interface Etat {
   figeY: number;
 }
 /** Les améliorations achetées au château (ailleurs : le booster est donné, le reste absent). */
-export const AMELIORATIONS = { booster: 1, air: 0, blindage: 0, chocs: 0, bull: 0, belier: 0, lame: 0, bombe: 0, charge: 0, leurre: 0, allure: 0, synergie: 0, plaques: 0 };
+export const AMELIORATIONS = { booster: 1, air: 0, blindage: 0, chocs: 0, bull: 0, belier: 0, lame: 0, bombe: 0, charge: 0, leurre: 0, allure: 0, synergie: 0, plaques: 0, giga: 0, bouclier: 0, gel: 0 };
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -599,7 +602,7 @@ export class Parc {
       const alEau = () => RIVIERE.actif && [0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.5].some((t) => dansLaRiviere(c.position.x + c.velocity.x * t, c.position.y + c.velocity.y * t));
       const libre = conduite && e.degage <= 0;
       if (c.sauter(dt, libre ? k.saut : undefined, alEau) < 0) this.monde.tropLarge(i);
-      if (c.special(dt, k, libre ? k.special : undefined, !!k.tenue, k.pouvoir ?? 0)) this.monde.special(i);
+      if (c.special(dt, libre ? k.special : undefined, !!k.tenue, k.pouvoir ?? 0, AMELIORATIONS.giga)) this.monde.special(i, k.pouvoir ?? 0);
       if (c.vise) e.fige = e.garee = 0;
     }
     if (AMELIORATIONS.air) this.propulser(i, c, e, k);
@@ -630,6 +633,7 @@ export class Parc {
         break;
       }
       const touche = touches();
+      if (CHATEAU && (c.giga || c.perce) && touche.length && this.percer(i, c, touche)) continue;
       if (touche.length > dedans && !this.sEcarte(c, touche) && !this.percuter(i, c, touche)) {
         bute = true;
         if (this.monde.city.fragiles?.has(this.monde.city.building[touche[0]])) c.rebondir(avant);
@@ -843,11 +847,52 @@ export class Parc {
       return true;
     }
     const r = reglageDe(f);
-    const salto = c.taperEnSalto();
-    const { nets, voisins } = front(f, nez.toArray(), Math.round(r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10) + (salto ? r.blocs * 0.6 : 0)));
-    if (salto) this.monde.salto(i, nez);
+    const { nets, voisins } = front(f, nez.toArray(), Math.round((this.monde.gelee(t) ? FRAGILE : 1) * (r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10))));
     this.monde.frapper([...nets.map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.map((s): Coup => [t, s, 0, r.autour * COUP + AMELIORATIONS.chocs, 0, 0, 6])], i);
     this.monde.heurt(i, nez, v, false, 'gris');
+    return true;
+  }
+  /**
+   * Le giga boost traverse une tour : il casse net tout ce qui est dans son tunnel, et abîme le tour. Les murailles, le métal
+   * et ce qui ne craint encore rien l'arrêtent comme d'habitude (faux) ; la pierre noire ne casse pas, il passe au-dessus.
+   */
+  private percer(i: number, c: Voiture, touche: number[]): boolean {
+    const { city } = this.monde;
+    if (!city.fragiles) return false;
+    const bats = new Set(touche.map((u) => city.building[u]));
+    let monte = 0;
+    for (const t of bats) {
+      const f = city.fragiles.get(t);
+      if (!f || this.monde.garde(t)) return false;
+      const noirs = touche.filter((u) => city.building[u] === t && !f.de.has(u));
+      const dur = touche.some((u) => city.building[u] === t && f.de.has(u) && !TENDRES.has(f.matieres[f.de.get(u)!]));
+      if (dur || (noirs.length && !f.tour)) return false;
+      if (noirs.length && c.position.z < 2.4) monte = Math.min(0.45, Math.max(0.05, 2.4 - c.position.z));
+    }
+    const e = this.etats[i];
+    const vite = Math.max(1, c.velocity.length());
+    const [dx, dy] = c.velocity.length() > 3 ? [c.velocity.x / vite, c.velocity.y / vite] : [c.forward.x, c.forward.y];
+    const { x, y, z } = c.position;
+    const coups: Coup[] = [];
+    for (const t of bats) {
+      const f = city.fragiles.get(t)!;
+      const { nets, voisins } = tunnel(f, [x, y, z], [dx, dy], gigaDe(AMELIORATIONS.giga).tunnel * (this.monde.gelee(t) ? TUNNEL_GELE : 1));
+      const neufs = nets.filter((s) => !c.troues.has(65536 * t + s));
+      for (const s of neufs) {
+        c.troues.add(65536 * t + s);
+        coups.push([t, s, 0, NET, 0, 0, 6]);
+      }
+      if (neufs.length) for (const s of voisins) coups.push([t, s, 0, reglageDe(f).autour * COUP + AMELIORATIONS.chocs, 0, 0, 6]);
+    }
+    if (!c.perce) {
+      const nez = new THREE.Vector3(x + dx * 2, y + dy * 2, z + 0.7);
+      this.monde.traverse(i, nez);
+      this.monde.heurt(i, nez, vite, true, 'gris');
+    }
+    if (coups.length) this.monde.frapper(coups, i);
+    e.toc = this.temps;
+    e.coince = e.fige = 0;
+    c.traverser(monte);
     return true;
   }
   /** Un joueur à pied : il marche, court, saute, et pousse les gravats avec sa pelle. Le bouclier ne l'arrête pas. */
@@ -1307,7 +1352,7 @@ export class Parc {
     const e = this.etats[i];
     const r = (v: number) => Math.round(v * 1000) / 1000;
     const vals = [m.position.x, m.position.y, m.position.z, m.heading, m.velocity.x, m.velocity.y, e.vol ? e.vz || 0.01 : 0, m.yawRate];
-    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, e.vie, e.feu, e.gel, e.vitre, e.jet, this.equipe[i], m.etincelle + 4 * m.niveauTurbo, m.patin, m.salto);
+    if (m instanceof Voiture) vals.push(...m.q.toArray(), m.steer, m.skid, m.revs, m.gear, m.freine ? 1 : 0, m.roquette, m.allumee ? 1 : 0, e.vie, e.feu, e.gel, e.vitre, e.jet, this.equipe[i], m.etincelle + 4 * m.niveauTurbo, m.patin, m.salto, m.bulle);
     if (m instanceof Grue) vals.push(m.fleche, m.portee, m.crochet, m.tient);
     if (m instanceof Bulldozer) vals.push(e.effort, m.leve, e.vie);
     if (m instanceof VoitureBelier) vals.push(e.vie, e.feu, e.gel, e.vitre, m.recul);
@@ -1354,6 +1399,7 @@ export class Parc {
       m.niveauTurbo = Math.floor((v[17] ?? 0) / 4);
       m.patin = v[18] ?? 0;
       m.salto = v[19] ?? 0;
+      m.bulle = v[20] ?? 0;
       m.auSol = !e.vol;
     } else if (m instanceof Grue) [m.fleche, m.portee, m.crochet, m.tient] = p.e.slice(8);
     else if (m instanceof Bulldozer) [e.effort, m.leve, e.vie] = p.e.slice(8);

@@ -16,6 +16,8 @@ export interface Article {
   palier: number;
   apres?: number;
   /** Une petite scène en boucle (public/apercus/<film>.webm), montrée quand la souris passe dessus. */
+  /** Ce qu'apporte chaque case, l'une après l'autre (sinon, `dit`). */
+  cases?: string[];
   apercu?: { film: string; dit: string };
 }
 /** Combien de débris (cubes) dans le trou paient la petite rampe mobile, qui ouvre la suite. */
@@ -42,12 +44,19 @@ export const ARTICLES: Article[] = [
   { nom: 'Gros bulldozer', signe: '🚧', dit: 'Un deuxième bulldozer, bien plus large : il ramasse tout sur son passage', prix: [2500], palier: 1 },
   { nom: 'Synergie', signe: '⚡', dit: 'L’arc électrique relie 3 voitures, puis 4 : plus vite, et des combos plus forts', prix: [700, 1400], cle: 'synergie', palier: 1 },
   { nom: 'Plaques latérales', signe: '🧱', dit: 'La lame du petit bulldozer s’élargit, avec deux grandes joues : il ne perd plus de cubes', prix: [2000], cle: 'plaques', palier: 1 },
+  { nom: 'Giga boost', signe: '🚀', dit: 'Le pouvoir de la barre, en mieux', cases: ['Plus fort : un tunnel bien plus large dans la tour', 'Plus long : il pousse 2,4 s au lieu de 1,4', 'Visée : garde la touche, tourne, lâche pour partir', 'En l’air : il part aussi en plein saut'], prix: [800, 1300, 2000, 2800], cle: 'giga', palier: 1 },
+  { nom: 'Bouclier', signe: '🛡️', dit: 'Le pouvoir de la barre, en mieux', cases: ['Plus long : 10 s au lieu de 6', 'Plus solide : il encaisse presque trois fois plus', 'Il couvre aussi 1 allié proche', 'Il couvre 2 alliés proches', 'Il couvre 3 alliés proches'], prix: [600, 1000, 1500, 2100, 2800], cle: 'bouclier', palier: 1 },
+  { nom: 'Zone de gel', signe: '❄️', dit: 'Le pouvoir de la barre, en mieux', cases: ['Plus long : 9 s au lieu de 6', 'Plus grand : 15 m autour de toi au lieu de 10', 'Dégâts : à la fin, la glace éclate avec ce qu’elle tient'], prix: [800, 1500, 2600], cle: 'gel', palier: 1 },
 ];
 /** Ce que vend « Le jeu du château » : le bulldozer d'abord, puis la petite rampe et la rampe améliorée. */
 export const PETIT_MAGASIN = [15, 8, 0, 17, 14];
 export const BULLDOZER = 15;
 export const GRANDE_RAMPE = 14;
 export const GROS_BULLDOZER = 16;
+/** Les améliorations des trois pouvoirs, en vente partout où il y a un magasin. */
+export const MIEUX = [19, 20, 21];
+/** Ce qu'apporte la case `n` de l'article `k`. */
+export const ditDe = (k: number, n = achats[k]): string => ARTICLES[k].cases?.[Math.min(n, ARTICLES[k].prix.length - 1)] ?? ARTICLES[k].dit;
 const vendu = (k: number) => (CHATEAU ? ARBRE.etal.includes(k) : k < GRANDE_RAMPE);
 /** Les cinq phases de l'assaut. */
 export const PHASES = ['Les tourelles', 'Les tours en pierre', 'Les tours du château', 'L’escorte du bélier', 'Le roi'];
@@ -68,7 +77,7 @@ export function bloque(k: number): 'phase' | 'avant' | 'plein' | null {
 export const ouvertes = (): number[] => rangees().flat().filter((k) => !bloque(k)).slice(0, 9);
 /** L'arbre, palier par palier : chaque case suivie de celles qui en dépendent. */
 export const rangees = (): number[][] =>
-  CHATEAU ? [ARBRE.etal] : [1, 2, 3, 4].map((p) => ARTICLES.map((_, k) => k).filter((k) => vendu(k) && ARTICLES[k].palier === p && ARTICLES[k].apres === undefined).flatMap((k) => [k, ...ARTICLES.map((_, j) => j).filter((j) => ARTICLES[j].apres === k)]));
+  CHATEAU ? [ARBRE.etal.filter((k) => !MIEUX.includes(k)), ARBRE.etal.filter((k) => MIEUX.includes(k))] : [1, 2, 3, 4].map((p) => ARTICLES.map((_, k) => k).filter((k) => vendu(k) && ARTICLES[k].palier === p && ARTICLES[k].apres === undefined).flatMap((k) => [k, ...ARTICLES.map((_, j) => j).filter((j) => ARTICLES[j].apres === k)]));
 export const depense = (): number => ARTICLES.reduce((a, { prix: p, sansFin }, k) => a + (sansFin ? p[0] * achats[k] : p.slice(0, achats[k]).reduce((x, y) => x + y, 0)), 0);
 
 /** Une nouvelle partie : au château, tout s'achète ; ailleurs, le booster est donné. */

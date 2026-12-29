@@ -248,6 +248,22 @@ export function front(f: Fragile, [x, y, z]: number[], n: number): { nets: numbe
   const bout = (l[Math.min(n, l.length) - 1]?.[0] ?? 0) + 0.7;
   return { nets, voisins: l.slice(n).filter((q) => q[0] < bout).map((q) => q[1]) };
 }
+/** Ce qu'une voiture peut casser. */
+export const TENDRES: ReadonlySet<Solide> = new Set<Solide>(['bois', 'pierre', 'muret']);
+/** Le giga boost : les blocs du tunnel de `r` m autour d'une voiture en (x, y, z) qui file vers (dx, dy), et ceux du bord. */
+export function tunnel(f: Fragile, [x, y, z]: number[], [dx, dy]: number[], r: number): { nets: number[]; voisins: number[] } {
+  const [nets, voisins]: number[][] = [[], []];
+  for (let s = 0; s < f.niveaux.length; s++) {
+    if (!TENDRES.has(f.matieres[s]) || f.niveaux[s] === CASSE) continue;
+    const [ox, oy] = [f.milieux[3 * s] - x, f.milieux[3 * s + 1] - y];
+    const long = ox * dx + oy * dy;
+    if (long < -2.5 || long > 3) continue;
+    const d = Math.hypot(oy * dx - ox * dy, f.milieux[3 * s + 2] - z - 0.9);
+    if (d < r) nets.push(s);
+    else if (d < r + 0.8) voisins.push(s);
+  }
+  return { nets, voisins };
+}
 /** Il ne reste qu'une souche, plus basse que ce qu'un saut peut toucher : sans ça, la tour ne finirait jamais. */
 export function souche(f: Fragile): boolean {
   let [bas, haut, debout] = [Infinity, 0, 0];

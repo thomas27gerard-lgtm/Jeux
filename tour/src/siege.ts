@@ -81,6 +81,9 @@ export interface MondeSiege {
   paree(at: THREE.Vector3): void;
   /** Une flèche se plante dans l'engin `i`. */
   plante(i: number, trait: Trait): void;
+  /** Le bouclier de l'engin `i` est levé ; il arrête une flèche. */
+  protege(i: number): boolean;
+  pare(i: number, at: THREE.Vector3): void;
   /** Le mode triche : le camp ne craint rien. */
   triche(): boolean;
   /** Un bloc de la rampe `k` saute (`fin` : c'était le dernier). */
@@ -103,6 +106,8 @@ interface Char {
   pas: number;
   recharge: number;
   touche: number;
+  /** Pris dans une zone de gel jusque-là. */
+  gele?: number;
 }
 interface Cavalier {
   id: number;
@@ -120,6 +125,7 @@ interface Cavalier {
   gout: number;
   /** De combien il s'écarte de la ligne droite (m) : ils chargent de front, pas en file. */
   ecart: number;
+  gele?: number;
 }
 
 const peindre = (g: THREE.BufferGeometry, couleur: number): THREE.BufferGeometry => {
@@ -171,6 +177,9 @@ export class Siege {
   private readonly recharges = new Float32Array(ARCHERS_MAX);
   private readonly caps = new Float32Array(ARCHERS_MAX);
   private temps = 0;
+  /** Les zones de gel ; et jusqu'à quand chaque archer est figé. */
+  private gels: { x: number; y: number; r: number; fin: number }[] = [];
+  private readonly fige = new Float32Array(ARCHERS_MAX).fill(-9);
   private prochaine = 0;
   /** (Hôte) La suite d'une horde : quand, combien. */
   private renforts: [number, number][] = [];
@@ -239,6 +248,8 @@ export class Siege {
     PILIERS.splice(0, PILIERS.length, ...piliers());
     RANGS.splice(0, RANGS.length, ...POSTE.map(rangDe));
     this.lache.fill(-9);
+    this.gels = [];
+    this.fige.fill(-9);
     this.feux = [];
     this.brulis = [];
     this.banniere = 1;
@@ -278,6 +289,41 @@ export class Siege {
     ARCHERS.forEach(([x, y, z], k) => this.vivants[k] && l.push({ x, y, z }));
     return l;
   }
+  /** (Hôte) La glace éclate : ceux qu'elle tenait dans ces ronds meurent avec. */
+  eclater(la: { x: number; y: number; r: number }[]): void {
+    const dans = (x: number, y: number) => la.some((g) => Math.hypot(x - g.x, y - g.y) < g.r);
+    const v = () => [(Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, 4];
+    for (const c of [...this.cavaliers]) if (dans(c.x, c.y)) this.abattre(c, v(), -1);
+    for (const c of [...this.chars]) if (dans(c.x, c.y)) {
+      const q = { t: 'bris', k: c.id, n: 0, v: v(), i: -1 };
+      this.monde.envoyer(q);
+      this.briser(q);
+    }
+    ARCHERS.forEach(([x, y], k) => this.vivants[k] && dans(x, y) && this.tuer(k, v(), -1));
+  }
+  /** Une zone de gel (et les tours qu'elle prend) fige tout ce qu'elle touche, `duree` s. Rend combien d'ennemis. */
+  geler(la: { x: number; y: number; r: number }[], duree: number): number {
+    const fin = this.temps + duree;
+    // (Ceux qui entrent dans la zone après sont pris aussi : pas()). Les archers ne bougent pas : une fois suffit.
+    this.gels.push({ ...la[0], fin });
+    const dans = (x: number, y: number) => la.some((g) => Math.hypot(x - g.x, y - g.y) < g.r);
+    let n = [...this.cavaliers, ...this.chars].filter((c) => Math.hypot(c.x - la[0].x, c.y - la[0].y) < la[0].r).length;
+    ARCHERS.forEach(([x, y], k) => {
+      if (!this.vivants[k] || !dans(x, y)) return;
+      this.fige[k] = fin;
+      n++;
+    });
+    return n;
+  }
+  /** Les ennemis figés, pour dessiner leur bloc de glace. */
+  geles(): { x: number; y: number; z: number; gros: number }[] {
+    const l = [...this.cavaliers.filter((c) => this.estGele(c)).map((c) => ({ x: c.x, y: c.y, z: 0, gros: 1.7 })), ...this.chars.filter((c) => this.estGele(c)).map((c) => ({ x: c.x, y: c.y, z: 0, gros: 2.4 }))];
+    ARCHERS.forEach(([x, y, z], k) => this.vivants[k] && this.fige[k] > this.temps && l.push({ x, y, z, gros: 1 }));
+    return l;
+  }
+  private estGele(c: { gele?: number }): boolean {
+    return (c.gele ?? -1) > this.temps;
+  }
   get archers(): number {
     return this.vivants.reduce((a, b) => a + b, 0);
   }
@@ -286,6 +332,8 @@ export class Siege {
   pas(dt: number): void {
     if (!this.actif) return;
     this.temps += dt;
+    this.gels = this.gels.filter((g) => g.fin > this.temps);
+    for (const g of this.gels) for (const c of [...this.cavaliers, ...this.chars]) if (Math.hypot(c.x - g.x, c.y - g.y) < g.r) c.gele = g.fin;
     this.voler();
     this.galoper(dt);
     this.brulerEngins(dt);
@@ -411,7 +459,7 @@ export class Siege {
     const leurres = this.leurres();
     const { rampes } = this;
     ARCHERS.forEach(([x, y, z], k) => {
-      if (!this.vivants[k] || (this.recharges[k] -= dt) > 0) return;
+      if (!this.vivants[k] || this.fige[k] > this.temps || (this.recharges[k] -= dt) > 0) return;
       // Un leurre à portée : toutes les flèches sont pour lui
       const l = leurres.filter((i) => Math.hypot(parc.tous[i].position.x - x, parc.tous[i].position.y - y) < TIR.voiture * 1.15);
       const pris = l.length > 0;
@@ -477,7 +525,7 @@ export class Siege {
     const leurres = this.leurres();
     const proies = leurres.length ? leurres : CIBLES.filter((i) => !parc.etats[i].mort && this.monde.conduit(i));
     for (const c of [...this.chars]) {
-      if (this.heurterChar(c)) continue;
+      if (this.heurterChar(c) || this.estGele(c)) continue;
       const but = proies.map((i) => ({ i, d: Math.hypot(parc.tous[i].position.x - c.x, parc.tous[i].position.y - c.y) })).sort((a, b) => a.d - b.d)[0];
       const p = but ? parc.tous[but.i].position : new THREE.Vector3(BANNIERE[0] - 60, BANNIERE[1], 0);
       let [dx, dy] = [p.x - c.x, p.y - c.y];
@@ -611,6 +659,11 @@ export class Siege {
         if (parc.etats[i].mort || Math.hypot(d.x, d.y) > (i === BELIER_I ? 3 : 1.9) || d.z < -0.8 || d.z > (i === BELIER_I ? 4 : 2.4)) continue;
         f.t0 = -99;
         touche = true;
+        if (this.monde.protege(i)) {
+          this.monde.pare(i, at);
+          if (this.monde.maitre(i)) this.monde.blesser(i, TIR.blesse * PLUIE[Math.min(6, this.monde.joueurs())], trait);
+          break;
+        }
         if (GENRES[i] !== 'bull') this.monde.plante(i, trait);
         this.monde.son.pique(this.oeil.distanceTo(at), true, trait);
         if (this.monde.maitre(i)) this.monde.blesser(i, i === BELIER_I ? TIR.belier * ESCORTE[Math.min(5, this.monde.joueurs())] : (GENRES[i] === 'bull' ? TIR.bull : TIR.blesse) * PLUIE[Math.min(6, this.monde.joueurs())], trait);
@@ -720,7 +773,7 @@ export class Siege {
     const selon = [[0, 1, 2], [1, 0, 2], [2, 0, 1]].map((o) => ordre[o.find((k) => ordre[k].length) ?? 0]);
     selon.push([{ x: BANNIERE[0], y: BANNIERE[1], rayon: 2.6, rampe: -2, i: -1, envie: 1 }]);
     for (const c of [...this.cavaliers]) {
-      if (this.ecrase(c)) continue;
+      if (this.ecrase(c) || this.estGele(c)) continue;
       const buts = selon[c.gout];
       let but = null as (typeof rampes)[number] | null;
       let d = Infinity;
@@ -838,12 +891,14 @@ export class Siege {
     const hote = this.monde.hote();
     let proche = Infinity;
     for (const c of this.cavaliers) {
+      if (this.estGele(c)) continue;
       if (!hote) [c.x, c.y] = [c.x + c.vx * dt, c.y + c.vy * dt];
       c.pas += dt * 11;
       if (Math.random() < dt * 1.5) this.monde.poussiere([c.x - Math.cos(c.cap), c.y - Math.sin(c.cap), 0.3], 3.5);
       proche = Math.min(proche, Math.hypot(c.x - this.oeil.x, c.y - this.oeil.y));
     }
     for (const c of this.chars) {
+      if (this.estGele(c)) continue;
       if (!hote) [c.x, c.y] = [c.x + c.vx * dt, c.y + c.vy * dt];
       c.pas += dt * 11;
       if (Math.random() < dt * 5) this.monde.poussiere([c.x - Math.cos(c.cap) * 1.5, c.y - Math.sin(c.cap) * 1.5, 0.3], 4);

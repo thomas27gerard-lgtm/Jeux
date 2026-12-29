@@ -3,10 +3,11 @@
 
 /** `pleine` : les points pour remplir la barre ; `delai` : pour enchaîner (s), un peu moins à chaque figure ; `usure` : la même figure, répétée dans une série, vaut de moins en moins. */
 export const COMBO = { pleine: 6000, delai: 3.4, presse: 0.14, delaiMin: 1.8, usure: 0.7, multi: 12 } as const;
+/** (Dans l'ordre que lit conduite.ts `special`.) */
 export const POUVOIRS = [
-  { nom: 'Salto', signe: '🌀', dit: 'un bond qui te projette, et cogne plus fort' },
-  { nom: 'Visée', signe: '🎯', dit: 'tu t’arrêtes, tu choisis l’angle, tu pars à fond' },
-  { nom: 'Giga boost', signe: '🚀', dit: 'tout droit, à fond' },
+  { nom: 'Giga boost', signe: '🚀', dit: 'à fond, tout droit : tu traverses la tour en creusant un tunnel' },
+  { nom: 'Bouclier', signe: '🛡️', dit: 'une bulle prend les coups à ta place, jusqu’à ce qu’elle casse' },
+  { nom: 'Zone de gel', signe: '❄️', dit: 'autour de toi, les ennemis sont figés et les tours gelées cassent bien plus' },
 ] as const;
 
 export class Combo {
@@ -54,16 +55,16 @@ export class Combo {
   }
 }
 
-const RANGE = 'chateau-pouvoir';
-let choisi = 1;
+const RANGE = 'chateau-pouvoir-2';
+let choisi = 0;
 try {
-  choisi = Math.max(0, Math.min(2, +(localStorage.getItem(RANGE) ?? 1) || 0));
+  choisi = Math.max(0, Math.min(POUVOIRS.length - 1, +(localStorage.getItem(RANGE) ?? 0) || 0));
 } catch {
   // pas de stockage
 }
 export const pouvoir = () => choisi;
 export function choisirPouvoir(k: number): void {
-  choisi = ((k % 3) + 3) % 3;
+  choisi = Math.max(0, Math.min(POUVOIRS.length - 1, k));
   try {
     localStorage.setItem(RANGE, String(choisi));
   } catch {

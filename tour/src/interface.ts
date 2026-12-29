@@ -1,5 +1,5 @@
 // Ce qui s'affiche par-dessus le jeu : menu, objectifs, engins, aide, annonces.
-import { achats, ARBRE, ARTICLES, bloque, ouvertes, PHASES, prix, rangees, REMORQUES } from './boutique.ts';
+import { achats, ARBRE, ARTICLES, bloque, ditDe, ouvertes, PHASES, prix, rangees, REMORQUES } from './boutique.ts';
 import { type Ambiance, QUALITES } from './ambiance.ts';
 import { eclaboussure } from './carnage.ts';
 import { NIVEAUX } from './carte.ts';
@@ -239,13 +239,13 @@ export class Interface {
         .map((cases, c) => {
           const p = c + 1;
           const etat = p < ARBRE.phase ? 'faite' : p === ARBRE.phase ? 'ici' : 'close';
-          return `<section class="${CHATEAU ? '' : etat}">${CHATEAU ? '' : `<h3><i>${etat === 'faite' ? '✓' : etat === 'close' ? '🔒' : p}</i><span>Phase ${p}<small>${PHASES[c]}</small></span></h3>`}${cases
+          return `<section class="${CHATEAU ? '' : etat}">${CHATEAU ? `<h3>${c ? 'Tes pouvoirs, en mieux' : 'Pour l’équipe'}</h3>` : `<h3><i>${etat === 'faite' ? '✓' : etat === 'close' ? '🔒' : p}</i><span>Phase ${p}<small>${PHASES[c]}</small></span></h3>`}${cases
             .map((k) => {
               const [a, q, non] = [ARTICLES[k], prix(k), bloque(k)];
               const n = touches.indexOf(k) + 1;
               const genre = [a.apres !== undefined ? 'suite' : '', achats[k] ? 'prise' : '', non === 'plein' ? 'plein' : non ? 'fermee' : q! <= or ? 'peut' : ''].join(' ');
               const pas = a.sansFin ? '' : `<em>${a.prix.map((_, j) => `<u class="${j < achats[k] ? 'oui' : ''}"></u>`).join('')}</em>`;
-              return `<button type="button" data-k="${k}" class="${genre}"><i>${non === 'phase' ? '🔒' : a.signe}</i><span><b>${a.nom}</b><small>${a.dit}</small>${pas}</span><strong>${n && !non ? `<kbd>${n}</kbd>` : ''}${non === 'plein' ? '✓' : non === 'phase' ? '' : q || 'gratuit'}</strong></button>`;
+              return `<button type="button" data-k="${k}" class="${genre}"><i>${non === 'phase' ? '🔒' : a.signe}</i><span><b>${a.nom}</b><small>${CHATEAU ? ditDe(k) : a.dit}</small>${pas}</span><strong>${n && !non ? `<kbd>${n}</kbd>` : ''}${non === 'plein' ? '✓' : non === 'phase' ? '' : q || 'gratuit'}</strong></button>`;
             })
             .join('')}</section>`;
         })

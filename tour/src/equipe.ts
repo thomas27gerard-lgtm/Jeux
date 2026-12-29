@@ -1,6 +1,6 @@
 // Ce qui se fait ensemble, à l'écran : la salle d'attente avant le départ, les votes du magasin, la carte de ce qu'on
 // vient d'acheter, le volume, et les chiffres de la partie à la fin.
-import { ARTICLES } from './boutique.ts';
+import { achats, ARTICLES, ditDe } from './boutique.ts';
 import { choisirPouvoir, pouvoir, POUVOIRS } from './combo.ts';
 import { CHATEAU } from './jeu.ts';
 import { COMPTES, type Compte, type Ligne } from './stats.ts';
@@ -67,7 +67,7 @@ let minuteur = 0;
 export function achat(k: number, par: string): void {
   const a = ARTICLES[k];
   const e = $('achat');
-  e.innerHTML = `<i>${a.signe}</i><b>${a.nom}</b><span>${a.dit}</span>${par ? `<small>${texte(par)}</small>` : ''}`;
+  e.innerHTML = `<i>${a.signe}</i><b>${a.nom}</b><span>${ditDe(k, achats[k] - 1)}</span>${par ? `<small>${texte(par)}</small>` : ''}`;
   e.classList.remove('cache', 'la');
   void e.offsetWidth;
   e.classList.add('la');
