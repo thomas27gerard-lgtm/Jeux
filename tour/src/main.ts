@@ -54,17 +54,18 @@ import { Panne } from './panne.ts';
 import { Carnage } from './carnage.ts';
 import { chargerArchers, chargerCavaliers } from './cavalier.ts';
 import { Roi } from './roi.ts';
-import { abime, CASSE, COUP, force as forceDe, front, NET, part, reglageDe, souche, sape, SOLIDE, tombent, verser } from './casse.ts';
-import { PENCHES } from './penche.ts';
+import { abime, CASSE, cede, COUP, force as forceDe, front, MURE, NET, part, reglageDe, restants, souche, sape, SOLIDE, TENDRES, tombent, verser } from './casse.ts';
+import { LUEURS, PENCHES } from './penche.ts';
+import { Mures } from './mures.ts';
 import { Simulateur, type Tir } from './simulateur.ts';
-import { Nature, PLANTES_DURES, type Roulant } from './nature.ts';
+import { couvrir, Nature, PLANTES_DURES, type Roulant } from './nature.ts';
 import { assoupir } from './regrouper.ts';
 import { fleche, RETOUR, Siege } from './siege.ts';
 import { horloge, ouvrirZone, reglerPlateau, reglerZone, ZONE } from './zone.ts';
 import { Combo, COMBO, pouvoir, POUVOIRS } from './combo.ts';
 import { PanneauCombo } from './comboecran.ts';
-import { bouclierDe, gelDe, gigaDe } from './forces.ts';
-import { givrer, Pouvoirs } from './pouvoirs.ts';
+import { bouclierDe, ETALE, gelDe, gigaDe } from './forces.ts';
+import { givrer, Pouvoirs, teinteDe } from './pouvoirs.ts';
 import { Voiture } from './conduite.ts';
 
 const essai = new URLSearchParams(location.search).has('test');
@@ -103,6 +104,21 @@ const banniere = new Banniere();
 const roi = new Roi();
 const nature = new Nature();
 const pouvoirs = new Pouvoirs(VOITURES);
+/** La glace se brise : des éclats partout dans la zone, de plus en plus. */
+pouvoirs.briser = (x, y, r, n) => {
+  const d = distance(new THREE.Vector3(x, y, 1));
+  sons.degel(d);
+  if (d > 140) return;
+  for (let k = 0; k < 5 + 4 * n; k++) {
+    const [a, l] = [Math.random() * 2 * Math.PI, r * Math.sqrt(Math.random())];
+    ambiance.fumee.impact([x + Math.cos(a) * l, y + Math.sin(a) * l, 0.6], 10 + 4 * n, BLEUTE);
+  }
+  if (n >= 3) {
+    ambiance.fumee.sparks([x, y, 1], 60, 14);
+    impacts.hit([x, y, 0.5], [0, 0, 1], r, 0.5, BLEUTE, 1);
+    secousse = Math.max(secousse, d < 40 ? 0.8 : 0);
+  }
+};
 nature.percute = (k, x, y, vite) => {
   const force = Math.min(1, vite / 20);
   sons.arbre(Math.max(0, 1 - Math.hypot(view.camera.position.x - x, view.camera.position.y - y) / 110), force);
@@ -646,6 +662,8 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   eclats2 = [];
   pouvoirs.vider();
   for (const v of PENCHES) v.set(0, 0, 0, 0);
+  LUEURS.fill(0);
+  acheves.clear();
   donjonTombe = false;
   quandFin = -1;
   eclats.city = verre.city = city;
@@ -763,6 +781,22 @@ function construire(n: number, p: number, acquis: number[] = []): void {
       secousse = Math.max(secousse, 1.3);
     },
     gelee: estGelee,
+    mure: (t, nets) => {
+      if (abattues.has(t)) return false;
+      const f = city.fragiles?.get(t);
+      return !!f && (!!blessures.get(t)?.mure || (!!nets && cede(f, city, enLigne().length, nets)));
+    },
+    acheve: (i, at) => {
+      const d = i === monEngin ? 0 : distance(at);
+      sons.traverser(d);
+      sons.blast(4, d);
+      ambiance.explosion(at.toArray(), 3.2);
+      ambiance.fumee.sparks(at.toArray(), 80, 15);
+      impacts.hit(at.toArray(), [0, 0, 1], 12, 0.6, new THREE.Color(3, 1.3, 0.25), 1);
+      if (i !== monEngin) return;
+      secousse = Math.max(secousse, 1.4);
+      view.glow = 1.3;
+    },
     tremplin: (i) => {
       const p = parc.tous[i].position;
       sons.tremplin(distance(p));
@@ -1053,6 +1087,8 @@ function redresser(t: number): void {
   degats.clear();
   for (const m of [abattues, blessures, gelees, givres, dernierChoc]) m.delete(t);
   PENCHES[f.rang].set(0, 0, 0, 0);
+  LUEURS[f.rang] = 0;
+  acheves.delete(t);
   siege.revivre(t);
   derange = true;
   const d = distance(new THREE.Vector3(f.x, f.y, 4));
@@ -1115,7 +1151,11 @@ function progres(muet = false): void {
   if (donjonTombe && ARBRE.phase === 5 && !roi.actif) roi.ejecter();
 }
 /** Chaque tour en bois : depuis quand elle est condamnée (s), de combien elle penche. */
-const blessures = new Map<number, { fin: number; angle: number; grince: number; tombee: boolean; choc: number; socle: number; vu: number; vide: boolean }>();
+const blessures = new Map<number, { fin: number; angle: number; grince: number; tombee: boolean; choc: number; socle: number; vu: number; vide: boolean; mure: boolean }>();
+/** (Hôte) Les tours qu'une voiture vient de finir, et par quel bloc : tout tombe à l'image suivante. */
+const acheves = new Map<number, number>();
+const mures = new Mures();
+view.scene.add(mures.object);
 /** Les blocs qui viennent de prendre un coup : blancs un instant, puis leur nouvelle couleur. */
 let eclairs: { t: number; l: number[] }[] = [];
 /** (Hôte) Les sections au bout de leur vie : [quand, bâtiment, section] ; et quand un choc en a abîmé une pour la dernière fois (65536 × bâtiment + section). */
@@ -1127,6 +1167,8 @@ const ROUGE_VU = 0.35;
 const gelees = new Map<number, number>();
 /** Avec l'amélioration : d'où vient le gel de chaque tour (la glace l'abîme de ce côté en éclatant), et les ronds où elle éclate. */
 const givres = new Map<number, { x: number; y: number; i: number }>();
+/** Les tours prises, que la vague de glace n'a pas encore atteintes : quand elles changent de teinte. */
+let blanchissent: { t: number; quand: number }[] = [];
 let eclats2: { fin: number; la: { x: number; y: number; r: number }[] }[] = [];
 function estGelee(i: number): boolean {
   return (gelees.get(i) ?? -1) > parc.temps;
@@ -1141,12 +1183,13 @@ function geler(i: number, x: number, y: number): void {
     gelees.set(t, parc.temps + duree);
     if (degats) givres.set(t, { x, y, i });
     la.push({ x: f.x, y: f.y, r: f.rayon + 1 });
-    if (!deja) repeindre(t);
+    // (La tour blanchit quand la vague l'atteint)
+    if (!deja) blanchissent.push({ t, quand: parc.temps + ETALE * Math.max(0, Math.min(1, (Math.hypot(f.x - x, f.y - y) - f.rayon) / rayon)) });
   }
   const n = siege.geler(la, duree);
   if (degats) eclats2.push({ fin: parc.temps + duree - 0.05, la });
-  pouvoirs.geler(x, y, parc.temps, rayon, duree);
-  sons.gel(i === monEngin ? 0 : distance(new THREE.Vector3(x, y, 1)));
+  pouvoirs.geler(x, y, parc.temps, rayon, duree, AMELIORATIONS.gel);
+  sons.gel(i === monEngin ? 0 : distance(new THREE.Vector3(x, y, 1)), AMELIORATIONS.gel);
   if (i !== monEngin) return;
   secousse = Math.max(secousse, 0.5);
   if (n) figure('gel', n > 1 ? `${n} ennemis gelés` : 'Ennemi gelé', Math.min(800, 100 * n));
@@ -1157,6 +1200,8 @@ function repeindre(t: number): void {
   city.fragiles!.get(t)?.niveaux.forEach((n, s) => n !== CASSE && teindre(t, s, n));
 }
 function degeler(): void {
+  for (const b of blanchissent) if (b.quand <= parc.temps && estGelee(b.t)) repeindre(b.t);
+  blanchissent = blanchissent.filter((b) => b.quand > parc.temps);
   for (const e of eclats2) if (e.fin <= parc.temps && reseau.estHote) siege.eclater(e.la);
   eclats2 = eclats2.filter((e) => e.fin > parc.temps);
   for (const [t, fin] of gelees) {
@@ -1214,6 +1259,7 @@ function abimer(coups: Coup[]): Coup[] {
     if (c[6] === 6) {
       // (Une voiture : seulement ce qu'une voiture peut casser)
       const m = fragiles.get(c[0])?.matieres[c[1]];
+      if (!c[2] && c[4] === 1 && !gardee(c[0]) && !abattues.has(c[0]) && m) acheves.set(c[0], c[1]);
       if (!c[2] && !gardee(c[0]) && (m === 'bois' || m === 'pierre' || m === 'muret')) user(c[0], c[1], c[3] >= NET ? (fragiles.get(c[0])!.tour && reglageDe(fragiles.get(c[0])).coups > 1 ? Math.ceil(SOLIDE[m] / reglageDe(fragiles.get(c[0])).coups) : NET) : Math.max(0, Math.min(3 * COUP, SOLIDE[m] - 1 - fragiles.get(c[0])!.niveaux[c[1]], Math.round(c[3]))), c[3] >= NET ? 0.07 : ROUGE_VU);
       continue;
     }
@@ -1310,8 +1356,10 @@ function choir(coups: Coup[]): void {
   const drop = l.flatMap((s) => f.sections[s].filter((v) => city.state[v] === State.Fixed));
   for (const s of l) f.niveaux[s] = CASSE;
   if (!drop.length) return;
-  const at = [0, 1, 2].map((a) => drop.reduce((n, v) => n + city.position[3 * v + a], 0) / drop.length);
-  const r = blasts(city, structure, physics, [{ at, radius: 1, push: 0, core: 0, drop }]);
+  // (Finie par une voiture : elle éclate autour d'elle)
+  const s0 = coups[0][5] - 1;
+  const at = s0 >= 0 ? Array.from(f.milieux.subarray(3 * s0, 3 * s0 + 3)) : [0, 1, 2].map((a) => drop.reduce((n, v) => n + city.position[3 * v + a], 0) / drop.length);
+  const r = blasts(city, structure, physics, [s0 >= 0 ? { at, radius: 4.5, push: 7, core: 0, drop } : { at, radius: 1, push: 0, core: 0, drop }]);
   derange = true;
   const d = distance(new THREE.Vector3(...at));
   const un = [...r.falling, ...r.loose].filter((_, k) => k % 6 === 0);
@@ -1341,15 +1389,45 @@ function fragilites(dt: number): void {
     }
     if (l.length) valider(l, reseau.id);
   }
+  if (reseau.estHote) for (const [i, s] of acheves) {
+    acheves.delete(i);
+    const f = city.fragiles.get(i);
+    const l = f ? restants(f, city) : [];
+    if (!l.length) continue;
+    const c = paquets(i, l);
+    c[0][5] = s + 1;
+    valider(c, reseau.id);
+  }
   for (const [i, f] of city.fragiles) {
     if (!f.tour) continue;
     let b = blessures.get(i);
-    if (!b) blessures.set(i, (b = { fin: -1, angle: 0, grince: 0, tombee: false, choc: 0, socle: 0, vu: -1, vide: false }));
+    if (!b) blessures.set(i, (b = { fin: -1, angle: 0, grince: 0, tombee: false, choc: 0, socle: 0, vu: -1, vide: false, mure: false }));
     b.tombee ||= abattues.has(i);
     // (Un coup de plus, ou un morceau tombé : on regarde ce qui ne tient plus)
     if (b.vu !== coupsVus && b.fin < 0) {
       b.vu = coupsVus;
-      b.vide = f.niveaux.some((n) => n === CASSE) && tombent(f, city, enLigne().length).length > 0;
+      const touchee = f.niveaux.some((n) => n === CASSE);
+      b.vide = touchee && tombent(f, city, enLigne().length).length > 0;
+      const avant = b.mure;
+      b.mure = touchee && !b.tombee && !gardee(i) && TENDRES.has(f.matieres[0]) && sape(f, city, enLigne().length) >= MURE;
+      if (b.mure && !avant && distance(new THREE.Vector3(f.x, f.y, 6)) < 130) {
+        ui.annoncer('Cette tour ne tient plus : fonce dedans, tu passes au travers !', 3000);
+        sons.grincer(distance(new THREE.Vector3(f.x, f.y, 6)), 1);
+      }
+    }
+    b.mure &&= !b.tombee;
+    LUEURS[f.rang] += ((b.mure ? 0.72 + 0.28 * Math.sin(t * 7) : 0) - LUEURS[f.rang]) * (1 - Math.exp(-dt * (b.mure ? 12 : 2.5)));
+    if (b.mure) {
+      // Elle tremble, elle fume, des étincelles tombent
+      b.choc = Math.max(b.choc, 0.55 + 0.35 * Math.sin(t * 2.3));
+      if ((b.grince -= dt) < 0) {
+        b.grince = 0.22 + 0.2 * Math.random();
+        const a = Math.random() * 2 * Math.PI;
+        const ou = [f.x + Math.cos(a) * f.rayon, f.y + Math.sin(a) * f.rayon, 3 + 8 * Math.random()];
+        ambiance.fumee.dust(ou, 0.9, teinte(f.sections[0]?.[0]));
+        if (Math.random() < 0.5) ambiance.fumee.sparks(ou, 5, 3);
+        if (Math.random() < 0.12) sons.grincer(distance(new THREE.Vector3(f.x, f.y, 7)), 0.7);
+      }
     }
     const casse = b.vide;
     if (!casse && !b.angle && !b.choc && !(b.tombee && b.socle < 9)) continue;
@@ -1517,7 +1595,8 @@ function frapper(coups: Coup[], i: number): void {
     const avant = parc.temps - (dernierChoc.get(coups[0][0]) ?? -99);
     dernierChoc.set(coups[0][0], parc.temps);
     // (Un tunnel, c'est plusieurs coups : une seule figure)
-    if (!perce && !(giga && avant < 1.5)) figure('tour', giga ? 'Tour traversée' : 'Tour percutée', giga ? 700 : 400);
+    const finie = coups[0][4] === 1;
+    if (!perce && !(giga && avant < 1.5)) figure('tour', giga || finie ? 'Tour traversée' : 'Tour percutée', giga || finie ? 700 : 400);
   }
   if (reseau.estHote) return ordonner(coups, i, reseau.id);
   appliquer(coups, false);
@@ -3008,7 +3087,8 @@ function image(maintenant: number): void {
   panne.image(parc, monEngin, (i) => conducteurs[i] >= 0);
   siege.oeil.copy(view.camera.position);
   siege.image(effets.flammes);
-  if (CHATEAU) pouvoirs.image(parc.temps, dt, parc.voitures.map((c, i) => ({ p: c.object.position, bulle: parc.etats[i].mort ? 0 : c.bulle, dedans: i === monEngin && camera.dedans })), siege.geles());
+  if (CHATEAU) pouvoirs.image(parc.temps, dt, parc.voitures.map((c, i) => ({ p: c.object.position, bulle: parc.etats[i].mort ? 0 : c.bulle, dedans: i === monEngin && camera.dedans })), siege.geles(), AMELIORATIONS.bouclier);
+  if (CHATEAU) mures.image(parc.temps, [...blessures].filter(([, b]) => b.mure).map(([t]) => ({ x: city.fragiles!.get(t)!.x, y: city.fragiles!.get(t)!.y, z: city.buildings[t].h / 4 })), view.camera.position);
   if (siege.actif) boulets.image(dt, maintenant / 1000, effets.flammes);
   effets.object.visible = siege.actif || AMELIORATIONS.air > 0;
   if (siege.actif) {
@@ -3019,6 +3099,7 @@ function image(maintenant: number): void {
     if (images % 12 === 6 && reseau.estHote && relevent.size) releverTours();
     if (siege.actif) {
       nature.regler(ambiance.qualite);
+      if (images % 10 === 0) couvrir(view.camera.position, [...parc.rampes, ...parc.remorques]);
       nature.image(dt, maintenant / 1000, rouler());
     }
   }
@@ -3221,22 +3302,24 @@ function effetsSalto(i: number, c: Voiture, dt: number): void {
   const moi = i === monEngin;
   const loin = moi ? 0 : distance(c.position);
   const pres = loin < 90;
-  const violet: [number, number, number] = [1.6, 0.6, 3.2];
+  const n = AMELIORATIONS.giga;
+  const feu = teinteDe('giga', n);
   if (c.salto !== vu.salto) {
     const [q, avant] = [c.salto, vu.salto];
+    if (q === 8 && avant !== 5 && pres) pouvoirs.detoner(c.object.position, c.arriere.negate(), AMELIORATIONS.giga);
     if (pres) {
       if (q === 5) sons.sauter(loin);
       else if (q === 7) sons.viser(loin);
-      else if (q === 8 && avant !== 5) sons.giga(loin);
+      else if (q === 8 && avant !== 5) sons.giga(loin, AMELIORATIONS.giga);
     }
     if (moi && q && q !== 5 && q !== 7) {
-      secousse = Math.max(secousse, 0.9);
+      secousse = Math.max(secousse, 0.8 + 0.15 * AMELIORATIONS.giga);
       elan = Math.max(elan, 1.6);
     }
     vu.salto = q;
   }
   c.bulle = Math.max(0, c.bulle - dt);
-  if (c.bulle > vu.bulle && pres) sons.bulle(loin);
+  if (c.bulle > vu.bulle && pres) sons.bulle(loin, AMELIORATIONS.bouclier);
   if (!c.bulle && vu.reste > 0.5 && pres) sons.bulleCassee(loin);
   vu.reste = c.bulle;
   vu.bulle = c.bulle > 0 ? 99 : 0;
@@ -3252,8 +3335,12 @@ function effetsSalto(i: number, c: Voiture, dt: number): void {
   }
   const dedans = moi && camera.dedans;
   if (pres && !dedans && c.salto === 7) c.pneus().forEach((p, k) => gerbes.lancer(p, new THREE.Vector3(0, 0, 3.5), new THREE.Vector3(), 2, 3, 2, 0.9 + 0.2 * k));
+  if (pres && c.salto === 8 && c.giga > 0) pouvoirs.sillage(i, dt, c.object.position, c.arriere.negate(), n);
+  // (Des flammes plus longues et plus grosses à chaque amélioration ; au bout, des étincelles)
+  const j1 = 5 + 2 * n;
   if (pres && !dedans && c.salto === 8) c.pots().forEach((p, k) => {
-    for (let j = 0; j < 6; j++) effets.flammes.ajouter(p.clone().addScaledVector(c.arriere, 0.2 + j * 0.6), 1.25 * (1 - j * 0.13), i * 3 + k + j, false, violet);
+    for (let j = 0; j < j1; j++) effets.flammes.ajouter(p.clone().addScaledVector(c.arriere, 0.2 + j * 0.6), (1.1 + 0.16 * n) * (1 - j / (j1 + 1.5)), i * 3 + k + j, false, feu);
+    if (n >= 2) gerbes.lancer(p, c.arriere.multiplyScalar(6 + 2 * n), new THREE.Vector3(), 2, 3, n, 0.8 + 0.1 * n);
   });
 }
 /** Mon combo : les figures au volant, la série qui s'encaisse ou se perd, et la barre du pouvoir. */
@@ -3683,7 +3770,7 @@ if (essai || import.meta.env.DEV)
   Object.assign(window, {
     jeu: {
       engager, combos, stats, gagner: () => { const st = stats.bilan(enLigne()); reseau.tous({ t: 'fin', p: partie, st }); finir(st); },
-      figure, rater, combo, parc, view, reseau, siege, boulets, ARBRE, passerPhase, appuyer, carnage, roi, effets, banniere, nature, ui, film, ouvrirTrou, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
+      figure, rater, combo, pouvoirs, AMELIORATIONS, parc, view, reseau, siege, boulets, ARBRE, passerPhase, appuyer, carnage, roi, effets, banniere, nature, ui, film, ouvrirTrou, debut: (t: number) => structure.standing(t), progres, abattues: () => [...abattues], or: monOr, crediter: (n: number) => (avales += n), acheter: (k: number) => ui.acheter(k), PLATEAU, montrer, musiqueDe: () => musique, labo, horloge, aller: allerAuNiveau, panne, sons, moteurs, bouclier, ZONE, pelle: donnerUnCoup, place: demanderPlace, touches, camera, force, oeil, regard, ambianceDe: () => ambiance, frapper, jouer: (q: 'create' | 'join' | 'solo', n: string, c = '') => jouer(q, n, c).then(() => ui.jeu()),
       image: (dt: number) => image(dernier + dt * 1000),
       creuse: (i: number) => sape(city.fragiles!.get(i)!, city, enLigne().length),
       mesures: () => ({ debout: +debout().toFixed(3), avales, objectif, libres: physics.loose, gravats: physics.rubble.size, pans: physics.sections.size, coupsVus, empreinte: empreinte(city), decalages, attente: attente.size, enVol, ips: Math.round(ips), imageMs: +ambiance.imageMs.toFixed(1), hote: reseau.estHote, monEngin, conducteurs, profil: ambiance.profil, octets: reseau.octets, fini, t: parc.temps }),

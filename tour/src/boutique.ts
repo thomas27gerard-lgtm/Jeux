@@ -46,7 +46,7 @@ export const ARTICLES: Article[] = [
   { nom: 'Plaques latérales', signe: '🧱', dit: 'La lame du petit bulldozer s’élargit, avec deux grandes joues : il ne perd plus de cubes', prix: [2000], cle: 'plaques', palier: 1 },
   { nom: 'Giga boost', signe: '🚀', dit: 'Le pouvoir de la barre, en mieux', cases: ['Plus fort : un tunnel bien plus large dans la tour', 'Plus long : il pousse 2,4 s au lieu de 1,4', 'Visée : garde la touche, tourne, lâche pour partir', 'En l’air : il part aussi en plein saut'], prix: [800, 1300, 2000, 2800], cle: 'giga', palier: 1 },
   { nom: 'Bouclier', signe: '🛡️', dit: 'Le pouvoir de la barre, en mieux', cases: ['Plus long : 10 s au lieu de 6', 'Plus solide : il encaisse presque trois fois plus', 'Il couvre aussi 1 allié proche', 'Il couvre 2 alliés proches', 'Il couvre 3 alliés proches'], prix: [600, 1000, 1500, 2100, 2800], cle: 'bouclier', palier: 1 },
-  { nom: 'Zone de gel', signe: '❄️', dit: 'Le pouvoir de la barre, en mieux', cases: ['Plus long : 9 s au lieu de 6', 'Plus grand : 15 m autour de toi au lieu de 10', 'Dégâts : à la fin, la glace éclate avec ce qu’elle tient'], prix: [800, 1500, 2600], cle: 'gel', palier: 1 },
+  { nom: 'Zone de gel', signe: '❄️', dit: 'Le pouvoir de la barre, en mieux', cases: ['Plus long : 4,5 s au lieu de 3', 'Plus grand : 15 m autour de toi au lieu de 10', 'Dégâts : à la fin, la glace éclate avec ce qu’elle tient'], prix: [800, 1500, 2600], cle: 'gel', palier: 1 },
 ];
 /** Ce que vend « Le jeu du château » : le bulldozer d'abord, puis la petite rampe et la rampe améliorée. */
 export const PETIT_MAGASIN = [15, 8, 0, 17, 14];

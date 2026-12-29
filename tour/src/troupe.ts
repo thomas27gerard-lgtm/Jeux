@@ -96,10 +96,8 @@ export class Troupe {
     return (c.gele ?? -1) > this.temps;
   }
   /** Ceux qui sont dans ce rond sont figés `duree` s. */
-  geler(x: number, y: number, r: number, duree: number): number {
-    const l = this.soldats.filter((c) => Math.hypot(c.x - x, c.y - y) < r);
-    for (const c of l) [c.gele, c.coup] = [this.temps + duree, -1];
-    return l.length;
+  geler(x: number, y: number, r: number, duree: number): void {
+    for (const c of this.soldats) if (Math.hypot(c.x - x, c.y - y) < r) [c.gele, c.coup] = [this.temps + duree, -1];
   }
   /** (Hôte) La glace éclate avec ce qu'elle tient ; un costaud y laisse trois chocs. */
   eclater(dans: (x: number, y: number) => boolean): void {

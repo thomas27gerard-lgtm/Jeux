@@ -176,11 +176,37 @@ const ENGINS_MAX = CHATEAU ? 10 : 8;
 /** Les brins, les pétales et les mottes en l'air. */
 const VOLANTS = 1500;
 
+/** Les trois rampes les plus proches de l'œil : [x, y, cos, sin] et leur demi-emprise (m). Ni herbe ni fleurs dessous : elles passaient au travers. */
+const SOUS = Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 1, 0));
+const sousTSL: N = uniformArray(SOUS);
+export function couvrir(oeil: { x: number; y: number }, rampes: { position: { x: number; y: number }; heading: number; taille: { long: number; large: number }; blocs: number }[]): void {
+  const pres = rampes.map((r) => ({ r, d: r.blocs ? Math.hypot(r.position.x - oeil.x, r.position.y - oeil.y) : 1e9 })).sort((a, b) => a.d - b.d);
+  for (let k = 0; k < 3; k++) {
+    const q = pres[k];
+    if (!q || q.d > 200) SOUS[2 * k + 1].set(0, 0, 0, 0);
+    else {
+      SOUS[2 * k].set(q.r.position.x, q.r.position.y, Math.cos(q.r.heading), Math.sin(q.r.heading));
+      SOUS[2 * k + 1].set(q.r.taille.long / 2 + 0.5, q.r.taille.large / 2 + 0.4, 0, 0);
+    }
+  }
+}
+function sousRampe(p: N): N {
+  let t: N = float(0);
+  for (let k = 0; k < 3; k++) {
+    const [a, b]: N[] = [sousTSL.element(2 * k), sousTSL.element(2 * k + 1)];
+    const q: N = p.sub(a.xy);
+    const u: N = abs(q.x.mul(a.z).add(q.y.mul(a.w)));
+    const v: N = abs(q.y.mul(a.z).sub(q.x.mul(a.w)));
+    t = max(t, step(u, b.x).mul(step(v, b.y)));
+  }
+  return t;
+}
+
 /** Le bruit qui ourle les chemins, et la terre : comme `solDePlaine`, sans le grain fin (on est dans les sommets). */
 function terreNoeud(p: N): N {
   const moyen = mx_noise_float(vec3(p.mul(0.16), 5)).mul(0.5).add(0.5);
   const flou = moyen.sub(0.5).mul(3.4);
-  return terreAuSol(p, flou, 0.9);
+  return max(terreAuSol(p, flou, 0.9), sousRampe(p));
 }
 
 const carte = new Uint8Array(POINTS * POINTS);

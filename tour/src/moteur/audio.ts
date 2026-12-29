@@ -411,12 +411,18 @@ export class Sounds {
     this.tone(0.16 * near, 130 * h, 330 * h, 0.13, 'triangle');
     this.rumble(0.25 * near, 700 * h, 220, 0.14);
   }
+  /** Chaque amélioration d'un pouvoir (`n`) ajoute une note à son accord. */
+  private accord(f: number, n: number, fort: number, retard: number): void {
+    for (let k = 0; k < n; k++) this.cloche(f * [1, 1.25, 1.5, 2, 2.5][k], fort, this.ctx!.currentTime + retard + 0.06 * k, 0.5 + 0.12 * k);
+  }
   /** Le bouclier s'allume : une note pleine qui monte, et un voile d'air. */
-  bulle(distance: number): void {
+  bulle(distance: number, n = 0): void {
     if (!this.ctx) return;
     const near = 1.4 / (1 + distance / 16);
     const h = [0.94, 1, 1.06][this.varier('bulle', 3)];
-    this.swoosh(0.22 * near, 300 * h, 1800 * h, 0.4);
+    this.swoosh((0.22 + 0.04 * n) * near, 300 * h, 1800 * h, 0.4 + 0.05 * n);
+    this.accord(784 * h, n, 0.08 * near, 0.22);
+    if (n > 1) this.tone(0.2 * near, 98 * h, 60, 0.5, 'sine');
     this.tone(0.12 * near, 196 * h, 392 * h, 0.7, 'sine');
     [392, 587, 784].forEach((f, k) => this.cloche(f * h, 0.12 * near, this.ctx!.currentTime + 0.07 * k, 0.8));
   }
@@ -438,13 +444,14 @@ export class Sounds {
     this.cloche(1240 * h, 0.09 * near, this.ctx.currentTime, 0.35);
   }
   /** La zone de gel : un souffle froid qui s'étale, la glace qui craque, des notes de verre. */
-  gel(distance: number): void {
+  gel(distance: number, n = 0): void {
     if (!this.ctx) return;
     const near = 1.4 / (1 + distance / 20);
     const h = [0.93, 1, 1.07][this.varier('gel', 3)];
     this.swoosh(0.45 * near, 3800 * h, 500 * h, 0.7);
-    this.rumble(0.45 * near, 1800 * h, 120, 0.6);
-    for (let k = 0; k < 9; k++) this.cloche((1100 + 260 * k) * h, 0.07 * near, this.ctx.currentTime + 0.03 * k + Math.random() * 0.03, 0.5);
+    this.rumble((0.45 + 0.12 * n) * near, 1800 * h, 120, 0.6 + 0.15 * n);
+    if (n) this.tone((0.12 + 0.1 * n) * near, 150 * h, 40, 0.5 + 0.1 * n, 'sine');
+    for (let k = 0; k < 9 + 3 * n; k++) this.cloche((1100 + 260 * k) * h, 0.07 * near, this.ctx.currentTime + 0.03 * k + Math.random() * 0.03, 0.5);
   }
   /** Le giga boost entre dans une tour : un gros coup grave, le bois et la pierre qui éclatent, et deux notes qui brillent. */
   traverser(distance: number): void {
@@ -465,11 +472,12 @@ export class Sounds {
     this.tone(0.07 * near, 110 * h, 440 * h, 2.6, 'triangle', 0.1);
   }
   /** Le giga boost : une détonation, puis un long souffle. */
-  giga(distance: number): void {
+  giga(distance: number, n = 0): void {
     const near = 1.5 / (1 + distance / 20);
     const h = [0.9, 1, 1.1][this.varier('giga', 3)];
-    this.tone(0.5 * near, 130 * h, 32, 0.5, 'sine');
-    this.rumble(0.75 * near, 3600 * h, 140, 2.2);
+    this.tone((0.5 + 0.09 * n) * near, 130 * h, 32 - 2 * n, 0.5 + 0.12 * n, 'sine');
+    this.rumble((0.75 + 0.08 * n) * near, 3600 * h, 140, 2.2);
+    if (this.ctx) this.accord(330 * h, n, 0.07 * near, 0.1);
     this.swoosh(0.5 * near, 380 * h, 2300 * h, 0.8);
     this.tone(0.08 * near, 120 * h, 620 * h, 1.1, 'sawtooth');
   }

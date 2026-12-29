@@ -32,3 +32,11 @@ test('L’arène : dix rampes, deux par tour, qui montent sans trou', () => {
     assert.ok(Math.hypot(x - 70 * Math.cos(cap), y - 70 * Math.sin(cap)) < p.limite - 5, `${MODELES[k].nom} : pas d'élan`);
   });
 });
+
+test('L’arène : chaque rampe tient dans la grille de cubes des engins', () => {
+  // (moteur/car.ts `pack` : au-delà, le bout de la rampe se replie sur son début)
+  for (const { nom, taille } of MODELES) {
+    assert.ok(taille.long / 0.125 < 247, nom);
+    assert.ok(taille.large / 0.125 < 119 && taille.haut / 0.125 < 119, nom);
+  }
+});

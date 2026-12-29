@@ -9,6 +9,7 @@ import { CHATEAU } from './jeu.ts';
 import type { Archers, Cavaliers } from './cavalier.ts';
 import { CIBLES, type Flammes } from './effets.ts';
 import { RAMPE, Remorque, type Rampe } from './engins.ts';
+import { vagueDeGel } from './forces.ts';
 import { LEURRE } from './equipement.ts';
 import { type City, voxelAt } from './moteur/world.ts';
 import { dansLaRiviere, RIVIERE, rive } from './riviere.ts';
@@ -193,7 +194,7 @@ export class Siege {
   private readonly caps = new Float32Array(ARCHERS_MAX);
   private temps = 0;
   /** Les zones de gel ; et jusqu'à quand chaque archer est figé. */
-  private gels: { x: number; y: number; r: number; fin: number }[] = [];
+  private gels: { x: number; y: number; r: number; debut: number; fin: number; la: { x: number; y: number; r: number }[] }[] = [];
   private readonly fige = new Float32Array(ARCHERS_MAX).fill(-9);
   private prochaine = 0;
   /** (Hôte) La suite d'une horde : quand, combien. */
@@ -346,16 +347,24 @@ export class Siege {
   /** Une zone de gel (et les tours qu'elle prend) fige tout ce qu'elle touche, `duree` s. Rend combien d'ennemis. */
   geler(la: { x: number; y: number; r: number }[], duree: number): number {
     const fin = this.temps + duree;
-    // (Ceux qui entrent dans la zone après sont pris aussi : pas()). Les archers ne bougent pas : une fois suffit.
-    this.gels.push({ ...la[0], fin });
+    // (La vague fige chacun en passant, et ceux qui entrent dans la zone après : givrer())
+    this.gels.push({ ...la[0], debut: this.temps, fin, la });
     const dans = (x: number, y: number) => la.some((g) => Math.hypot(x - g.x, y - g.y) < g.r);
-    let n = [...this.cavaliers, ...this.chars].filter((c) => Math.hypot(c.x - la[0].x, c.y - la[0].y) < la[0].r).length + this.troupe.geler(la[0].x, la[0].y, la[0].r, duree);
-    ARCHERS.forEach(([x, y], k) => {
-      if (!this.vivants[k] || !dans(x, y)) return;
-      this.fige[k] = fin;
-      n++;
-    });
+    let n = [...this.cavaliers, ...this.chars].filter((c) => Math.hypot(c.x - la[0].x, c.y - la[0].y) < la[0].r).length + this.troupe.soldats.filter((c) => Math.hypot(c.x - la[0].x, c.y - la[0].y) < la[0].r).length;
+    ARCHERS.forEach(([x, y], k) => this.vivants[k] && dans(x, y) && n++);
     return n;
+  }
+  /** La vague de glace avance : tout ce qu'elle a dépassé est figé jusqu'à la fin. */
+  private givrer(): void {
+    this.gels = this.gels.filter((g) => g.fin > this.temps);
+    for (const g of this.gels) {
+      const r = g.r * vagueDeGel(this.temps - g.debut);
+      for (const c of [...this.cavaliers, ...this.chars]) if (Math.hypot(c.x - g.x, c.y - g.y) < r) c.gele = g.fin;
+      this.troupe.geler(g.x, g.y, r, g.fin - this.temps);
+      ARCHERS.forEach(([x, y], k) => {
+        if (this.vivants[k] && this.fige[k] < g.fin && Math.min(g.r, Math.hypot(x - g.x, y - g.y)) <= r && g.la.some((o) => Math.hypot(x - o.x, y - o.y) < o.r)) this.fige[k] = g.fin;
+      });
+    }
   }
   /** Les ennemis figés, pour dessiner leur bloc de glace. */
   geles(): { x: number; y: number; z: number; gros: number }[] {
@@ -378,9 +387,7 @@ export class Siege {
   pas(dt: number): void {
     if (!this.actif) return;
     this.temps += dt;
-    this.gels = this.gels.filter((g) => g.fin > this.temps);
-    for (const g of this.gels) for (const c of [...this.cavaliers, ...this.chars]) if (Math.hypot(c.x - g.x, c.y - g.y) < g.r) c.gele = g.fin;
-    for (const g of this.gels) this.troupe.geler(g.x, g.y, g.r, g.fin - this.temps);
+    this.givrer();
     if (PLAINE.plan?.arene) this.troupe.avancer(dt, this.monde.hote());
     this.voler();
     this.galoper(dt);

@@ -53,9 +53,9 @@ export const SAUT = { haut: 4.9, repos: 0.45 } as const;
 /**
  * Les pouvoirs de la barre spéciale. La visée : le temps pour choisir (s), à quelle allure elle tourne (rad/s), et l'allure
  * au départ (m/s). Le giga boost (son temps : forces.ts) : sa poussée (m/s²) ; `plafond` : l'allure qu'il ne dépasse pas (m/s) ;
- * `perce` : dans une tour, l'allure qu'il garde au moins (m/s), pour ressortir de l'autre côté.
+ * `perce` : dans une tour, l'allure qu'il garde au moins (m/s), pour ressortir de l'autre côté ; `acheve` : la même, sans giga boost, dans une tour qui ne tient plus.
  */
-export const SPECIAL = { viser: 3, tourne: 2.4, depart: 42, poussee: 48, plafond: 54, perce: 32 } as const;
+export const SPECIAL = { viser: 3, tourne: 2.4, depart: 42, poussee: 48, plafond: 54, perce: 32, acheve: 22 } as const;
 
 /** Les propulseurs d'air : ce que donne une bouffée (m/s), le temps entre deux (s), combien par saut. */
 export const JET = { cote: 2.1, haut: 1.7, repos: 0.24, combien: 10 } as const;
@@ -138,7 +138,8 @@ export class Circuit {
         const m = { x: (u0 + u1) / 2, y: (v0 + v1) / 2, z: (b + (h0 + h1) / 2) / 2 };
         const coins = [[u0, v0, b], [u1, v0, b], [u1, v1, b], [u0, v1, b], [u0, v0, h0], [u1, v0, h1], [u1, v1, h1], [u0, v1, h0]].map(([x, y, z]) => versCannon({ x: x - m.x, y: y - m.y, z: z - m.z }));
         corps.addShape(new CANNON.ConvexPolyhedron({ vertices: coins, faces: [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [3, 0, 4, 7]] }), versCannon(m));
-        i = fin;
+        // (fin - 1 : la boucle ajoute un. Avec `fin`, un morceau sur deux d'une rampe courbe manquait)
+        i = fin - 1;
       }
   }
   private fixe(taille: number[], au: number[], cap = 0): CANNON.Body {
@@ -698,15 +699,16 @@ export class Voiture {
     this.saltoReste = Math.max(0, this.saltoReste - dt);
     if (!this.saltoReste) this.salto = this.giga || this.perce ? 8 : 0;
   }
-  /** Lancée en giga boost dans une tour : elle ne s'arrête pas dedans, et passe par-dessus son socle noir (`monte`, m). */
+  /** Lancée dans une tour en giga boost, ou dans une tour qui ne tient plus : elle ne s'arrête pas dedans, et passe par-dessus son socle noir (`monte`, m). */
   traverser(monte: number): void {
-    this.perce = 0.3;
+    const garde = this.giga ? SPECIAL.perce : SPECIAL.acheve;
+    this.perce = Math.max(0.3, this.perce);
     this.ecrire();
     const b = this.corps;
     const v = Math.hypot(b.velocity.x, b.velocity.z);
     const f = this.forward;
     const [dx, dz] = v > 3 ? [b.velocity.x / v, b.velocity.z / v] : [f.y, f.x];
-    if (v < SPECIAL.perce) [b.velocity.x, b.velocity.z] = [dx * SPECIAL.perce, dz * SPECIAL.perce];
+    if (v < garde) [b.velocity.x, b.velocity.z] = [dx * garde, dz * garde];
     // (Elle vole droit dans son tunnel : ni la pesanteur ni les débris ne la dévient)
     b.velocity.y = Math.max(monte ? 0.5 : 0, b.velocity.y);
     b.position.y += monte;

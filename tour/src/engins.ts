@@ -8,6 +8,7 @@ import { uniform } from 'three/tsl';
 import { hazardTex, textTex } from './textures.ts';
 import { Dummy } from './mannequin.ts';
 import { regrouper } from './regrouper.ts';
+import { Tablier } from './tablier.ts';
 import { copie, MODELES, Piece, X, Y } from './modeles.ts';
 import { type Cells, type Finish, type Look, pack, voxelMesh } from './moteur/car.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -22,7 +23,6 @@ const PHARE = fini(0xfff1cf, 0.3, 0, 1);
 const ROUGE = fini(0xd0281c, 0.45, 0.1);
 const BLANC = fini(0xf3efe4, 0.5, 0.1);
 const ORANGE = fini(0xff7a1a, 0.45, 0.1);
-const VIOLET = fini(0x8a3ff0, 0.45, 0.1);
 
 /** Taille d'un cube des engins (m) : le double de celui des voitures. */
 const C = 0.125;
@@ -508,6 +508,8 @@ export class Rampe {
   blocs = ENTIERE;
   private vus = ENTIERE;
   private readonly entiere: THREE.Mesh;
+  /** Son dessus, bien lisse ; dessous, une charpente en cubes. */
+  private readonly tablier: Tablier;
   private morceaux: THREE.Mesh[] | null = null;
   private readonly cells: Cells;
   /** Le bloc de chaque petit cube. */
@@ -529,7 +531,6 @@ export class Rampe {
     this.vrille = vrille;
     this.forme = modele?.forme ?? 'droite';
     this.boost = !!modele?.boost;
-    const dessus = modele ? fini(modele.couleur, 0.45, 0.1) : vrille ? VIOLET : ORANGE;
     this.taille = taille;
     this.pente = taille.haut / taille.long;
     const cells: Cells = (this.cells = new Map());
@@ -540,18 +541,10 @@ export class Rampe {
       this.bloc.set(pack(x, y, z), b);
     };
     const quel = (x: number, y: number) => Math.min(7, Math.floor((x * 8) / L)) * 4 + Math.max(0, Math.min(3, Math.floor((y * 4) / W)));
-    // Le dessus : des flèches vers le haut entre deux bandes
-    const peinture = (x: number, y: number) => (y < 2 || y >= W - 2 ? (Math.floor(x / 6) % 2 ? NOIR : JAUNE) : (((x + Math.abs(y - W / 2 + 0.5)) % 22) + 22) % 22 < 6 ? BLANC : dessus);
     for (let x = 0; x < L; x++) {
       if (vrille) {
         const s = (x + 0.5) / L;
-        const [h, a] = [s * this.taille.haut, torsion(s)];
-        const [c, n] = [Math.cos(a), Math.sin(a)];
-        for (let k = 0; k < 3 * W; k++) {
-          const v = (k / (3 * W) - 0.5) * this.taille.large;
-          const y = Math.min(W - 1, Math.floor(k / 3));
-          for (const e of [0.06, 0.18, 0.3]) poser(x, Math.floor((v * c + e * n) / C + W / 2), Math.floor((h + v * n - e * c) / C), e < 0.1 ? peinture(x, y) : ACIER, quel(x, y));
-        }
+        const h = s * this.taille.haut;
         // Des poteaux sous l'arête du milieu, un socle qui s'écarte
         if (x % 14 < 2 || x >= L - 2) for (let z = 0; z < h / C - 3; z++) for (const y of [W / 2 - 1, W / 2]) poser(x, y, z, z % 8 < 4 ? JAUNE : NOIR, quel(x, y));
         for (const y of [W / 2 - 9, W / 2 + 8]) poser(x, y, 0, ACIER, quel(x, y));
@@ -559,18 +552,20 @@ export class Rampe {
         continue;
       }
       for (let y = 0; y < W; y++) {
-        const h = Math.max(1, Math.round(monteeEn(this.forme, (x + 1) / L, (y + 0.5) / W - 0.5) * (this.taille.haut / C)));
+        // (La charpente s'arrête dans l'épaisseur du tablier : elle ne le perce jamais)
+        const h = Math.floor(monteeEn(this.forme, x / L, (y + 0.5) / W - 0.5) * (this.taille.haut / C) - 0.6);
         // (La joue entre les deux voies)
-        if (this.forme === 'double' && y === W / 2) for (let k = Math.floor(h / 2); k < h - 2; k++) poser(x, y, k, k % 8 < 4 ? JAUNE : NOIR, quel(x, y));
+        if (this.forme === 'double' && y === W / 2) for (let k = Math.floor(h / 2); k < h; k++) poser(x, y, k, k % 8 < 4 ? JAUNE : NOIR, quel(x, y));
         const bord = y < 2 || y >= W - 2;
-        for (let k = Math.max(0, h - 2); k < h; k++) poser(x, y, k, peinture(x, y), quel(x, y));
         // Dessous, une charpente : des montants sur les côtés et au bout
-        if (bord && (x % 14 < 2 || x >= L - 3)) for (let k = 0; k < h - 2; k++) poser(x, y, k, ACIER, quel(x, y));
-        if (x >= L - 2 && (y % 10 < 2 || h < 4)) for (let k = 0; k < h - 2; k++) poser(x, y, k, ACIER, quel(x, y));
-        if (bord) poser(x, y, 0, ACIER, quel(x, y));
+        if (bord && (x % 14 < 2 || x >= L - 3)) for (let k = 0; k < h; k++) poser(x, y, k, ACIER, quel(x, y));
+        if (x >= L - 2 && (y % 10 < 2 || h < 4)) for (let k = 0; k < h; k++) poser(x, y, k, ACIER, quel(x, y));
+        if (bord && h > 0) poser(x, y, 0, ACIER, quel(x, y));
       }
     }
     this.object.add((this.entiere = maille(cells, [L / 2, W / 2, 0], neutre())));
+    this.tablier = new Tablier({ taille, double: this.forme === 'double', surface: (u, v) => this.surface(u, v) }, modele?.couleur ?? (vrille ? 0x8a3ff0 : 0xff7a1a));
+    this.object.add(this.tablier.object);
     // Le fantôme
     const [N, K] = [22, 4];
     const g = new THREE.PlaneGeometry(1, 1, N, K);
@@ -642,16 +637,18 @@ export class Rampe {
   protected montrer(): void {
     if (this.vus === this.blocs) return;
     this.vus = this.blocs;
+    this.tablier.former(this.blocs);
     const tout = this.blocs === ENTIERE;
     this.entiere.visible = tout;
     if (!this.morceaux && !tout) {
       const [L, W] = [this.taille.long / C, this.taille.large / C];
       const lots: Cells[] = Array.from({ length: 32 }, () => new Map());
       for (const [k, f] of this.cells) lots[this.bloc.get(k)!].set(k, f);
-      this.morceaux = lots.map((l) => maille(l.size ? l : new Map([[pack(0, 0, 0), ACIER]]), [L / 2, W / 2, 0], neutre()));
+      // (Au milieu, le tablier n'a rien dessous : ces blocs-là restent cachés)
+      this.morceaux = lots.map((l) => Object.assign(maille(l.size ? l : new Map([[pack(0, 0, 0), ACIER]]), [L / 2, W / 2, 0], neutre()), { userData: { vide: !l.size } }));
       this.object.add(...this.morceaux);
     }
-    this.morceaux?.forEach((m, b) => (m.visible = !tout && ((this.blocs >>> b) & 1) === 1));
+    this.morceaux?.forEach((m, b) => (m.visible = !tout && !m.userData.vide && ((this.blocs >>> b) & 1) === 1));
   }
   /** La silhouette : tant qu'elle est détruite, ou qu'on la répare à la grue. */
   montrerFantome(t: number, tenue: boolean, retour = 0): void {

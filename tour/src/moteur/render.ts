@@ -52,6 +52,7 @@ import {
   renderOutput,
   select,
   sign,
+  sin,
   smoothstep,
   step,
   storage,
@@ -64,7 +65,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { depuisTSL, penchesTSL } from '../penche.ts';
+import { depuisTSL, lueursTSL, penchesTSL } from '../penche.ts';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import * as THREE from 'three/webgpu';
 import { B_POS, B_ROT, B_SIZE, BODY_FLOATS } from 'three-avbd/advanced';
@@ -524,6 +525,12 @@ export class CityRenderer {
     const down = debout.x.sub(lean.z).mul(lean.x).add(debout.y.sub(lean.w).mul(lean.y)).mul(step(foot, debout.z));
     material.positionNode = select(hidden.or(clear), pos.xyz, debout.add(vec3(lean.x.mul(above), lean.y.mul(above), down.negate())));
     this.shadeVoxels(material, paint, body, size.xyz, home, rot, local, burnt);
+    // (Démolition à 6: a tower at its last blow glows through its cracks)
+    const lueur = varying(lueursTSL.element(int(chez.w)) as unknown as Float) as unknown as Float;
+    const q = varying(home.add(local)) as unknown as Vec3;
+    const onde = sin(q.x.mul(2.1).add(sin(q.z.mul(1.7)).mul(1.6))).add(sin(q.y.mul(2.1).add(sin(q.z.mul(1.1).add(2)).mul(1.6)))).add(sin(q.z.mul(1.5)).mul(0.5));
+    const braise = smoothstep(float(0.3), float(0), abs(onde)).mul(vec3(5, 1.1, 0.12)).add(vec3(0.5, 0.07, 0.01)).mul(lueur);
+    material.emissiveNode = (material.emissiveNode as unknown as Vec3).add(braise) as unknown as THREE.Node<'color'>;
     const geometry = new THREE.InstancedBufferGeometry();
     const box = new THREE.BoxGeometry(1, 1, 1);
     geometry.index = box.index;

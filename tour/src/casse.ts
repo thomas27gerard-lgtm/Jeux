@@ -222,6 +222,16 @@ function breche(f: Fragile, p: Plan, debout: Uint8Array): [number, number] {
 }
 /** Où en est la hauteur la plus creusée : à 1, ce qui est au-dessus tombe. */
 export const sape = (f: Fragile, city: City, joueurs: number): number => breche(f, planDe(f, city), deboutDe(f, city))[0] / Math.min(0.85, (reglageDe(f).trou / 100) * EQUIPE[Math.min(6, joueurs)]);
+/** À partir de là (`sape`), une tour ne tient plus qu'à un fil : le prochain choc la finit, et la voiture passe au travers. */
+export const MURE = 0.7;
+/** Ce choc-là la ferait tomber : `nets`, les blocs qu'il casserait. */
+export function cede(f: Fragile, city: City, joueurs: number, nets: number[]): boolean {
+  const debout = deboutDe(f, city);
+  for (const s of nets) debout[s] = 0;
+  return breche(f, planDe(f, city), debout)[0] >= Math.min(0.85, (reglageDe(f).trou / 100) * EQUIPE[Math.min(6, joueurs)]);
+}
+/** Tout ce qui est encore debout, sauf la pierre noire. */
+export const restants = (f: Fragile, city: City): number[] => [...deboutDe(f, city).entries()].filter((q) => q[1]).map((q) => q[0]);
 /** Les blocs que plus rien ne porte : ils vont tomber. Ce qui est dessous reste. */
 export function tombent(f: Fragile, city: City, joueurs: number): number[] {
   const p = planDe(f, city);

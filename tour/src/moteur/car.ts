@@ -217,13 +217,15 @@ function exhaustTips(): THREE.Group {
 }
 
 /**
- * Cells by key: a cell's i, j, k (each from -8) packed into one number, so its neighbours are a step of 1, 128
- * or 8192 off (the body is 74 by 32 by 19 cells; its mirrors and the wheels go a little below 0).
+ * Cells by key: a cell's i, j, k (each from -8) packed into one number, so its neighbours are a step of 1, 256
+ * or 32768 off (the body is 74 by 32 by 19 cells; its mirrors and the wheels go a little below 0).
+ * (Démolition à 6: up to 248 by 120 by 120 cells. A ramp 26 m long is 208: with the 120 there was room for, its far
+ * end folded back over its start.)
  */
 export type Cells = Map<number, Finish>;
-const STEPS = [1, -1, 128, -128, 8192, -8192];
+const STEPS = [1, -1, 256, -256, 32768, -32768];
 export function pack(i: number, j: number, k: number): number {
-  return (i + 8) | ((j + 8) << 7) | ((k + 8) << 13);
+  return (i + 8) | ((j + 8) << 8) | ((k + 8) << 15);
 }
 
 /** The key of the body's cell at `p` (m, the body's own frame). */
@@ -286,7 +288,7 @@ function voxelGeometry(cells: Cells, origin: [number, number, number], into?: TH
   const colour = new THREE.Color();
   let q = 0;
   for (const [key, f] of cells) {
-    const [x, y, z] = [(key & 127) - 8, ((key >> 7) & 63) - 8, ((key >> 13) & 63) - 8];
+    const [x, y, z] = [(key & 255) - 8, ((key >> 8) & 127) - 8, ((key >> 15) & 127) - 8];
     colour.setHex(f.colour, THREE.SRGBColorSpace);
     const which = f.lamp === 'brake' ? 1 : f.lamp === 'reverse' ? 2 : 0;
     for (let side = 0; side < 6; side++) {
@@ -340,7 +342,7 @@ function voxelGeometry(cells: Cells, origin: [number, number, number], into?: TH
 }
 
 /** Filled cells, by key, while a geometry's being built (all 0 between). */
-const occupied = new Uint8Array(1 << 19);
+const occupied = new Uint8Array(1 << 22);
 
 /** An empty geometry for up to `quads` faces. */
 function newGeometry(quads: number): THREE.BufferGeometry {

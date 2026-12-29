@@ -18,7 +18,7 @@ import { DOME, dansLeDome } from './dome.ts';
 import { Flames } from './moteur/flames.ts';
 import type { CityPhysics } from './moteur/physics.ts';
 import { SkidMarks } from './moteur/skids.ts';
-import { type City, isGlass, Mat, State, VOXEL, voxelAt } from './moteur/world.ts';
+import { type City, type Fragile, isGlass, Mat, State, VOXEL, voxelAt } from './moteur/world.ts';
 import { FRAGILE, gigaDe, TUNNEL_GELE } from './forces.ts';
 import { dansLaRiviere, NOYE, RIVIERE, vaseEn } from './riviere.ts';
 import { dansLeTrou, TROU } from './trou.ts';
@@ -93,6 +93,9 @@ export interface Monde {
   traverse(i: number, at: THREE.Vector3): void;
   /** Cette tour est gelée : elle casse bien plus. */
   gelee(t: number): boolean;
+  /** Cette tour ne tient plus qu'à un fil, ou ce choc (`nets`) va la finir ; et une voiture vient de la finir. */
+  mure(t: number, nets?: number[]): boolean;
+  acheve(i: number, at: THREE.Vector3): void;
   /** Un joueur donne une bouffée de propulseur (0 gauche, 1 droite, 2 haut, 3 bas). */
   jet(i: number, sens: number): void;
   /** Trop lente contre la pierre : elle ne l'abîme pas. */
@@ -635,6 +638,7 @@ export class Parc {
         break;
       }
       const touche = touches();
+      if (CHATEAU && touche.length && !c.perce && this.achever(i, c, touche)) continue;
       if (CHATEAU && (c.giga || c.perce) && touche.length && this.percer(i, c, touche)) continue;
       if (touche.length > dedans && !this.sEcarte(c, touche) && !this.percuter(i, c, touche)) {
         bute = true;
@@ -856,10 +860,42 @@ export class Parc {
       return true;
     }
     const r = reglageDe(f);
-    const { nets, voisins } = front(f, nez.toArray(), Math.round((this.monde.gelee(t) ? FRAGILE : 1) * (r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10))));
+    const { nets, voisins } = this.choc(f, t, c, nez, v);
     this.monde.frapper([...nets.map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.map((s): Coup => [t, s, 0, r.autour * COUP + AMELIORATIONS.chocs, 0, 0, 6])], i);
     this.monde.heurt(i, nez, v, false, 'gris');
     return true;
+  }
+  /** Les blocs qu'un choc de plein fouet casse, et ceux qu'il abîme. */
+  private choc(f: Fragile, t: number, c: Voiture, nez: THREE.Vector3, v: number): { nets: number[]; voisins: number[] } {
+    const r = reglageDe(f);
+    return front(f, nez.toArray(), Math.round((this.monde.gelee(t) ? FRAGILE : 1) * (r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10))));
+  }
+  /**
+   * Le choc de trop : la tour ne tenait plus qu'à un fil, ou ce coup-là la fait tomber. La voiture ne rebondit pas : elle passe
+   * au travers en gardant son élan, et tout éclate autour d'elle à cet instant. Faux si la tour tient encore.
+   */
+  private achever(i: number, c: Voiture, touche: number[]): boolean {
+    const { city } = this.monde;
+    const v = Math.hypot(c.velocity.length(), c.vz);
+    const e = this.etats[i];
+    if (v <= TROP_LENT || this.temps - e.toc < 0.5) return false;
+    const t = city.building[touche[0]];
+    const f = city.fragiles?.get(t);
+    if (!f?.tour || !TENDRES.has(f.matieres[0]) || this.monde.garde(t)) return false;
+    const vite = Math.max(1, c.velocity.length());
+    const nez = c.position.clone().add(new THREE.Vector3((c.velocity.x / vite) * 2, (c.velocity.y / vite) * 2, 0.7));
+    const { nets, voisins } = this.choc(f, t, c, nez, v);
+    // (Au pied, sur la pierre noire, un choc ne casse rien : il faut qu'elle soit déjà prête à tomber)
+    const noir = touche.every((u) => !f.de.has(u));
+    if (!this.monde.mure(t, noir ? undefined : nets)) return false;
+    // (Le premier coup porte la marque : l'hôte fait tout tomber d'un bloc)
+    const s0 = nets[0] ?? voisins[0] ?? 0;
+    c.troues.clear();
+    this.monde.frapper([[t, s0, 0, NET, 1, 0, 6], ...nets.slice(1).map((s): Coup => [t, s, 0, NET, 0, 0, 6])], i);
+    this.monde.acheve(i, nez);
+    // (Le temps de ressortir de l'autre côté : le socle noir, lui, ne tombe pas)
+    c.perce = 0.9;
+    return this.percer(i, c, touche);
   }
   /**
    * Le giga boost traverse une tour : il casse net tout ce qui est dans son tunnel, et abîme le tour. Les murailles, le métal
