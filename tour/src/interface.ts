@@ -36,7 +36,7 @@ export class Interface {
     if (code) $<HTMLInputElement>('code').value = code.toUpperCase();
     this.niveau = Math.min(NIVEAUX.filter((n) => !n.plan?.essai).length - 1, Math.max(0, this.faits().findIndex((s) => !s)));
     if (CHATEAU) {
-      document.querySelector('#boutique small')!.innerHTML = '<kbd>1</kbd> à <kbd>3</kbd> choisir (à plusieurs, on vote) &nbsp;<kbd>B</kbd> fermer';
+      document.querySelector('#boutique small')!.innerHTML = 'Clique, ou tape le numéro affiché (à plusieurs, on vote) &nbsp;<kbd>B</kbd> fermer';
       document.title = 'Le jeu du château';
       document.body.classList.add('chateau');
       for (const h of document.querySelectorAll('#menu h1, #loader h1')) h.textContent = 'Le jeu du château';

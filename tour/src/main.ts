@@ -460,7 +460,9 @@ function acquisPour(n: number): number[] {
   } catch {
     // pas de stockage
   }
-  return ARTICLES.map((a, k) => Math.min(a.prix.length, Math.max(plan.deja![k] ?? 0, k === GROS_BULLDOZER ? 0 : Number(l[k]) || 0)));
+  // (Le gros bulldozer reste pour toujours, sauf là où l'acheter est une étape, et là où il n'a pas de place)
+  const sansGros = plan.cle === GROS_BULLDOZER || !plan.bulldozer2;
+  return ARTICLES.map((a, k) => Math.min(a.prix.length, Math.max(plan.deja![k] ?? 0, k === GROS_BULLDOZER && sansGros ? 0 : Number(l[k]) || 0)));
 }
 function garderAcquis(): void {
   try {
@@ -502,7 +504,7 @@ function construire(n: number, p: number, acquis: number[] = []): void {
   [releve, releves] = [0, 2];
   remettre(!!ce.siege, parc);
   parc.verrous.clear();
-  if (ce.siege) for (const i of ce.plan ? (acquis[BULLDOZER] ? [GROS_BULL_I] : [BULL_I, GROS_BULL_I]) : [GRUE_I, BELIER_I]) parc.verrous.add(i);
+  if (ce.siege) for (const i of ce.plan ? [...(acquis[BULLDOZER] ? [] : [BULL_I]), ...(acquis[GROS_BULLDOZER] ? [] : [GROS_BULL_I])] : [GRUE_I, BELIER_I]) parc.verrous.add(i);
   compterVoitures(false);
   boulets.vider();
   ui.cine(false);
@@ -757,6 +759,12 @@ function passerEtape(p: number, muet: boolean): void {
     ui.touche('or');
     ui.gros('LE GROS BULLDOZER EST EN VENTE');
     return ui.annoncer(`Pousse les débris dans le trou : il coûte ${butDebris().toLocaleString('fr')} points (B)`, 9000);
+  }
+  if (NIVEAUX[niveau].plan!.essai && etapes[p - 2] === 'trou') {
+    sons.fanfare(true);
+    ui.touche('or');
+    ui.gros('MAGASIN DÉBLOQUÉ');
+    return ui.annoncer('Pousse des débris dans le trou avec le bulldozer, puis appuie sur B', 9000);
   }
   if (etapes[p - 2] === 'cavaliers') return ui.annoncer('Roule sur les cavaliers avant qu’ils cassent ta petite rampe, et continue les tours', 7000);
   if (e === 'debris') return ui.annoncer('Des archers barrent le chemin du trou ! Écrase-les en voiture, puis pousse les débris au bulldozer', 9000);

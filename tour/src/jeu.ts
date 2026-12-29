@@ -218,7 +218,7 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
         { x: 92, y: -14, dit: ['3. LA LAME BOUCLIER', 'Le bulldozer lève sa lame contre les flèches', 'Avance caché derrière lui'] },
       ],
     },
-    etapes: ['tour', 'tour', 'tour', 'chateau'],
+    etapes: ['tour', 'trou', 'tour', 'tour', 'chateau'],
   },
 ];
 /** Ceux d'après : on les voit, on ne peut pas encore y jouer. */
