@@ -46,12 +46,13 @@ const FLECHES = 420;
 const CHAR = { apres: [26, 44], vitesse: 11.5, loin: [26, 46], archers: 3, recharge: 2.2, max: 4 } as const;
 /** Où se tiennent ses archers, et ses deux chevaux (m, devant son milieu). */
 const BANCS = [[0.75, 0], [-0.55, 0.5], [-0.55, -0.5]] as const;
-const CHEVAUX = [[4.3, 0.85], [4.3, -0.85]] as const;
+/** (« Le jeu du château » : un seul cheval, entre deux brancards.) */
+const CHEVAUX: readonly (readonly [number, number])[] = CHATEAU ? [[4.3, 0]] : [[4.3, 0.85], [4.3, -0.85]];
 const G = 9.81;
 /** La tour de chaque archer : son rang dans penche.ts (0 : ce qui ne penche pas). */
 const RANGS: number[] = [];
 /** « Le jeu du château » : les premières vagues, plus petites et plus rares. */
-const PETITE_HORDE = { premiere: [50, 65], apres: [55, 80], max: 9 } as const;
+const PETITE_HORDE = { premiere: [50, 65], apres: [55, 80], base: 4, max: 9 } as const;
 
 export interface MondeSiege {
   city(): City;
@@ -146,7 +147,8 @@ function rhabiller(g: THREE.BufferGeometry, habit: number): THREE.BufferGeometry
 const charrette = () => mergeGeometries([
   boite(3.4, 2, 0.14, 0x7a5230, 0, 0, 0.95),
   ...[-1, 1].flatMap((s) => [boite(3.4, 0.09, 0.2, 0x5a3a20, 0, s * 1, 1.25), boite(3.4, 0.09, 0.2, 0x8a6238, 0, s * 1, 1.6), ...[-1.5, 0, 1.5].map((x) => boite(0.12, 0.12, 0.85, 0x452b16, x, s * 1, 1.35)), boite(1.2, 0.05, 0.9, 0xa8231c, 0.9, s * 1.07, 1.4)]),
-  boite(0.09, 2, 0.7, 0x5a3a20, -1.68, 0, 1.35), boite(0.1, 2.5, 0.12, 0x30343a, -0.1, 0, 0.72), boite(4.2, 0.13, 0.13, 0x452b16, 3.6, 0, 0.95), boite(0.1, 2.2, 0.1, 0x452b16, 3.2, 0, 0.98),
+  boite(0.09, 2, 0.7, 0x5a3a20, -1.68, 0, 1.35), boite(0.1, 2.5, 0.12, 0x30343a, -0.1, 0, 0.72), 
+  ...(CHATEAU ? [-0.62, 0.62].map((y) => boite(4, 0.11, 0.11, 0x452b16, 3.6, y, 0.98)) : [boite(4.2, 0.13, 0.13, 0x452b16, 3.6, 0, 0.95)]), boite(0.1, 2.2, 0.1, 0x452b16, 2.4, 0, 0.98),
 ])!;
 const roue = () => mergeGeometries([peindre(new THREE.TorusGeometry(0.62, 0.09, 6, 20).rotateX(Math.PI / 2), 0x452b16), ...[0, 1, 2, 3].map((k) => boite(1.2, 0.07, 0.08, 0x8a6238, 0, 0, 0, (k * Math.PI) / 4)), boite(0.24, 0.26, 0.24, 0x30343a, 0, 0, 0)])!;
 export const fleche = () => mergeGeometries([boite(1.5, 0.05, 0.05, 0xb98a55, -0.6, 0, 0), boite(0.24, 0.1, 0.1, 0x30343a, 0.22, 0, 0), boite(0.34, 0.02, 0.2, 0xf4f0e6, -1.2, 0, 0), boite(0.34, 0.2, 0.02, 0xd0281c, -1.2, 0, 0)])!;
@@ -161,6 +163,8 @@ export class Siege {
   /** La phase de l'assaut (1 à 5) : les charrettes sortent à partir de la troisième. */
   phase = 1;
   private prochainChar = 0;
+  /** « Le jeu du château » : les charrettes du plan sortent (après leur scène). */
+  roulent = false;
   private readonly iChars: THREE.InstancedMesh;
   private readonly iRoues: THREE.InstancedMesh;
   private monde: MondeSiege;
@@ -244,6 +248,7 @@ export class Siege {
     this.cavaliers = [];
     this.chars = [];
     this.phase = 1;
+    this.roulent = false;
     this.prochainChar = 0;
     this.aTirer.length = this.renforts.length = 0;
     this.temps = this.quandEnvoi = this.quandRepare = 0;
@@ -420,7 +425,7 @@ export class Siege {
       if (!l.length) for (const i of POSTE[k] === EMBUSCADE ? AVEC_BULL : CIBLES) {
         const c = parc.tous[i];
         // (La voiture-bélier fait envie : elle compte double)
-        if (!parc.etats[i].mort && this.monde.conduit(i) && Math.hypot(c.position.x - x, c.position.y - y) < (POSTE[k] < 0 ? TIR.apied : TIR.voiture)) l.push(...(i === BELIER_I ? [i, i] : [i]));
+        if (!parc.etats[i].mort && this.monde.conduit(i) && !this.couvert(i) && Math.hypot(c.position.x - x, c.position.y - y) < (POSTE[k] < 0 ? TIR.apied : TIR.voiture)) l.push(...(i === BELIER_I ? [i, i] : [i]));
       }
       if (!l.length) return void (this.recharges[k] = 0.3 + Math.random() * 0.4);
       this.recharges[k] = TIR.recharge * (0.75 + Math.random() * 0.5);
@@ -464,13 +469,10 @@ export class Siege {
     const { parc } = this.monde;
     const j = this.monde.joueurs();
     if (this.paix) return;
-    if (this.phase >= 3 && (this.prochainChar -= dt) < 0) {
-      this.prochainChar = hasard(CHAR.apres);
-      if (this.chars.length < Math.min(CHAR.max, 1 + Math.ceil(j / 2))) {
-        this.chars.push({ id: ++this.numero, x: FORT.x + 36, y: FORT.y, cap: 0, vx: 0, vy: 0, vie: 2, sens: Math.random() < 0.5 ? -1 : 1, pas: 0, recharge: 3, touche: -9 });
-        this.monde.envoyer({ t: 'char' });
-        this.monde.charrette();
-      }
+    const plan = PLAINE.plan?.charrettes;
+    if ((PLAINE.plan ? this.roulent && plan : this.phase >= 3) && (this.prochainChar -= dt) < 0) {
+      this.prochainChar = hasard(plan?.apres ?? CHAR.apres);
+      if (this.chars.length < Math.min(CHAR.max, (plan?.max ?? 1) + (plan ? Math.floor(j / 2) : Math.ceil(j / 2)))) this.sortirChar();
     }
     const leurres = this.leurres();
     const proies = leurres.length ? leurres : CIBLES.filter((i) => !parc.etats[i].mort && this.monde.conduit(i));
@@ -498,6 +500,24 @@ export class Siege {
       if (j > 1) this.aTirer.push(tir);
       this.lancer(tir);
     }
+  }
+  /** (Hôte) Une charrette sort du château. */
+  sortirChar(): void {
+    const [x, y] = PLAINE.plan?.cavaliers ?? [FORT.x + 36, FORT.y];
+    this.chars.push({ id: ++this.numero, x, y, cap: 0, vx: 0, vy: 0, vie: 2, sens: Math.random() < 0.5 ? -1 : 1, pas: 0, recharge: 3, touche: -9 });
+    this.monde.envoyer({ t: 'char' });
+    this.monde.charrette();
+  }
+  /** Les charrettes suivantes viendront toutes seules, la première dans `dans` s. */
+  rouler(dans: number): void {
+    this.roulent = true;
+    this.prochainChar = dans;
+  }
+  /** Cet engin est caché sous les arbres d'un bosquet : les archers ne le voient pas. */
+  couvert(i: number): boolean {
+    const { plan } = PLAINE;
+    const p = this.monde.parc.tous[i].position;
+    return !!plan?.couvert && p.z < 2 && plan.forets.some(([x, y]) => Math.hypot(p.x - x, p.y - y) < 14);
   }
   /** (Hôte) Un engin percute une charrette : lancé, il la réduit en miettes ; sinon il faut s'y reprendre. */
   private heurterChar(c: Char): boolean {
@@ -684,9 +704,10 @@ export class Siege {
       const j = this.monde.joueurs();
       const w = ++this.vague;
       this.camp = !CHATEAU && w >= HORDE.camp && w % HORDE.camp === 0;
-      this.sortir(CHATEAU ? Math.min(PETITE_HORDE.max, 2 + w + j) : Math.min(HORDE.max, Math.round((3 + 1.2 * w) * (0.85 + 0.15 * j) * (0.9 + Math.random() * 0.25))));
+      const { base, max } = PLAINE.plan?.vagues ?? PETITE_HORDE;
+      this.sortir(CHATEAU ? Math.min(max, base + w - 1) + j - 1 : Math.min(HORDE.max, Math.round((3 + 1.2 * w) * (0.85 + 0.15 * j) * (0.9 + Math.random() * 0.25))));
       if (!CHATEAU && w > 3 && Math.random() < 0.4) this.renforts.push([this.temps + 5 + Math.random() * 9, 2 + Math.floor(Math.random() * (2 + w / 2))]);
-      this.prochaine = this.temps + hasard(CHATEAU ? PETITE_HORDE.apres : HORDE.apres);
+      this.prochaine = this.temps + hasard(CHATEAU ? (PLAINE.plan?.vagues ?? PETITE_HORDE).apres : HORDE.apres);
     }
     if (this.renforts.length && this.temps > this.renforts[0][0]) this.sortir(this.renforts.shift()![1]);
     // D'abord les rampes (les petites d'abord : elles comptent pour deux fois plus proches), puis la grue, puis les joueurs

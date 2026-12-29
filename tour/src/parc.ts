@@ -158,12 +158,11 @@ interface Etat {
   figeY: number;
 }
 /** Les améliorations achetées au château (ailleurs : le booster est donné, le reste absent). */
-export const AMELIORATIONS = { booster: 1, air: 0, blindage: 0, chocs: 0, bull: 0, belier: 0, lame: 0, bombe: 0, charge: 0, leurre: 0, allure: 0, synergie: 0 };
+export const AMELIORATIONS = { booster: 1, air: 0, blindage: 0, chocs: 0, bull: 0, belier: 0, lame: 0, bombe: 0, charge: 0, leurre: 0, allure: 0, synergie: 0, plaques: 0 };
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const borne = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-/** L'emprise au sol : arrière, avant, demi-largeur (m). */
-const [PETIT_RECT, GRAND_RECT] = [[-2.4, 3.2, 2.3], [-3, 5.4, 4.5]] as const;
+/** L'emprise au sol : arrière, avant, demi-largeur (m). (Les bulldozers : dans leurs mesures.) */
 const GRUE_RECT = [-4.4, 4.4, 1.9] as const;
 const BELIER_RECT = [-3.4, 5.2, 1.6] as const;
 /** (La vraie carrosserie, à un doigt près : deux voitures peuvent se frôler.) */
@@ -916,7 +915,7 @@ export class Parc {
     const debout = () => [...boite(...M.corps), ...boite(...M.lame, b.leve * M.leve)];
     const dedans = debout().length;
     b.avancer(dt, k.gaz, k.tourne, ((k.boost ? 10 : 8) + (DEHORS ? 4 : 0) + 3 * AMELIORATIONS.bull) * force, 1.05);
-    this.buter(i, b, grand ? GRAND_RECT : PETIT_RECT);
+    this.buter(i, b, M.rect);
     e.effort = Math.min(1, e.charge / 450) * Math.min(1, Math.abs(b.speed) / 2);
     const chute = this.sol(b.position.x, b.position.y, b.position.z);
     if (chute < b.position.z - 0.3) {
@@ -1098,6 +1097,10 @@ export class Parc {
     const [x, y] = PLAINE.plan!.tours[1];
     this.rampes[4].place(x + 39, y, Math.PI);
   }
+  /** Les plaques latérales du petit bulldozer. */
+  elargir(oui: boolean): void {
+    this.bulls[0].plaquer(oui, 0xf0b41c);
+  }
   /** Une rampe achetée arrive au campement. */
   livrer(n: number): void {
     this.rampes[3 + n]?.place(...LIVRAISON[n]);
@@ -1237,7 +1240,7 @@ export class Parc {
     if (g === 'grue') return GRUE_RECT;
     if (g === 'belier') return BELIER_RECT;
     if (g === 'pied') return PIED_RECT;
-    return (this.tous[i] as Bulldozer).mesures === GRAND_BULL ? GRAND_RECT : PETIT_RECT;
+    return (this.tous[i] as Bulldozer).mesures.rect;
   }
 
   /** Les engins ne se traversent pas : chacun s'écarte, et la vitesse passe de l'un à l'autre. */

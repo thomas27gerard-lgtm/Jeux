@@ -110,6 +110,8 @@ export interface MesuresBull {
   corps: readonly [number, number, number];
   lame: readonly [number, number, number];
   modele: [number, number, number];
+  /** L'emprise au sol : arrière, avant, demi-largeur (m). */
+  rect: readonly [number, number, number];
 }
 /** Le grand, de « Démolition à 6 » : une lame rallongée, avec deux joues. */
 export const GRAND_BULL: MesuresBull = {
@@ -128,6 +130,7 @@ export const GRAND_BULL: MesuresBull = {
   corps: [-0.4, 5.4, 5.2],
   lame: [4.2, 2.8, 9.3],
   modele: [2.45, 1.75, 1.75],
+  rect: [-3, 5.4, 4.5],
 };
 /** Celui du « Jeu du château » : petit comme le tout premier, sans les joues. (Les améliorations le feront grandir.) */
 const PETIT_BULL: MesuresBull = {
@@ -143,6 +146,21 @@ const PETIT_BULL: MesuresBull = {
   corps: [-0.3, 4.2, 3.4],
   lame: [2.7, 1.2, 4.6],
   modele: [1.6, 1.32, 1.35],
+  rect: [-2.4, 3.2, 2.3],
+};
+/** Le petit avec ses plaques latérales, achetées : la lame dépasse, deux joues gardent les cubes devant. */
+export const BULL_PLAQUES: MesuresBull = {
+  ...PETIT_BULL,
+  taille: [6.2, 6.6, 3.3],
+  boites: [
+    PETIT_BULL.boites[0],
+    { au: [2.35, 0, 0.85], taille: [0.4, 6.6, 1.7] },
+    { au: [3.3, 3.2, 0.8], taille: [1.9, 0.22, 1.6] },
+    { au: [3.3, -3.2, 0.8], taille: [1.9, 0.22, 1.6] },
+  ],
+  devant: { au: 3.4, long: 3.2, large: 7.2 },
+  lame: [3.2, 2.1, 6.6],
+  rect: [-2.4, 4.2, 3.2],
 };
 /** Le bulldozer : son corps, et sa lame. */
 export const BULL = CHATEAU ? PETIT_BULL : GRAND_BULL;
@@ -158,7 +176,7 @@ export class Bulldozer extends Engin {
   leve = 0;
   private secoue = 0;
   /** `mesures` : le petit, ou le grand avec sa lame rallongée. */
-  readonly mesures: MesuresBull;
+  mesures: MesuresBull;
   constructor(couleur: number, teinte?: number, mesures: MesuresBull = BULL) {
     super();
     this.mesures = mesures;
@@ -215,6 +233,33 @@ export class Bulldozer extends Engin {
       met([0.9, 0.14, 0.9], acier, 2.6, s * 3.2, 0.8);
     }
     regrouper(this.ailes);
+  }
+  /** Les plaques latérales du petit : posées à l'achat, rangées à la partie d'après. */
+  plaquer(oui: boolean, couleur: number): void {
+    if (this.mesures === GRAND_BULL) return;
+    this.mesures = oui ? BULL_PLAQUES : BULL;
+    if (oui && !this.ailes.children.length) {
+      const peint = new THREE.MeshStandardMaterial({ color: couleur, roughness: 0.45, metalness: 0.15 });
+      const acier = new THREE.MeshStandardMaterial({ color: 0x8d9298, roughness: 0.35, metalness: 0.85 });
+      const raye = new THREE.MeshStandardMaterial({ map: hazardTex(1.9, 0.3), roughness: 0.55 });
+      const met = (t: number[], m: THREE.Material, x: number, y: number, z: number) => {
+        const o = new THREE.Mesh(new THREE.BoxGeometry(t[0], t[1], t[2]), m);
+        o.position.set(x, y, z);
+        o.castShadow = o.receiveShadow = true;
+        this.ailes.add(o);
+      };
+      met([0.12, 6.5, 1.2], peint, 2.42, 0, 0.8);
+      met([0.2, 6.6, 0.18], acier, 2.5, 0, 0.11);
+      met([0.18, 6.6, 0.14], acier, 2.42, 0, 1.45);
+      for (const s of [-1, 1]) {
+        met([1.9, 0.12, 1.2], peint, 3.35, s * 3.24, 0.8);
+        met([2, 0.18, 0.16], acier, 3.4, s * 3.24, 0.11);
+        met([1.9, 0.15, 0.24], raye, 3.35, s * 3.24, 1.48);
+      }
+      regrouper(this.ailes);
+      if (!this.ailes.parent) this.object.add(this.ailes);
+    }
+    this.ailes.visible = oui;
   }
   /** La lame tremble un peu quand elle pousse. */
   vibrer(t: number, effort: number): void {

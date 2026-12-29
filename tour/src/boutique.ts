@@ -27,7 +27,7 @@ export const ARTICLES: Article[] = [
   { nom: 'Propulseurs d’air', signe: '💨', dit: 'En plein saut, les flèches poussent', prix: [350], cle: 'air', palier: 2, apres: 0 },
   { nom: 'Rampe en plus', signe: '📐', dit: 'Livrée au camp, à installer à la grue', prix: [400, 700], palier: 2 },
   { nom: 'Réparer les rampes', signe: '🔧', dit: 'Toutes remises à neuf', prix: [250], sansFin: true, palier: 2 },
-  { nom: 'Blindage', signe: '🛡️', dit: 'Les voitures encaissent mieux les flèches', prix: [300, 700, 1200], cle: 'blindage', palier: 1 },
+  { nom: 'Blindage', signe: '🛡️', dit: 'Les voitures encaissent mieux les flèches', prix: CHATEAU ? [1500, 3000] : [300, 700, 1200], cle: 'blindage', palier: 1 },
   { nom: 'Pare-chocs lourds', signe: '💥', dit: 'Chaque choc abîme un tiers de plus', prix: [500, 900, 1400], cle: 'chocs', palier: 2 },
   { nom: 'Moteur de bulldozer', signe: '🚜', dit: 'Les bulldozers vont plus vite', prix: [300, 600], cle: 'bull', palier: 1, apres: 9 },
   { nom: 'Bélier renforcé', signe: '🪵', dit: 'Il résiste mieux et frappe plus fort', prix: [500, 1000], cle: 'belier', palier: 4 },
@@ -41,6 +41,7 @@ export const ARTICLES: Article[] = [
   { nom: 'Bulldozer', signe: '🚜', dit: 'Gratuit ! Un avion le largue au camp : il pousse les débris dans le trou', prix: [0], palier: 1 },
   { nom: 'Gros bulldozer', signe: '🚧', dit: 'Un deuxième bulldozer, bien plus large : il ramasse tout sur son passage', prix: [2500], palier: 1 },
   { nom: 'Synergie', signe: '⚡', dit: 'L’arc électrique relie 3 voitures, puis 4 : plus vite, et des combos plus forts', prix: [700, 1400], cle: 'synergie', palier: 1 },
+  { nom: 'Plaques latérales', signe: '🧱', dit: 'La lame du petit bulldozer s’élargit, avec deux grandes joues : il ne perd plus de cubes', prix: [2000], cle: 'plaques', palier: 1 },
 ];
 /** Ce que vend « Le jeu du château » : le bulldozer d'abord, puis la petite rampe et la rampe améliorée. */
 export const PETIT_MAGASIN = [15, 8, 0, 17, 14];
@@ -75,6 +76,7 @@ export function remettre(siege: boolean, parc: Parc, deja: number[] = []): void 
   for (const c of Object.keys(AMELIORATIONS) as (keyof typeof AMELIORATIONS)[]) AMELIORATIONS[c] = 0;
   AMELIORATIONS.booster = siege ? 0 : 1;
   achats.fill(0);
+  parc.elargir(false);
   deja.forEach((n, k) => {
     for (let j = 0; j < n; j++) acheter(k, parc, false);
   });
@@ -86,6 +88,7 @@ export function acheter(k: number, parc: Parc, neuf = true): void {
   if (cle) AMELIORATIONS[cle] = achats[k];
   if (k === REMORQUES) parc.livrerRemorque(n, CHATEAU && neuf && !n);
   if (k === GRANDE_RAMPE) parc.grandir();
+  if (cle === 'plaques') parc.elargir(true);
   if (!neuf) return;
   if (k === 0) for (const c of parc.voitures) c.roquette = CHATEAU ? 1.3 : 3;
   if (k === 2) parc.livrer(n);

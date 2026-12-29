@@ -27,9 +27,9 @@ export interface MondeFilm {
   finie(quoi: Scene): void;
 }
 /** (`gros` : le colis, avec le gros bulldozer dedans.) */
-export type Scene = 'trou' | 'colis' | 'gros' | 'rampe' | 'riviere' | 'cavaliers';
+export type Scene = 'trou' | 'colis' | 'gros' | 'rampe' | 'riviere' | 'cavaliers' | 'charrette';
 /** Combien de temps (s) dure chaque scène. */
-export const DUREE = { trou: 6.4, colis: 15.5, gros: 15.5, rampe: 13.5, riviere: 8, cavaliers: 6 } as const;
+export const DUREE = { trou: 6.4, colis: 15.5, gros: 15.5, rampe: 13.5, riviere: 8, cavaliers: 6, charrette: 6 } as const;
 /** La caisse (m) : demi-longueur, demi-largeur, hauteur ; d'où l'avion la lâche. */
 const [LONG, LARGE, HAUT, CIEL] = [5.4, 5.2, 5.8, 44];
 /** Quand (s) : lâchée, posée, dépliée ; puis ses planches s'enfoncent. */
@@ -217,7 +217,7 @@ export class Film {
       ou(s.regard, regard);
       return true;
     }
-    if (this.quoi === 'cavaliers') {
+    if (this.quoi === 'cavaliers' || this.quoi === 'charrette') {
       // D'abord la plaine devant le château, puis la caméra galope juste devant eux et se laisse dépasser
       const h = this.monde.horde();
       const u = lisse(borne(t / 5.5));
@@ -264,6 +264,9 @@ export class Film {
     else if (this.quoi === 'riviere') this.une('dit', 0.2, () => this.monde.dire('LA RIVIÈRE', 'Personne ne la traverse à la nage : il faut sauter par-dessus !'));
     else if (this.quoi === 'cavaliers') {
       this.une('dit', 0.1, () => (this.monde.son('corne', this.la), this.monde.dire('LES CAVALIERS !', 'Ils sortent du château. Roule-leur dessus avant qu’ils cassent tes rampes')));
+      this.une('charge', 0.2, () => this.monde.charge());
+    } else if (this.quoi === 'charrette') {
+      this.une('dit', 0.1, () => this.monde.dire('LA CHARRETTE !', 'Ses archers tirent en roulant. Fonce-lui dedans pour la réduire en miettes'));
       this.une('charge', 0.2, () => this.monde.charge());
     } else this.colis(dt);
     if (this.quoi && this.t > DUREE[this.quoi]) {

@@ -10,7 +10,7 @@ export const SIMULATEUR = CHATEAU && new URLSearchParams(globalThis.location?.se
 /** [x, y, cap (rad)] : +x va du château vers le camp ; cap PI, on regarde le château. */
 type Pose = [number, number, number];
 /** Une étape de la partie : ce qu'il faut faire, et ce qui la termine. */
-export type Etape = 'riviere' | 'tour' | 'trou' | 'cavaliers' | 'magasin' | 'colis' | 'debris' | 'chateau';
+export type Etape = 'riviere' | 'tour' | 'trou' | 'cavaliers' | 'charrettes' | 'magasin' | 'colis' | 'debris' | 'chateau';
 /** Le plan d'un niveau, tel que Thomas l'a dessiné (en mètres, le château au même endroit que FORT : tout au fond, à x = -80). */
 export interface Plan {
   nom: string;
@@ -50,6 +50,14 @@ export interface Plan {
   trou?: [number, number];
   bulldozer?: [number, number];
   cavaliers?: [number, number];
+  /** Les vagues de cavaliers : à partir de quelle étape (la première : 1 ; sans rien, après la scène des cavaliers), combien à la première et au plus (seul ; un de plus par joueur en plus), et le temps entre deux (s). */
+  vagues?: { quand?: number; base: number; max: number; apres: [number, number] };
+  /** Les charrettes d'archers, après leur scène : combien à la fois (seul), et le temps entre deux (s). */
+  charrettes?: { max: number; apres: [number, number] };
+  /** Les tours en bois se cassent dans l'ordre qu'on veut. */
+  libre?: boolean;
+  /** Sous les arbres des bosquets, les archers des tours ne voient plus les voitures. */
+  couvert?: boolean;
   /** Le deuxième bulldozer, le gros, une fois acheté. */
   bulldozer2?: [number, number];
   /** La rivière : sa ligne, sa demi-largeur (m), les points très loin qui ferment l'autre rive ; et le survol du début : [x, y, z] de l'œil et de ce qu'il regarde. */
@@ -104,7 +112,8 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     chateau: { tours: [55, -55], echelle: 0.8 },
     tours: [[26, 14]],
     archers: [],
-    garnison: { bois: [5, 3], chateau: 3 },
+    garnison: { bois: [6, 4], chateau: 4 },
+    vagues: { quand: 2, base: 2, max: 3, apres: [75, 100] },
     gardes: [],
     camp: [122, 14],
     departs: [[106, 5], [106, 23]],
@@ -124,7 +133,8 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     chateau: { tours: [60, 180, -60], echelle: 0.95 },
     tours: [[45, -37], [-10, 13]],
     archers: [],
-    garnison: { bois: [6, 4], chateau: 4 },
+    garnison: { bois: [7, 5], chateau: 5 },
+    vagues: { quand: 6, base: 3, max: 6, apres: [65, 90] },
     gardes: [[-30, 4], [-33, 9], [-30, 14], [-34, 19], [-30, 24], [-37, 13], [-38, 5], [-39, 22], [-42, 9], [-42, 17], [-34, -1], [-33, 30], [-44, 2], [-45, 25], [-40, -4], [-38, 31], [-46, 13], [-29, 34]].flatMap(([x, y]): [number, number][] => [[x, y], [x + 1.9, y + 2.3]]),
     embuscade: [[54, -13], [48, -11], [60, -12], [51, -6], [57, -5], [45, -4], [64, -5], [54, 0], [48, 1], [61, 1]],
     camp: [146, -36],
@@ -153,7 +163,8 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     chateau: { tours: [45, 115, -135, -45], echelle: 1.1 },
     tours: [[3, -37], [-35, -88], [-99, 131], [-133, 116]],
     archers: [],
-    garnison: { bois: [5, 3], chateau: 4 },
+    garnison: { bois: [7, 4], chateau: 5 },
+    vagues: { base: 5, max: 11, apres: [48, 70] },
     gardes: [],
     camp: [186, 14],
     departs: [[164, 5], [164, 23]],
@@ -181,6 +192,39 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
     deja: { 15: 1, 8: 1 },
     cle: 16,
     etapes: ['riviere', 'tour', 'trou', 'cavaliers', 'tour', 'debris', 'tour', 'tour', 'chateau'],
+  },
+  {
+    // (La planche, à 3,2 m l'unité ; le trou est rapproché : à 170 m des tours, on n'en finissait pas)
+    nom: 'Sous les flèches',
+    but: 'Casse les cinq tours malgré les archers. Cache-toi sous les arbres, puis achète le blindage.',
+    dur: 2,
+    limite: 240,
+    chateau: { tours: [36, 108, 180, -108, -36], echelle: 1.1 },
+    tours: [[10, 14], [22, -56], [22, 84], [-48, -82], [-48, 110]],
+    archers: [],
+    garnison: { bois: [7, 5], chateau: 4 },
+    vagues: { base: 6, max: 13, apres: [45, 65] },
+    charrettes: { max: 1, apres: [30, 50] },
+    libre: true,
+    couvert: true,
+    gardes: [[-1, -46], [0, 72], [-34, 8], [-36, 20]].flatMap(([x, y]): [number, number][] => [[x, y], [x + 1.9, y + 2.3], [x - 2.2, y + 3.1], [x + 0.6, y - 2.8]]),
+    embuscade: [[44, 38], [40, 44], [50, 34], [38, 36], [46, 46], [34, 42], [52, 40], [42, 50]],
+    camp: [186, 14],
+    departs: [[164, 5], [164, 23]],
+    rampes: [[37, 14, PI], [-47.8, 34.1, PI + rad(32)], [-47.8, -6.1, PI - rad(32)]],
+    sorties: [72, -72],
+    arbres: [],
+    forets: [[96, -18], [104, 84], [62, -90], [20, -122], [30, 128]],
+    boue: [[-10, 40]],
+    murs: [],
+    trou: [66, 54],
+    bulldozer: [160, 50],
+    bulldozer2: [160, -26],
+    cavaliers: [-44, 14],
+    etal: [4, 18, 8, 0, 17, 14],
+    deja: { 15: 1, 8: 1, 16: 1 },
+    cle: 4,
+    etapes: ['tour', 'trou', 'debris', 'tour', 'charrettes', 'tour', 'cavaliers', 'tour', 'tour', 'chateau'],
   },
   {
     nom: 'Essai : jouer à deux',
@@ -222,4 +266,4 @@ export const PLANS: Plan[] = SIMULATEUR ? [PLAN_ESSAI] : [
   },
 ];
 /** Ceux d'après : on les voit, on ne peut pas encore y jouer. */
-export const EN_CHANTIER = ['Sous les flèches', 'La grue arrive', 'La corne de brume', 'Feu et glace', 'La voiture piégée', 'L’escorte', 'Le roi'];
+export const EN_CHANTIER = ['La grue arrive', 'La corne de brume', 'Feu et glace', 'La voiture piégée', 'L’escorte', 'Le roi'];
