@@ -4,7 +4,7 @@
 // Les règles sont dans conduite.ts (SPECIAL), forces.ts, parc.ts et siege.ts.
 import * as THREE from 'three/webgpu';
 import { abs, cameraPosition, float, fract, length, max, mix, normalWorld, positionLocal, positionWorld, sin, smoothstep, uniform, vec3 } from 'three/tsl';
-import { ETALE, vagueDeGel } from './forces.ts';
+import { ETALE, NAIT, quandGele, vagueDeGel } from './forces.ts';
 
 /** Un cube de tour gelé : bleu glacier, avec sa couleur d'avant qu'on devine encore (les dégâts restent lisibles). */
 export function givrer(hex: number): number {
@@ -12,7 +12,7 @@ export function givrer(hex: number): number {
   return [16, 8, 0].reduce((n, d, k) => n | (Math.round(((hex >> d) & 255) * 0.32 + glace[k] * 0.68) << d), 0);
 }
 
-const [ZONES, PICS, BLOCS, ONDES, PLAQUES] = [6, 170, 160, 90, 8];
+const [ZONES, PICS, BLOCS, ONDES, PLAQUES, ECLATS] = [6, 170, 160, 90, 8, 64];
 /** Les couleurs de chaque pouvoir, de la base à la dernière amélioration (au-delà de 1 : elles brillent). */
 const TEINTES = {
   bouclier: [[0.2, 1.5, 1.15], [0.15, 1.3, 1.9], [0.35, 0.8, 2.6], [1.2, 0.6, 2.8], [2, 1.1, 1.4], [2.6, 1.7, 0.45]],
@@ -44,6 +44,14 @@ interface Zone {
   reste: { value: number };
   teinte: { value: THREE.Color };
   pics: number[][];
+  /** La boule de glace : sur quelle voiture elle naît, son enveloppe, son cœur, et les éclats qu'elle jette dans tous les sens. */
+  i: number;
+  boule: THREE.Mesh;
+  coeur: THREE.Mesh;
+  force: { value: number };
+  plein: { value: number };
+  eclate: boolean;
+  eclats: number[][];
 }
 /** Un anneau de lumière qui grandit et s'éteint : d'où, vers où il regarde, de quelle taille à quelle taille (m). */
 interface Onde {
@@ -63,6 +71,7 @@ export class Pouvoirs {
   private readonly zones: Zone[];
   private readonly iPics: THREE.InstancedMesh;
   private readonly iBlocs: THREE.InstancedMesh;
+  private readonly iEclats: THREE.InstancedMesh;
   private readonly iOndes: THREE.InstancedMesh;
   private readonly iPlaques: THREE.InstancedMesh;
   private ondes: Onde[] = [];
@@ -111,12 +120,26 @@ export class Pouvoirs {
       n.opacityNode = float(1).sub(haut).pow(1.6).mul(sin(positionWorld.x.mul(2.3).add(positionWorld.y.mul(1.9))).mul(0.25).add(0.6)).mul(reste);
       const mur = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 64, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), n);
       mur.renderOrder = 3;
-      for (const o of [sol, mur]) {
+      // La boule : une coque de givre qui brille au bord, et un cœur blanc
+      const [force, plein] = [uniform(0), uniform(0)];
+      const b = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      const arete = float(1).sub(abs(cameraPosition.sub(positionWorld).normalize().dot(normalWorld))).pow(1.7);
+      const [bx, by, bz] = [positionLocal.x, positionLocal.y, positionLocal.z];
+      const givre = smoothstep(float(0.72), float(1), max(abs(sin(bx.mul(9).add(sin(by.mul(6)).mul(1.5)))), max(abs(sin(by.mul(9).add(sin(bz.mul(6)).mul(1.5)))), abs(sin(bz.mul(9).add(sin(bx.mul(6)).mul(1.5)))))));
+      b.colorNode = mix(teinte as unknown as THREE.Node<'vec3'>, vec3(1.1, 1.9, 3), max(givre.mul(0.6), arete.mul(0.8))) as unknown as THREE.Node<'color'>;
+      b.opacityNode = arete.mul(0.85).add(givre.mul(0.4)).add(0.14).add(plein.mul(0.35)).mul(force).clamp(0, 0.96);
+      const boule = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 5), b);
+      const c = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+      c.colorNode = vec3(1.1, 2, 3.2) as unknown as THREE.Node<'color'>;
+      c.opacityNode = float(1).sub(arete).pow(3).mul(force).mul(0.4);
+      const coeur = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), c);
+      boule.renderOrder = coeur.renderOrder = 4;
+      for (const o of [sol, mur, boule, coeur]) {
         o.frustumCulled = false;
         o.scale.setScalar(0.001);
         this.object.add(o);
       }
-      return { x: 0, y: 0, t: -99, r: 10, duree: 3, niveau: 0, fini: true, sol, mur, front, reste, teinte: teinte as unknown as { value: THREE.Color }, pics: [] };
+      return { x: 0, y: 0, t: -99, r: 10, duree: 3, niveau: 0, fini: true, sol, mur, front, reste, teinte: teinte as unknown as { value: THREE.Color }, pics: [], i: -1, boule, coeur, force, plein, eclate: true, eclats: [] };
     });
     const lot = (g: THREE.BufferGeometry, n: number, m: THREE.Material) => {
       const i = new THREE.InstancedMesh(g, m, n);
@@ -128,6 +151,7 @@ export class Pouvoirs {
     };
     const glace = (opacity: number) => new THREE.MeshStandardMaterial({ color: 0xa8e4ff, emissive: 0x2a86c0, emissiveIntensity: 0.6, roughness: 0.12, transparent: true, opacity, flatShading: true });
     this.iPics = lot(new THREE.ConeGeometry(0.32, 1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5), ZONES * PICS, glace(0.85));
+    this.iEclats = lot(new THREE.ConeGeometry(0.16, 1, 4).rotateX(Math.PI / 2), ZONES * ECLATS, glace(0.9));
     this.iBlocs = lot(new THREE.IcosahedronGeometry(1, 0), BLOCS, glace(0.5));
     const lumiere = () => new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
     this.iOndes = lot(new THREE.RingGeometry(0.86, 1, 48), ONDES, lumiere());
@@ -162,7 +186,8 @@ export class Pouvoirs {
     this.onde(p.clone().addScaledVector(axe, -2).add(new THREE.Vector3(0, 0, 0.5)), 0.9, 2.2 + 0.7 * niveau, 0.35 + 0.08 * niveau, c, axe);
     if (niveau >= 3) this.onde(new THREE.Vector3(p.x, p.y, p.z + 0.12), 1, 4 + niveau, 0.4, [c[0] * 0.5, c[1] * 0.5, c[2] * 0.5]);
   }
-  geler(x: number, y: number, t: number, rayon: number, duree: number, niveau: number): void {
+  /** La voiture `i` lâche son gel : la boule grossit sur elle, puis explose en (x, y). */
+  geler(i: number, x: number, y: number, t: number, rayon: number, duree: number, niveau: number): void {
     const z = this.zones.reduce((a, b) => (b.t < a.t ? b : a));
     // Des pointes en rayons depuis la voiture, une couronne au bord, et de gros cristaux avec les améliorations
     const n = Math.min(PICS, 74 + 32 * niveau);
@@ -175,15 +200,21 @@ export class Pouvoirs {
       return [x + Math.cos(a) * r, y + Math.sin(a) * r, (couronne ? 1.1 : 0.5 + (0.9 * r) / rayon) * (0.7 + 0.6 * Math.random()) * (1 + 0.16 * niveau) * (gros ? 2 : 1), a, r / rayon, gros ? 2.2 : 1];
     });
     const c = teinteDe('gel', niveau);
-    Object.assign(z, { x, y, t, r: rayon, duree, niveau, pics, fini: false });
+    // Des éclats jetés dans tous les sens, vers le haut surtout : direction, élan, taille
+    const eclats = Array.from({ length: Math.min(ECLATS, 34 + 10 * niveau) }, (_, k) => {
+      const a = k * 2.39996;
+      const h = 0.05 + 0.9 * ((k * 0.618) % 1);
+      const plat = Math.sqrt(1 - h * h);
+      return [Math.cos(a) * plat, Math.sin(a) * plat, h, rayon * (0.55 + 0.6 * Math.random()), 0.7 + 1.1 * Math.random()];
+    });
+    Object.assign(z, { i, x, y, t, r: rayon, duree, niveau, pics, eclats, fini: false, eclate: false });
     z.teinte.value.setRGB(c[0], c[1], c[2]);
-    const p = new THREE.Vector3(x, y, 0.3);
-    for (let k = 0; k <= niveau; k++) this.onde(p.set(x, y, 0.3 + 0.7 * k), 1, rayon * (1.05 - 0.13 * k), ETALE + 0.12 * k, c);
   }
   /** `voitures` : où est chacune, ce qu'il reste à sa bulle (s), et si on est assis dedans ; `geles` : les ennemis pris ; `niveau` : celui du bouclier. */
   image(t: number, dt: number, voitures: { p: THREE.Vector3; bulle: number; dedans: boolean }[], geles: { x: number; y: number; z: number; gros: number }[], niveau: number): void {
     this.temps.value = t;
     const [m, q, p, s, c] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Color()];
+    const c2 = new THREE.Vector3();
     const teinte = teinteDe('bouclier', niveau);
     let plaques = 0;
     voitures.forEach(({ p: ou, bulle, dedans }, i) => {
@@ -216,6 +247,7 @@ export class Pouvoirs {
     });
     this.poser(this.iPlaques, plaques);
     let n = 0;
+    let jetes = 0;
     for (const z of this.zones) {
       const age = t - z.t;
       const la = age >= 0 && age < z.duree;
@@ -229,7 +261,42 @@ export class Pouvoirs {
         }
         z.sol.scale.setScalar(0.001);
         z.mur.scale.setScalar(0.001);
+        z.boule.scale.setScalar(0.001);
+        z.coeur.scale.setScalar(0.001);
         continue;
+      }
+      // La boule : d'abord sur la voiture, elle enfle en tremblant ; puis elle explose et se déploie jusqu'au bord
+      const sur = voitures[z.i]?.p;
+      if (age < NAIT && sur) {
+        const u = age / NAIT;
+        const r = 0.6 + 2.3 * u ** 1.6 + 0.12 * Math.sin(t * 90);
+        z.boule.position.set(sur.x, sur.y, sur.z + 0.7);
+        z.boule.scale.setScalar(r);
+        z.coeur.scale.setScalar(0.75 * r);
+        z.force.value = 0.5 + 0.5 * u;
+        z.plein.value = u;
+      } else {
+        const u = (age - NAIT) / 0.62;
+        if (!z.eclate) {
+          z.eclate = true;
+          z.boule.position.set(z.x, z.y, 0.9);
+          const teinte = teinteDe('gel', z.niveau);
+          for (let k = 0; k <= z.niveau + 1; k++) this.onde(p.set(z.x, z.y, 0.4 + 0.6 * k), 1.5, z.r * (1.1 - 0.11 * k), ETALE - NAIT + 0.1 * k, teinte);
+        }
+        const r = u < 1 ? Math.max(2.9, z.r * Math.min(1, vagueDeGel(age) * 0.97 + 0.03)) : 0.001;
+        z.boule.scale.set(r, r, Math.max(0.001, r * (0.92 - 0.25 * Math.min(1, u))));
+        z.coeur.scale.setScalar(u < 0.45 ? 2.2 + 2.5 * u : 0.001);
+        z.force.value = Math.max(0, 1 - u) ** 1.3;
+        z.plein.value = Math.max(0, 1 - 4 * u);
+      }
+      z.coeur.position.copy(z.boule.position);
+      const vole = (age - NAIT) / 0.85;
+      if (vole > 0 && vole < 1) for (const [ex, ey, ez, elan, gros] of z.eclats) {
+        const d = elan * (1 - (1 - vole) ** 2.2);
+        p.set(z.x + ex * d, z.y + ey * d, 0.9 + ez * d * 0.8 - 5 * vole * vole);
+        if (p.z < 0) continue;
+        q.setFromUnitVectors(s.set(0, 0, 1), c2.set(ex, ey, ez - 0.9 * vole).normalize());
+        this.iEclats.setMatrixAt(jetes++, m.compose(p, q, s.set(gros, gros, 1.6 * gros).multiplyScalar(1 - vole ** 3)));
       }
       const part = vagueDeGel(age);
       // (À la fin, elle craque : un frisson, puis plus rien)
@@ -245,7 +312,7 @@ export class Pouvoirs {
       else z.mur.scale.setScalar(0.001);
       for (const [x, y, h, a, d, gros] of z.pics) {
         // Chaque pointe jaillit quand la vague passe, dépasse un peu, puis se pose
-        const u = (age - ETALE * d ** 1.25) / 0.2;
+        const u = (age - quandGele(d)) / 0.2;
         if (u <= 0) continue;
         const k = (u < 1 ? 1.3 * Math.sin((u * Math.PI) / 1.62) : 1 + 0.25 * Math.exp(-3 * (u - 1)) * Math.cos(5 * (u - 1))) * (0.5 + 0.5 * reste) + frisson;
         q.setFromAxisAngle(p.set(-Math.sin(a), Math.cos(a), 0), 0.42);
@@ -253,6 +320,7 @@ export class Pouvoirs {
       }
     }
     this.poser(this.iPics, n);
+    this.poser(this.iEclats, jetes);
     geles.slice(0, BLOCS).forEach((g, k) => {
       q.setFromAxisAngle(p.set(0, 0, 1), g.x * 3 + g.y);
       this.iBlocs.setMatrixAt(k, m.compose(p.set(g.x, g.y, g.z + 0.85 * g.gros), q, s.set(0.75 * g.gros, 0.75 * g.gros, 1.15 * g.gros)));

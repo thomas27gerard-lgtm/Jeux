@@ -7,7 +7,7 @@ Object.assign(globalThis, { location: { pathname: '/chateau/', search: '', hash:
 const { NIVEAUX } = await import('../src/carte.ts');
 const { CASSE, sape, tunnel } = await import('../src/casse.ts');
 
-test('giga boost : un tunnel ne suffit pas pour une tour en bois ; plus fort, ou gelée, elle tombe', () => {
+test('giga boost : une tour ne tombe jamais en un seul passage, même au maximum et gelée ; chaque amélioration compte', () => {
   const { city } = NIVEAUX[0].construire();
   const f = city.fragiles!.get(0)!;
   const passe = (r: number, z: number) => {
@@ -17,8 +17,21 @@ test('giga boost : un tunnel ne suffit pas pour une tour en bois ; plus fort, ou
   };
   for (const z of [2.3, 5]) {
     const base = passe(gigaDe(0).tunnel, z);
-    assert.ok(base > 0.7 && base < 1, `base ${base}`);
-    assert.ok(passe(gigaDe(1).tunnel, z) >= 1);
-    assert.ok(passe(gigaDe(0).tunnel * TUNNEL_GELE, z) >= 1);
+    const plus = passe(gigaDe(1).tunnel, z);
+    const tout = passe(gigaDe(4).tunnel * TUNNEL_GELE, z);
+    assert.ok(base > 0.2 && base <= plus && plus <= tout && tout < 1, `${base} ${plus} ${tout}`);
+  }
+});
+
+test("obsidienne : le bas de chaque tour ne casse jamais, et rien ne descend plus bas", () => {
+  for (const n of NIVEAUX) {
+    const { city } = n.construire();
+    for (const [i, f] of city.fragiles!) {
+      if (!f.tour) continue;
+      const noirs = Array.from(city.buildings[i].cells).filter((v) => v >= 0 && !f.de.has(v));
+      const haut = Math.max(...noirs.map((v) => city.position[3 * v + 2]));
+      const bas = Math.min(...[...f.de.keys()].map((v) => city.position[3 * v + 2]));
+      assert.ok(noirs.length > 100 && haut < bas, `${n.nom} ${i} : ${noirs.length} ${haut} ${bas}`);
+    }
   }
 });

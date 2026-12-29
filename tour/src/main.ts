@@ -54,7 +54,7 @@ import { Panne } from './panne.ts';
 import { Carnage } from './carnage.ts';
 import { chargerArchers, chargerCavaliers } from './cavalier.ts';
 import { Roi } from './roi.ts';
-import { abime, CASSE, cede, COUP, force as forceDe, front, MURE, NET, part, reglageDe, restants, souche, sape, SOLIDE, TENDRES, tombent, verser } from './casse.ts';
+import { abime, CASSE, cede, combatDe, COUP, force as forceDe, front, MURE, NET, part, reglageDe, restants, souche, sape, SOLIDE, TENDRES, tombent, verser } from './casse.ts';
 import { LUEURS, PENCHES } from './penche.ts';
 import { Mures } from './mures.ts';
 import { Simulateur, type Tir } from './simulateur.ts';
@@ -65,7 +65,8 @@ import { fleche, RETOUR, Siege } from './siege.ts';
 import { horloge, ouvrirZone, reglerPlateau, reglerZone, ZONE } from './zone.ts';
 import { Combo, COMBO, pouvoir, POUVOIRS } from './combo.ts';
 import { PanneauCombo } from './comboecran.ts';
-import { bouclierDe, ETALE, gelDe, gigaDe } from './forces.ts';
+import { bouclierDe, ECLAT, gelDe, gigaDe, NAIT, quandGele } from './forces.ts';
+import { DANGER, Dangers, type Garde, souffre, SOUS_BULLE, type Zone as ZoneDanger } from './danger.ts';
 import { givrer, Pouvoirs, teinteDe } from './pouvoirs.ts';
 import { Voiture } from './conduite.ts';
 
@@ -105,6 +106,7 @@ const banniere = new Banniere();
 const roi = new Roi();
 const nature = new Nature();
 const pouvoirs = new Pouvoirs(VOITURES);
+const dangers = new Dangers();
 /** La glace se brise : des éclats partout dans la zone, de plus en plus. */
 pouvoirs.briser = (x, y, r, n) => {
   const d = distance(new THREE.Vector3(x, y, 1));
@@ -388,21 +390,23 @@ function buller(l: number[]): void {
   }
   if (l[0] === monEngin && l.length > 1) ui.annoncer(`Ton bouclier couvre ${l.length - 1} allié${l.length > 2 ? 's' : ''}`, 1800);
 }
+/** Ce qui abîme un engin : une flèche, un cavalier, ou ce que les tours jettent à leur pied (danger.ts). */
+type Blessure = Trait | 'cavalier' | 'huile' | 'pierres';
 /** Une flèche ou un cavalier abîme ce que je conduis. */
-function blesse(i: number, d: number, par: Trait | 'cavalier'): void {
+function blesse(i: number, d: number, par: Blessure): void {
   if (triche) return;
   const c = parc.voitures[i];
   if (protege(i)) {
     // La bulle prend le coup ; trop de coups, elle casse
     pouvoirs.parer(i);
-    if ((c.solide -= d) > 0) return;
+    if ((c.solide -= d * (par === 'huile' || par === 'pierres' ? SOUS_BULLE : 1)) > 0) return;
     c.bulle = 0;
     if (i === monEngin) ui.annoncer('Bouclier cassé !', 1500);
     return;
   }
   const e = parc.etats[i];
   // (Les petites brûlures n'ajoutent pas de flèche)
-  if (d > (CHATEAU ? 0.006 : 0.02) && par !== 'cavalier') {
+  if (d > (CHATEAU ? 0.006 : 0.02) && par !== 'cavalier' && par !== 'huile' && par !== 'pierres') {
     e.vitre++;
     const avant = e.gel;
     if (par === 'feu') e.feu = Math.min(7, Math.max(e.feu, 0) + 3.5);
@@ -421,7 +425,7 @@ function blesse(i: number, d: number, par: Trait | 'cavalier'): void {
   const la = versBatiment([x, y, z + 0.7]);
   frapper([[la[0], la[1], la[2], 1.7, 11, 0.4, 1]], i);
   parc.hors(i, 1.6);
-  if (i === monEngin) ui.annoncer(GENRES[i] === 'bull' ? 'Les archers ont eu ton bulldozer ! Écrase-les d’abord en voiture' : par === 'cavalier' ? 'Les cavaliers ont détruit ton engin !' : par === 'feu' ? 'Ta voiture a brûlé ! Une neuve t’attend au camp' : i === BELIER_I ? 'Le bélier est détruit ! Attire les flèches avec un leurre' : 'Criblée de flèches ! Va plus vite et zigzague');
+  if (i === monEngin) ui.annoncer(GENRES[i] === 'bull' ? 'Les archers ont eu ton bulldozer ! Écrase-les d’abord en voiture' : par === 'huile' ? 'L’huile bouillante a eu ta voiture ! Passe vite, ou prends ton bouclier' : par === 'pierres' ? 'Écrasée par les pierres de la tour ! Reste en mouvement' : par === 'cavalier' ? 'Les cavaliers ont détruit ton engin !' : par === 'feu' ? 'Ta voiture a brûlé ! Une neuve t’attend au camp' : i === BELIER_I ? 'Le bélier est détruit ! Attire les flèches avec un leurre' : 'Criblée de flèches ! Va plus vite et zigzague');
 }
 let musique: Musique | null = null;
 let ambiance: Ambiance;
@@ -455,7 +459,7 @@ let enVol = 0;
 const eclats = new Chips(city);
 const verre = Chips.glass(city);
 const impacts = new Impacts();
-view.scene.add(view.camera, pouvoirs.object, eclats.object, verre.object, impacts.object, parc.object, labo.object, carnage.object, fosse.object, bouclier.object, dome.object, panne.object, pings.object, disque.object, campagne.object, siege.object, boulets.object, effets.object, banniere.object, roi.object, nature.object);
+view.scene.add(view.camera, pouvoirs.object, dangers.object, eclats.object, verre.object, impacts.object, parc.object, labo.object, carnage.object, fosse.object, bouclier.object, dome.object, panne.object, pings.object, disque.object, campagne.object, siege.object, boulets.object, effets.object, banniere.object, roi.object, nature.object);
 
 /** « Le jeu du château » : le plan posé sur le terrain ; depuis quand on est à cette étape ; quand sa scène commence (s ; -1 : pas de scène). */
 let planPose: Plan | undefined = CHATEAU ? NIVEAUX[0].plan : undefined;
@@ -764,7 +768,9 @@ function construire(n: number, p: number, acquis: number[] = []): void {
       if (i === monEngin) ui.annoncer('Trop large pour un saut : prends la rampe', 1800);
     },
     special: (i, quoi) => {
-      const { x, y } = parc.tous[i].position;
+      const { x: x0, y: y0 } = parc.tous[i].position;
+      // (La boule de glace explose un instant après : là où la voiture sera)
+      const [x, y] = parc.tous[i] instanceof Voiture ? [x0 + (parc.tous[i] as Voiture).velocity.x * NAIT, y0 + (parc.tous[i] as Voiture).velocity.y * NAIT] : [x0, y0];
       const dix = (v: number) => Math.round(v * 10) / 10;
       if (quoi === 1) {
         // Moi, puis les alliés au volant les plus proches
@@ -1105,6 +1111,12 @@ function progres(muet = false): void {
     const f = city.fragiles?.get(t);
     if (abattues.has(t) || ((structure.standing(t) - dur) / (plein - dur) > reglageDe(f).reste / 100 && !(f?.tour && souche(f)))) continue;
     abattues.add(t);
+    if (CHATEAU && f) {
+      // Tout ce qui tenait encore au-dessus du pied noir tombe ; ce qui s'y pose sera compté (trier)
+      const l = reseau.estHote && !muet ? restants(f, city) : [];
+      if (l.length) valider(paquets(t, l), reseau.id);
+      for (const v of physics.rubble) if (Math.hypot(physics.rest[7 * v] - f.x, physics.rest[7 * v + 1] - f.y) < f.rayon + 1) tries.delete(v);
+    }
     if (arene()) relevent.set(t, parc.temps + arene()!.relever);
     if (dome.couper(t) && !muet) sons.zap();
     if (muet) continue;
@@ -1153,7 +1165,7 @@ function progres(muet = false): void {
   if (donjonTombe && ARBRE.phase === 5 && !roi.actif) roi.ejecter();
 }
 /** Chaque tour en bois : depuis quand elle est condamnée (s), de combien elle penche. */
-const blessures = new Map<number, { fin: number; angle: number; grince: number; tombee: boolean; choc: number; socle: number; vu: number; vide: boolean; mure: boolean }>();
+const blessures = new Map<number, { fin: number; angle: number; grince: number; tombee: boolean; choc: number; vu: number; vide: boolean; mure: boolean }>();
 /** (Hôte) Les tours qu'une voiture vient de finir, et par quel bloc : tout tombe à l'image suivante. */
 const acheves = new Map<number, number>();
 const mures = new Mures();
@@ -1186,16 +1198,16 @@ function geler(i: number, x: number, y: number): void {
     if (degats) givres.set(t, { x, y, i });
     la.push({ x: f.x, y: f.y, r: f.rayon + 1 });
     // (La tour blanchit quand la vague l'atteint)
-    if (!deja) blanchissent.push({ t, quand: parc.temps + ETALE * Math.max(0, Math.min(1, (Math.hypot(f.x - x, f.y - y) - f.rayon) / rayon)) });
+    if (!deja) blanchissent.push({ t, quand: parc.temps + quandGele((Math.hypot(f.x - x, f.y - y) - f.rayon) / rayon) });
   }
   const n = siege.geler(la, duree);
   if (degats) eclats2.push({ fin: parc.temps + duree - 0.05, la });
-  pouvoirs.geler(x, y, parc.temps, rayon, duree, AMELIORATIONS.gel);
+  pouvoirs.geler(i, x, y, parc.temps, rayon, duree, AMELIORATIONS.gel);
   sons.gel(i === monEngin ? 0 : distance(new THREE.Vector3(x, y, 1)), AMELIORATIONS.gel);
   if (i !== monEngin) return;
   secousse = Math.max(secousse, 0.5);
   if (n) figure('gel', n > 1 ? `${n} ennemis gelés` : 'Ennemi gelé', Math.min(800, 100 * n));
-  if (la.length > 1) ui.annoncer('Tour gelée : fonce dedans, elle casse bien plus !', 2200);
+  if (la.length > 1) ui.annoncer(reseau.seul ? 'Tour gelée : elle ne se défend plus, frappe !' : 'Tour gelée : frappez-la ensemble, tout compte en combo !', 2200);
 }
 /** Toute une tour change de teinte : elle gèle, ou elle dégèle. */
 function repeindre(t: number): void {
@@ -1220,9 +1232,62 @@ function degeler(): void {
     const at = [f.x + ((g.x - f.x) / d) * f.rayon, f.y + ((g.y - f.y) / d) * f.rayon, 4];
     ambiance.fumee.impact(at, 18, BLEUTE);
     if (!reseau.estHote || gardee(t)) continue;
-    const { nets, voisins } = front(f, at, Math.round(reglageDe(f).blocs * 1.2));
+    const { nets, voisins } = front(f, at, Math.round(reglageDe(f).blocs * combatDe(f).choc * ECLAT));
     ordonner([...nets.map((s): Coup => [t, s, 0, NET, 0, 0, 6]), ...voisins.map((s): Coup => [t, s, 0, COUP, 0, 0, 6])], -1, reseau.id);
   }
+}
+/** Ce que chaque tour jette à son pied : sa zone, et sur qui elle vise en ce moment. */
+let menaces: ZoneDanger[] = [];
+/** Depuis quand (s) chaque voiture traîne dans une zone, et ce qu'elle y a perdu depuis le dernier coup. */
+const traine = Array.from({ length: VOITURES }, () => ({ t: 0, du: 0, quand: 0, dit: -99 }));
+function menacer(dt: number): void {
+  menaces = [];
+  if (!city.fragiles || !siege.actif) return;
+  const pris = traine.map(() => null as null | { garde: Garde; mal: number });
+  for (const [t, f] of city.fragiles) {
+    if (!f.tour || !TENDRES.has(f.matieres[0]) || abattues.has(t) || fini) continue;
+    const garde: Garde = f.matieres[0] === 'bois' ? 'bois' : f.fort ? 'chateau' : 'pierre';
+    const d = DANGER[garde];
+    const z: ZoneDanger = { x: f.x, y: f.y, rayon: f.rayon, haut: city.buildings[t].h / 4 * 0.6, bord: f.rayon + d.portee, garde, vive: !gardee(t) && !estGelee(t), vise: null };
+    menaces.push(z);
+    if (!z.vive) continue;
+    parc.voitures.forEach((c, i) => {
+      if (conducteurs[i] < 0 || parc.etats[i].mort) return;
+      const { x, y, z: h } = c.position;
+      const loin = Math.hypot(x - f.x, y - f.y);
+      if (i === monEngin && garde !== 'bois' && loin < z.bord + 16 && loin > z.bord) conseil('Huile bouillante au pied des tours en pierre : passe vite, ou avec un bouclier');
+      if (loin > z.bord || h > z.haut) return;
+      const v = Math.hypot(c.velocity.x, c.velocity.y);
+      const mal = souffre(garde, v);
+      const fort = Math.min(1, (mal - d.file) / (d.mal - d.file));
+      if (!z.vise || fort > z.vise.fort) z.vise = { x, y, fort };
+      if (mal > (pris[i]?.mal ?? 0)) pris[i] = { garde, mal };
+    });
+  }
+  pris.forEach((q, i) => {
+    const e = traine[i];
+    if (!q || !maitre(i)) return void (e.t = Math.max(0, e.t - 2 * dt), e.du = 0);
+    e.t += dt;
+    if (e.t < DANGER[q.garde].delai) return;
+    e.du += q.mal * dt;
+    // (Trois coups par seconde : on le sent, on l'entend, et la barre descend par à-coups)
+    if (parc.temps < e.quand || e.du < 0.004) return;
+    e.quand = parc.temps + 0.33;
+    const du = e.du;
+    e.du = 0;
+    const fort = q.mal > 0.35 * DANGER[q.garde].mal;
+    if (i === monEngin && fort && !triche) {
+      if (q.garde === 'bois') sons.mat(2);
+      else sons.pshit(3);
+      secousse = Math.max(secousse, q.garde === 'bois' ? 0.3 : 0.25);
+      if (parc.temps - e.dit > 3) {
+        e.dit = parc.temps;
+        ui.annoncer(protege(i) ? 'Ton bouclier prend tout : ne traîne pas !' : q.garde === 'bois' ? 'La tour jette des pierres : reste en mouvement !' : 'L’HUILE TE BRÛLE : fonce !', 1600);
+      }
+    }
+    if (fort) ambiance.fumee.dust([parc.voitures[i].position.x, parc.voitures[i].position.y, 0.8], 0.3, q.garde === 'bois' ? BETON : ANNEAU);
+    blesse(i, du, q.garde === 'bois' ? 'pierres' : 'huile');
+  });
 }
 function teindre(i: number, s: number, niveau: number): void {
   const f = city.fragiles!.get(i)!;
@@ -1234,8 +1299,6 @@ function teindre(i: number, s: number, niveau: number): void {
   view.repaintEach(l.map((v) => physics.body[v]), hex);
   if (niveau === CASSE && f.tour) verser(city, f);
 }
-/** Le genre du coup qui casse le socle d'une tour en bois tombée. */
-const SOCLE = 8;
 /** (Hôte) La règle de casse (casse.ts) : ce que chaque choc abîme, section par section. */
 function abimer(coups: Coup[]): Coup[] {
   const { fragiles } = city;
@@ -1403,7 +1466,7 @@ function fragilites(dt: number): void {
   for (const [i, f] of city.fragiles) {
     if (!f.tour) continue;
     let b = blessures.get(i);
-    if (!b) blessures.set(i, (b = { fin: -1, angle: 0, grince: 0, tombee: false, choc: 0, socle: 0, vu: -1, vide: false, mure: false }));
+    if (!b) blessures.set(i, (b = { fin: -1, angle: 0, grince: 0, tombee: false, choc: 0, vu: -1, vide: false, mure: false }));
     b.tombee ||= abattues.has(i);
     // (Un coup de plus, ou un morceau tombé : on regarde ce qui ne tient plus)
     if (b.vu !== coupsVus && b.fin < 0) {
@@ -1432,7 +1495,7 @@ function fragilites(dt: number): void {
       }
     }
     const casse = b.vide;
-    if (!casse && !b.angle && !b.choc && !(b.tombee && b.socle < 9)) continue;
+    if (!casse && !b.angle && !b.choc) continue;
     b.choc = b.choc < 1e-3 ? 0 : b.choc * Math.exp(-dt * 7);
     if (!b.tombee || casse) {
       if (casse && b.fin < 0) b.fin = t;
@@ -1448,10 +1511,6 @@ function fragilites(dt: number): void {
         const l = reseau.estHote ? tombent(f, city, enLigne().length) : [];
         if (l.length) valider(paquets(i, l), reseau.id);
       }
-    } else if (CHATEAU && reseau.estHote && i < TOURS_BOIS.length && b.socle < 9 && (b.socle += dt) > 1.8) {
-      // (Deux secondes après, le socle éclate à son tour : plus rien ne gêne le bulldozer)
-      b.socle = 9;
-      ordonner([[f.x, f.y, 1, 4, i, 0.05, SOCLE]], -1, reseau.id);
     } else b.angle = b.angle < 1e-4 ? 0 : b.angle * Math.exp(-dt * 3);
     // (Un choc la fait trembler)
     const tremble = b.angle + 0.014 * b.choc * Math.sin(t * 55);
@@ -1629,7 +1688,7 @@ function ordonner(coups: Coup[], i: number, de: number): void {
   }
   if (CHATEAU && i >= 0 && i < VOITURES && coups[0]?.[6] === 6) {
     const f = city.fragiles?.get(coups[0][0]);
-    const qui = f ? combos.frapper(f, coups, i, parc.temps, auPlus(AMELIORATIONS.synergie)) : [];
+    const qui = f ? combos.frapper(f, coups, i, parc.temps, auPlus(AMELIORATIONS.synergie), estGelee(coups[0][0])) : [];
     if (qui.length) {
       for (const k of qui) stats.ajouter(conducteurDe(k), 'combos');
       reseau.tous({ t: 'combo', q: qui });
@@ -1666,11 +1725,8 @@ function appliquer(tous: Coup[], echo: boolean): void {
     if (r.falling.length > 50) sons.collapse(r.falling.length, distance(new THREE.Vector3(...milieu(crans[0]))));
   }
   if (!coups.length) return;
-  // Le socle d'une tour en bois tombée : sa pierre n'est plus invincible, il part en morceaux
-  if (coups[0][6] === SOCLE) for (const v of city.buildings[coups[0][4]].cells) if (v >= 0 && city.material[v] === Mat.Obsidienne) city.material[v] = Mat.Plaster;
-  const hits: Hit[] = coups.map((c) => ({ at: [c[0], c[1], c[2]], radius: c[3], push: echo ? 0 : c[4], core: c[5], ram: c[6] === 3, fell: c[6] === 5 ? c[4] : undefined, raze: c[6] === SOCLE ? c[4] : undefined, topple: c[6] === 5 ? [...city.fragiles!.get(c[4])!.dir, 0] : undefined }));
+  const hits: Hit[] = coups.map((c) => ({ at: [c[0], c[1], c[2]], radius: c[3], push: echo ? 0 : c[4], core: c[5], ram: c[6] === 3, fell: c[6] === 5 ? c[4] : undefined, topple: c[6] === 5 ? [...city.fragiles!.get(c[4])!.dir, 0] : undefined }));
   if (coups[0][6] === 5) hits[0].push = 0;
-  if (coups[0][6] === SOCLE) hits[0].push = 1.5;
   const r = blasts(city, structure, physics, hits);
   derange = true;
   eclatsDe(r, hits);
@@ -1963,10 +2019,17 @@ function trier(): void {
   if (!city.fragiles) return;
   const partent: number[] = [];
   const la = [...city.fragiles.values()].filter((f) => f.tour);
+  const pieds = [...city.fragiles].filter(([t, f]) => f.tour && abattues.has(t)).map(([, f]) => f);
   for (const v of physics.rubble) {
     if (tries.has(v)) continue;
     tries.add(v);
     const [x, y] = [physics.rest[7 * v], physics.rest[7 * v + 1]];
+    // (Sur le pied noir d'une tour tombée, aucun bulldozer ne monte : ces débris-là comptent comme poussés)
+    if (CHATEAU && physics.rest[7 * v + 2] > 0.9 && pieds.some((f) => Math.hypot(f.x - x, f.y - y) < f.rayon + 0.8)) {
+      partent.push(v);
+      if (!arene()) avales++;
+      continue;
+    }
     if ((Math.imul(v + 11, 2654435761) >>> 0) / 2 ** 32 < (CHATEAU ? 0.4 : 0.5) || !la.some((f) => Math.hypot(f.x - x, f.y - y) < TROP_LOIN)) partent.push(v);
   }
   if (!partent.length) return;
@@ -3037,6 +3100,7 @@ function avancer(dt: number, max: number): void {
   }
   if (pas === max) reste = 0;
   if (pas) fragilites(pas / 60);
+  if (pas && CHATEAU) menacer(pas / 60);
   if (++images % 6 === 0) void lire();
   envoyer(parc.temps);
 }
@@ -3092,6 +3156,7 @@ function image(maintenant: number): void {
   siege.oeil.copy(view.camera.position);
   siege.image(effets.flammes);
   if (CHATEAU) pouvoirs.image(parc.temps, dt, parc.voitures.map((c, i) => ({ p: c.object.position, bulle: parc.etats[i].mort ? 0 : c.bulle, dedans: i === monEngin && camera.dedans })), siege.geles(), AMELIORATIONS.bouclier);
+  if (CHATEAU) dangers.image(parc.temps, dt, menaces);
   if (CHATEAU) mures.image(parc.temps, [...blessures].filter(([, b]) => b.mure).map(([t]) => ({ x: city.fragiles!.get(t)!.x, y: city.fragiles!.get(t)!.y, z: city.buildings[t].h / 4 })), view.camera.position);
   if (siege.actif) boulets.image(dt, maintenant / 1000, effets.flammes);
   effets.object.visible = siege.actif || AMELIORATIONS.air > 0;
@@ -3566,7 +3631,7 @@ const metronome = () => {
     const n = performance.now();
     // Caché, ou plus une image depuis un moment (fenêtre recouverte)
     if (!document.hidden && n - derniereImage < 300) return;
-    const dt = Math.min(0.1, (n - dernier) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (n - dernier) / 1000));
     dernier = n;
     avancer(dt, 6);
   };

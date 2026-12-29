@@ -13,6 +13,8 @@ export const SYNERGIE = {
   pousse: [4.5, 6.5, 8.5], plafond: [40, 45, 50],
   /** Deux chocs plus proches que ça (s) sur la même tour font un combo. */
   ensemble: 1.6,
+  /** Sur une tour gelée, le combo attend plus longtemps : le gel prépare, l’équipe frappe. */
+  gelee: 4,
 } as const;
 /** Combien de voitures au plus se relient, avec `n` améliorations. */
 export const auPlus = (n: number) => 2 + Math.min(2, n);
@@ -62,15 +64,15 @@ export class Combos {
    * La voiture `i` casse ces blocs. Si d'autres viennent de toucher la même tour, le coup grossit : les dégâts de tout le
    * groupe sont multipliés par le nombre de voitures. Rend qui a participé (vide : pas de combo).
    */
-  frapper(f: Fragile, coups: Coup[], i: number, t: number, max: number): number[] {
+  frapper(f: Fragile, coups: Coup[], i: number, t: number, max: number, gelee = false): number[] {
     const nets = coups.filter((c) => c[6] === 6 && c[3] >= NET);
     if (!nets.length || !f.tour) return [];
     const b = nets[0][0];
-    this.chocs = this.chocs.filter((c) => t - c.t < SYNERGIE.ensemble);
-    const avant = this.chocs.filter((c) => c.b === b && c.i !== i);
+    this.chocs = this.chocs.filter((c) => t - c.t < SYNERGIE.gelee);
+    const avant = this.chocs.filter((c) => c.b === b && c.i !== i && t - c.t < (gelee ? SYNERGIE.gelee : SYNERGIE.ensemble));
     const autres = [...new Set(avant.map((c) => c.i))].slice(0, max - 1);
     // (Une voiture qui traverse frappe plusieurs fois de suite : elle ne grossit qu'une fois)
-    const deja = this.chocs.some((c) => c.b === b && c.i === i);
+    const deja = this.chocs.some((c) => c.b === b && c.i === i && t - c.t < 1);
     this.chocs.push({ t, i, b, n: nets.length });
     if (!autres.length || deja) return [];
     const total = nets.length + avant.reduce((s, c) => s + c.n, 0);

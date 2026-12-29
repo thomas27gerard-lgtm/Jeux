@@ -275,6 +275,8 @@ const [ENCEINTE, MURAILLE] = [30, 12];
 export const LONGE = 5;
 /** La part du donjon, en partant du bas, que rien ne casse. */
 const PIED_NOIR = 0.15;
+/** Le pied noir des petites tours du château (cubes) : on est enfermé avec elles, une voiture au sol doit pouvoir taper juste au-dessus. */
+const PIED_BAS = 4;
 /** Les tours et les archers du niveau : ceux d'un plan du « Jeu du château », ou ceux de « Spécial château ». */
 export function reglerPlan(plan?: Plan): void {
   for (const l of [BOIS, TOURS_PHASES, PETIT, ARCHERS, POSTE, TRAITS] as unknown[][]) l.length = 0;
@@ -389,6 +391,7 @@ function fut(put: Pose, x: number, y: number, px: number, py: number, R: number,
       else mur(put, X, Y, z);
     } else if (z % 14 === 0 && z && r > R * 0.45) put(X, Y, z, Mat.Wood, 0x8a6238);
     else if (z % 14 === 0 && z && (Math.abs(x) < 1 || Math.abs(y) < 1)) put(X, Y, z, Mat.Wood, 0x6e4a28);
+    else if (z < (o.noir ?? 0) && (r < 1.6 || z === (o.noir ?? 0) - 1)) put(X, Y, z, Mat.Obsidienne);
     else if (r < 1.6) put(X, Y, z, z < SOCLE && !o.pied && !o.nu ? Mat.Obsidienne : o.tendre ? Mat.Wood : Mat.Plaster, z < SOCLE && !o.pied && !o.nu ? undefined : o.tendre ? 0x54371d : pierre(X, Y, z));
   }
   const bord = R * bosse + 1.4;
@@ -565,6 +568,11 @@ export function tourEnBois(w: WorldBuilder, k: number, graine: number): void {
           continue;
         }
         const e = z < SOCLE_BOIS ? 1.4 * (1 - z / SOCLE_BOIS) : 0;
+        // Un couvercle ferme le socle : quand la tour est tombée, on roule dessus au lieu de tomber dedans
+        if (PETIT.length && z === SOCLE_BOIS - 1 && rond < R) {
+          put(x, y, z, Mat.Obsidienne, roche(a * R, z));
+          continue;
+        }
         if (rond > R + 1 + e || rond < R - 1.4) continue;
         // Le point faible : un pan jaune, d'un seul côté
         if (modele !== 2 && !PETIT.length && bande && ecartFace * R < 7) {
@@ -619,8 +627,8 @@ export function petitChateau(w: WorldBuilder, plan: Plan): void {
     const garde = TRAITS[POSTE.indexOf(i)] ?? 'normal';
     centre(w, Math.round(x0 * 4), Math.round(y0 * 4), R + 6, h + 46, (put, chaque) =>
       chaque(R + 6, R + 6, (x, y) => {
-        // (Le bas du donjon est en obsidienne : une voiture au sol n'y peut rien, il faut sauter)
-        fut(put, x, y, 0, 0, R, h, { nu: true, noir: donjon && !plan.arene ? Math.round(h * PIED_NOIR) : 0, toit: donjon ? 20 : 14, graine: 2 + k * 1.7, teinte: TOITS[garde] });
+        // (Le bas de toutes les tours est en obsidienne, incassable ; celui du donjon et de l'arène est haut : il faut sauter)
+        fut(put, x, y, 0, 0, R, h, { nu: true, noir: plan.arene ? SOCLE_BOIS : donjon ? Math.round(h * PIED_NOIR) : PIED_BAS, toit: donjon ? 20 : 14, graine: 2 + k * 1.7, teinte: TOITS[garde] });
         // Une bannière rouge
         const u = Math.atan2(Math.sin(Math.atan2(y, x) - face), Math.cos(Math.atan2(y, x) - face)) * R;
         if (Math.abs(Math.hypot(x, y) - R - 0.8) < 0.7 && Math.abs(u) < 3) for (let z = donjon ? 28 : 9; z < (donjon ? h - 6 : 16); z++) put(x, y, z, Mat.Plaster, Math.abs(u) < 0.9 ? DORE : DRAP);

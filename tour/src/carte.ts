@@ -94,8 +94,7 @@ const petit = (plan: Plan) => (graine = 0): Chantier => {
     const t = PETIT.find((p) => p.i === i);
     city.fragiles!.set(i, t ? decouper(city, i, { matiere: 'muret', rang: rangDe(i), coupe: SOCLE_BOIS, tour: { rayon: t.r, seuil: TIENT }, face: t.face }) : i === BOIS.length + PETIT.length ? eternel(city, i) : decouper(city, i, { matiere: 'muret', rang: 0, coupe: 0 }));
   }
-  // (Dans l'arène, seule celle du milieu est solide comme un château)
-  if (!SIMULATEUR) for (const t of plan.arene ? PETIT.slice(-1) : PETIT) city.fragiles!.get(t.i)!.fort = true;
+  if (!SIMULATEUR && !plan.arene) for (const t of PETIT) city.fragiles!.get(t.i)!.fort = true;
   return { city, tours: [PETIT[PETIT.length - 1].i] };
 };
 const immeuble = (): Chantier => {

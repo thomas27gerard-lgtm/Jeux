@@ -35,6 +35,6 @@ test('pouvoirs : trois au choix, sans le salto', () => {
 test('pouvoirs : chaque amélioration ajoute ce qu’elle promet, et rien d’autre avant', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5].map((n) => bouclierDe(n).allies), [0, 0, 0, 1, 2, 3]);
   assert.ok(!gigaDe(2).visee && gigaDe(3).visee && !gigaDe(3).enLair && gigaDe(4).enLair);
-  assert.deepEqual([0, 1, 2, 3].map((n) => gelDe(n).rayon), [10, 10, 15, 15]);
+  assert.deepEqual([0, 1, 2, 3].map((n) => gelDe(n).rayon), [10, 10, 13, 13]);
   assert.ok(!gelDe(2).degats && gelDe(3).degats);
 });

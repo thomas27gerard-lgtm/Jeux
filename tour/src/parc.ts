@@ -3,7 +3,7 @@
 // une boîte dans le solveur, pour bousculer les gravats.
 import * as THREE from 'three/webgpu';
 import { BELIER, VoitureBelier } from './belier.ts';
-import { COUP, front, NET, reglageDe, TENDRES, TROP_LENT, tunnel } from './casse.ts';
+import { combatDe, COUP, front, NET, reglageDe, TENDRES, TROP_LENT, tunnel } from './casse.ts';
 import { DEHORS, DEPARTS, LIMITE, LIVRAISON, PIED, PLAINE, PLAQUE, PLAQUES, RAMPES, REMISE, ROQUETTES } from './carte.ts';
 import { auGarage, GARAGE } from './garage.ts';
 import { ASPIRATION, aspire, CHAINE, MECA } from './deux.ts';
@@ -868,7 +868,7 @@ export class Parc {
   /** Les blocs qu'un choc de plein fouet casse, et ceux qu'il abîme. */
   private choc(f: Fragile, t: number, c: Voiture, nez: THREE.Vector3, v: number): { nets: number[]; voisins: number[] } {
     const r = reglageDe(f);
-    return front(f, nez.toArray(), Math.round((this.monde.gelee(t) ? FRAGILE : 1) * (r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10))));
+    return front(f, nez.toArray(), Math.round(combatDe(f).choc * (this.monde.gelee(t) ? FRAGILE : 1) * (r.blocs + (c.allumee ? r.roquette * (CHATEAU ? 0.4 : 1) : 0) + r.vitesse * Math.max(0, (v * 3.6 - 70) / 10))));
   }
   /**
    * Le choc de trop : la tour ne tenait plus qu'à un fil, ou ce coup-là la fait tomber. La voiture ne rebondit pas : elle passe
