@@ -2883,7 +2883,7 @@ const gerbes = new Etincelles();
 /** La voiture part de travers d'abord ; les étincelles suivent (s). */
 const AVANT_ETINCELLES = 0.2;
 view.scene.add(gerbes.object);
-const vus = Array.from({ length: VOITURES }, () => ({ patin: 0, tenu: 0, etincelle: 0, turbo: 0, eclat: 0, reste: 0, bruit: 0 }));
+const vus = Array.from({ length: VOITURES }, () => ({ patin: 0, glisse: false, tenu: 0, etincelle: 0, turbo: 0, eclat: 0, reste: 0, force: 0, son: null as ReturnType<typeof sons.derapage> }));
 const halo = document.createElement('div');
 halo.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .12s;z-index:1';
 document.body.append(halo);
@@ -2892,20 +2892,21 @@ function etincelles(i: number, c: Voiture, dt: number): void {
   const moi = i === monEngin;
   const vu = vus[i];
   const n = c.etincelle;
-  const pres = moi || distance(c.position) < 90;
+  const loin = moi ? 0 : distance(c.position);
+  const pres = moi || loin < 90;
   if (c.patin && !vu.patin) {
     c.bond = 1;
     if (moi) sons.mordre();
   }
   if (n > vu.etincelle) {
     vu.eclat = 1;
+    if (pres) sons.palier(n, loin);
     if (moi) {
-      sons.charge(n);
       secousse = Math.max(secousse, 0.2 + 0.08 * n);
     }
   }
   if (c.niveauTurbo && !vu.turbo) {
-    sons.turbo(c.niveauTurbo, moi ? 0 : distance(c.position));
+    sons.turbo(c.niveauTurbo, loin);
     if (moi) {
       secousse = Math.max(secousse, 0.35 + 0.15 * c.niveauTurbo);
       elan = Math.max(elan, 0.5 + 0.25 * c.niveauTurbo);
@@ -2916,6 +2917,9 @@ function etincelles(i: number, c: Voiture, dt: number): void {
   // (Tout droit, juste le petit bond)
   const delai = c.patin === 3 ? 0.35 : AVANT_ETINCELLES;
   const jaillit = vu.tenu >= delai || n > 0;
+  const glisse = c.patin === 1 || c.patin === 2;
+  if (vu.glisse && !glisse && avant >= AVANT_ETINCELLES && !c.niveauTurbo && pres) sons.rate(loin);
+  vu.glisse = glisse;
   const [debut, palier] = [jaillit && avant < delai, n > vu.etincelle];
   [vu.patin, vu.etincelle, vu.turbo] = [c.patin, n, c.niveauTurbo];
   vu.eclat = Math.max(0, vu.eclat - dt * 3.5);
@@ -2943,10 +2947,15 @@ function etincelles(i: number, c: Voiture, dt: number): void {
       const taille = [0, 0.85, 1.1, 1.35][n] * (1 + 0.8 * vu.eclat) * (dedans ? 0.32 : 1);
       for (let j = 0; j < (dedans ? 1 : 3); j++) effets.flammes.ajouter(p.clone().addScaledVector(elanVoiture, 1 / 60).addScaledVector(arriere, dedans ? 0 : 0.45 + j * 0.5 * taille).add(new THREE.Vector3(0, 0, dedans ? 0 : 0.4)), taille * (1 - 0.26 * j), i * 5 + k + j, false, TEINTES_KART[n]);
     });
-    if (moi && (vu.bruit -= dt) <= 0) {
-      vu.bruit = 0.07;
-      sons.gresille(n);
-    }
+  }
+  // Le crépitement monte sans marche d'escalier : chez les autres, la charge entre deux paliers est devinée
+  if (glisse && jaillit && pres) {
+    const vise = moi ? c.jauge : Math.min(3, n + 0.7);
+    vu.force = moi ? vise : Math.max(n, vu.force + (vise - vu.force) * (1 - Math.exp(-dt * 1.6)));
+    (vu.son ??= sons.derapage())?.tenir(vu.force, loin);
+  } else if (vu.force >= 0) {
+    vu.son?.finir();
+    vu.force = -1;
   }
   if (moi) {
     const h = dedans && c.patin && jaillit ? n : -1;

@@ -1,4 +1,5 @@
 import { Musique } from '../musique.ts';
+import { SonDerapage } from '../derapageson.ts';
 import { type Genre, MoteurSon, preparerV8 } from '../moteurson.ts';
 
 // Sounds, synthesised (no samples to load): a blast is a burst of noise through a closing
@@ -375,14 +376,52 @@ export class Sounds {
     this.tone(0.07, 520, 260, 0.1, 'triangle');
     this.hiss(0.12, 3200, 0.1);
   }
-  /** Le grésillement des étincelles, plus aigu à chaque palier (0 à 3). */
-  gresille(niveau: number): void {
-    this.hiss(0.028 + 0.012 * niveau, 3000 + 1300 * niveau + Math.random() * 900, 0.05);
+  /** Le crépitement d'une voiture qui dérape, qui monte avec la charge. */
+  derapage(): SonDerapage | null {
+    return this.ctx && this.master ? new SonDerapage(this.ctx, this.master) : null;
   }
+  /** Tire une variante parmi `n`, jamais la même deux fois de suite. */
+  private readonly variantes = new Map<string, number>();
+  private varier(nom: string, n: number): number {
+    const avant = this.variantes.get(nom) ?? -1;
+    let k = Math.floor(Math.random() * (avant < 0 ? n : n - 1));
+    if (avant >= 0 && k >= avant) k++;
+    this.variantes.set(nom, k);
+    return k;
+  }
+  /** La flamme change de couleur : un « ting » net, plus haut et plus riche à chaque palier (1 à 3). */
+  palier(niveau: number, distance: number): void {
+    const { ctx } = this;
+    if (!ctx) return;
+    const near = 1.7 / (1 + distance / 14);
+    const t = ctx.currentTime;
+    const f = [0, 659, 880, 1175][niveau] * [0.985, 1, 1.015, 1.03][this.varier('palier', 4)] * (0.997 + 0.006 * Math.random());
+    // (Une petite note juste avant, qui change : elle fait monter la grande)
+    const appel = [0.749, 0.794, 0.667][this.varier('appel', 3)];
+    this.cloche(f * appel, 0.07 * near, t, 0.16);
+    this.cloche(f, (0.15 + 0.03 * niveau) * near, t + 0.055, 0.35 + 0.15 * niveau);
+    if (niveau > 1) this.cloche(f * 1.26, 0.09 * near, t + 0.11, 0.5);
+    if (niveau > 2) this.cloche(f * 1.5, 0.1 * near, t + 0.165, 0.75);
+    this.hiss((0.05 + 0.025 * niveau) * near, 3000, 0.07 + 0.03 * niveau);
+  }
+  /** Lâché trop tôt, ou perdu contre un mur : ça retombe en « pfft ». */
+  rate(distance: number): void {
+    const near = 2.2 / (1 + distance / 14);
+    const k = this.varier('rate', 3);
+    this.tone(0.1 * near, [230, 260, 205][k], [95, 120, 80][k], 0.16 + 0.03 * k, 'triangle');
+    this.rumble(0.3 * near, [900, 1200, 750][k], 180, 0.17);
+  }
+  /** Le turbo part : un coup, puis un souffle de gaz, plus fort et plus long à chaque palier. */
   turbo(niveau: number, distance: number): void {
-    const near = 1 / (1 + distance / 16);
-    this.rumble(0.35 * near, 1600 + 500 * niveau, 200, 0.25 + 0.15 * niveau);
-    this.tone(0.13 * near, 180 + Math.random() * 50, 420 + 160 * niveau, 0.3 + 0.1 * niveau, 'sawtooth');
+    const near = 1.5 / (1 + distance / 16);
+    const long = [0, 0.9, 1.5, 2.3][niveau] * (0.95 + 0.1 * Math.random());
+    const k = this.varier('turbo', 3);
+    const h = [0.9, 1, 1.12][k];
+    this.tone((0.2 + 0.07 * niveau) * near, 150 * h, 45, 0.14 + 0.05 * niveau, 'sine');
+    this.rumble((0.3 + 0.13 * niveau) * near, (1500 + 700 * niveau) * h, 160, long);
+    this.swoosh((0.22 + 0.1 * niveau) * near, 420 * h, (1100 + 450 * niveau) * h, long * 0.4);
+    this.hiss((0.05 + 0.03 * niveau) * near, 2600 * h, long * 0.7, 0.02);
+    this.tone((0.035 + 0.015 * niveau) * near, 130 * h, (300 + 110 * niveau) * h, long * 0.5, 'sawtooth');
   }
   /** Le garage répare : des notes douces qui montent avec la vie (0 à 1). */
   soin(vie: number, distance: number): void {

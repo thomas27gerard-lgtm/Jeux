@@ -311,6 +311,11 @@ export class Voiture {
   bond = 0;
   couche = 0;
   etincelle = 0;
+  /** La charge sans marche d'escalier, de 0 à 3 (seulement chez celui qui conduit). */
+  get jauge(): number {
+    const p = [0, ...DERAPAGE.paliers];
+    return this.etincelle > 2 ? 3 : this.etincelle + (this.charge - p[this.etincelle]) / (p[this.etincelle + 1] - p[this.etincelle]);
+  }
   turbo = 0;
   niveauTurbo = 0;
   /** Prise dans la glace : 0 (non) à 1 (elle se traîne). */
