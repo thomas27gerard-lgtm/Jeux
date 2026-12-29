@@ -59,6 +59,7 @@ import { LUEURS, PENCHES } from './penche.ts';
 import { Mures } from './mures.ts';
 import { Simulateur, type Tir } from './simulateur.ts';
 import { couvrir, Nature, PLANTES_DURES, type Roulant } from './nature.ts';
+import { echauffer } from './echauffer.ts';
 import { assoupir } from './regrouper.ts';
 import { fleche, RETOUR, Siege } from './siege.ts';
 import { horloge, ouvrirZone, reglerPlateau, reglerZone, ZONE } from './zone.ts';
@@ -572,6 +573,7 @@ const survols = new Set<number>();
 function construire(n: number, p: number, acquis: number[] = []): void {
   niveau = n % NIVEAUX.length;
   partie = p;
+  aChauffer = 3;
   combo.perdre();
   dernierChoc.clear();
   physics?.destroy();
@@ -2999,6 +3001,8 @@ let dernier = performance.now();
 let derniereImage = 0;
 let reste = 0;
 let images = 0;
+/** Un niveau vient d'être construit : dans tant d'images, on prépare tout ce qu'il cache (echauffer.ts). */
+let aChauffer = 3;
 let ips = 60;
 const moteurs: ReturnType<Sounds['moteur']>[] = [];
 /** Le régime du diesel (tr/min) ; celui des voitures à l'image d'avant. */
@@ -3135,6 +3139,7 @@ function image(maintenant: number): void {
   // La lumière suit l'engin, sans laisser la tour hors de l'ombre
   const suit = siege.actif ? 0.8 : 0.45;
   ambiance.eclairer(new THREE.Vector3(p.x * suit, p.y * suit, 0));
+  if (CHATEAU && aChauffer > 0 && --aChauffer === 0) echauffer([view.scene, view.smokeScene], () => view.render());
   view.render();
   if (CHATEAU && images % 2 === 0) dessinerReperes(maintenant / 1000);
   if (images % 15 === 0 && enJeu) {

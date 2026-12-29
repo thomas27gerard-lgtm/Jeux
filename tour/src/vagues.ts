@@ -9,25 +9,25 @@ export interface Vague {
 /** Le temps avant la première, et entre deux (s) ; ceux qui traînent n'empêchent pas la suivante : au bout de `traine` s, s'il en reste `peu` au plus. */
 export const PAUSE = { premiere: 8, entre: 7, traine: 75, peu: 3 } as const;
 /** Combien de chaque sorte sur le terrain en même temps : les autres attendent leur tour, et le jeu reste fluide. */
-export const ENSEMBLE: Record<Ennemi, number> = { archer: 18, porteur: 14, costaud: 3, cavalier: 24, char: 4 };
+export const ENSEMBLE: Record<Ennemi, number> = { archer: 36, porteur: 30, costaud: 6, cavalier: 48, char: 8 };
 /** Une vague ne dépasse jamais ce nombre d'ennemis, joueurs en plus compris. */
-export const GROSSE = 90;
+export const GROSSE = 180;
 
 /** Les cinq premières présentent chacune un ennemi. */
 const DEBUT: Vague[] = [
-  { nom: 'LES ARCHERS', dit: 'Des archers à pied : roule-leur dessus', qui: { archer: 7 } },
-  { nom: 'LES CAVALIERS', dit: 'Ils foncent sur toi, en ligne', qui: { cavalier: 8 } },
-  { nom: 'LES BOUCLIERS', dit: 'De face, ils t’arrêtent : prends-les de côté, ou en boost', qui: { porteur: 6, archer: 3 } },
-  { nom: 'LES CHARRETTES', dit: 'Percute-les à pleine vitesse', qui: { char: 2, archer: 4 } },
-  { nom: 'LE COSTAUD', dit: 'Il faut plusieurs chocs, et du boost : écarte-toi quand il lève sa massue', qui: { costaud: 1, porteur: 4, archer: 3 } },
+  { nom: 'LES ARCHERS', dit: 'Des archers à pied : roule-leur dessus', qui: { archer: 10 } },
+  { nom: 'LES CAVALIERS', dit: 'Ils foncent sur toi, en ligne', qui: { cavalier: 13 } },
+  { nom: 'LES BOUCLIERS', dit: 'De face, ils t’arrêtent : prends-les de côté, ou en boost', qui: { porteur: 10, archer: 6 } },
+  { nom: 'LES CHARRETTES', dit: 'Percute-les à pleine vitesse', qui: { char: 3, archer: 8 } },
+  { nom: 'LE COSTAUD', dit: 'Il faut plusieurs chocs, et du boost : écarte-toi quand il lève sa massue', qui: { costaud: 2, porteur: 8, archer: 6 } },
 ];
 /** Ensuite, ces mélanges reviennent, plus gros à chaque fois. */
 const SUITE: Vague[] = [
-  { nom: 'LA CHARGE', dit: 'Des cavaliers, couverts par des archers', qui: { cavalier: 8, archer: 6 } },
-  { nom: 'LE MUR DE BOUCLIERS', dit: 'Contourne-les, ou traverse en boost', qui: { porteur: 9, char: 1 } },
-  { nom: 'LES COSTAUDS', dit: 'Gèle-les, puis fonce', qui: { costaud: 2, archer: 6 } },
-  { nom: 'LES CHARS', dit: 'Des charrettes et leur escorte', qui: { char: 3, cavalier: 7 } },
-  { nom: 'TOUT LE MONDE', dit: 'Tous les ennemis à la fois', qui: { archer: 6, porteur: 5, cavalier: 6, char: 1, costaud: 1 } },
+  { nom: 'LA CHARGE', dit: 'Des cavaliers, couverts par des archers', qui: { cavalier: 18, archer: 12 } },
+  { nom: 'LE MUR DE BOUCLIERS', dit: 'Contourne-les, ou traverse en boost', qui: { porteur: 20, char: 2, archer: 8 } },
+  { nom: 'LES COSTAUDS', dit: 'Gèle-les, puis fonce', qui: { costaud: 4, archer: 14, cavalier: 8 } },
+  { nom: 'LES CHARS', dit: 'Des charrettes et leur escorte', qui: { char: 5, cavalier: 18 } },
+  { nom: 'TOUT LE MONDE', dit: 'Tous les ennemis à la fois', qui: { archer: 13, porteur: 11, cavalier: 13, char: 3, costaud: 2 } },
 ];
 /** La vague `n` (la première : 1), pour `joueurs` joueurs. */
 export function vague(n: number, joueurs = 1): Vague {

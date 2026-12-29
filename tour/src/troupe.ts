@@ -19,7 +19,7 @@ const SOLDAT = {
   porteur: { allure: 3.6, vie: 1, arret: 3, large: 0.3 },
   costaud: { allure: 3.1, vie: 5, arret: 5.5, large: 1.2 },
 } as const;
-const [FACE, RAPIDE, LEVE, ROND, MAX] = [1.05, 34, 0.95, 8.5, 48];
+const [FACE, RAPIDE, LEVE, ROND, MAX] = [1.05, 34, 0.95, 8.5, 80];
 /** La taille du costaud, à côté d'un archer. */
 const GRAND = 2;
 

@@ -13,7 +13,7 @@ test('L’arène : les vagues grossissent, changent, et restent jouables', () =>
     for (const k of Object.keys(v.qui)) assert.ok(k in ENSEMBLE);
   }
   for (let n = 6; n < 40; n++) assert.ok(combien(vague(n + 5)) >= Math.min(combien(vague(n)), GROSSE - 6));
-  assert.ok(ENSEMBLE.archer + ENSEMBLE.porteur + ENSEMBLE.costaud <= 48);
+  assert.ok(ENSEMBLE.archer + ENSEMBLE.porteur + ENSEMBLE.costaud <= 80);
 });
 
 test('L’arène : dix rampes, deux par tour, qui montent sans trou', () => {

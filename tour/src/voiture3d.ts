@@ -299,17 +299,27 @@ export class CarMesh {
     this.plancher.visible = !oui;
   }
 
-  /** La tôle froissée : `d` de 0 (neuve) à 1 (une épave). Elle se redresse quand `d` redescend. */
+  /**
+   * La tôle froissée : `d` de 0 (neuve) à 1 (une épave). Elle se redresse quand `d` redescend. À appeler à chaque image : le
+   * travail s'étale sur une dizaine (d'un coup, il prenait 40 ms et le jeu sautait à chaque choc).
+   */
   cabosser(d) {
-    d = Math.round(Math.max(0, Math.min(1, d)) * 16) / 16;
-    if (d === this.cabosse) return;
-    this.cabosse = d;
+    if (!this.froisse) {
+      d = Math.round(Math.max(0, Math.min(1, d)) * 16) / 16;
+      if (d === this.cabosse) return;
+      this.cabosse = d;
+      this.froisse = { m: 0, i: 0 };
+    }
+    d = this.cabosse;
+    const ou = this.froisse;
+    let reste = 2500;
     const g = this.group;
     g.updateWorldMatrix(true, true);
     const inv = g.matrixWorld.clone().invert();
     const [p, a, b, n, u, v] = Array.from({ length: 6 }, () => new THREE.Vector3());
     const E = 0.03;
-    for (const m of this.toles) {
+    for (; ou.m < this.toles.length && reste > 0; ou.m++, ou.i = 0) {
+      const m = this.toles[ou.m];
       let k = m.userData.neuve;
       if (!k) {
         m.geometry = m.geometry.clone();
@@ -317,7 +327,9 @@ export class CarMesh {
         k = m.userData.neuve = { p: m.geometry.attributes.position.array.slice(), n: m.geometry.attributes.normal.array.slice(), vers, de: vers.clone().invert() };
       }
       const [pos, nor] = [m.geometry.attributes.position, m.geometry.attributes.normal];
-      for (let i = 0; i < pos.count; i++) {
+      const fin = Math.min(pos.count, ou.i + reste);
+      reste -= fin - ou.i;
+      for (let i = ou.i; i < fin; i++) {
         p.fromArray(k.p, 3 * i).applyMatrix4(k.vers);
         n.fromArray(k.n, 3 * i).transformDirection(k.vers);
         u.set(Math.abs(n.y) > 0.8 ? 1 : 0, Math.abs(n.y) > 0.8 ? 0 : 1, 0).cross(n).normalize();
@@ -329,8 +341,11 @@ export class CarMesh {
         p.applyMatrix4(k.de).toArray(pos.array, 3 * i);
         n.toArray(nor.array, 3 * i);
       }
+      ou.i = fin;
+      if (fin < pos.count) return;
       pos.needsUpdate = nor.needsUpdate = true;
     }
+    if (ou.m >= this.toles.length) this.froisse = null;
   }
 
   /** Roues, volant, feux. */

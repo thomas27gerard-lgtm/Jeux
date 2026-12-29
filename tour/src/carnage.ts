@@ -111,6 +111,7 @@ export class Carnage {
     for (let k = 0; k < FLAQUES; k++) this.iFlaques.setMatrixAt(k, RIEN);
     this.iFlaques.instanceMatrix.needsUpdate = true;
     this.taches.forEach((_, i) => this.laver(i));
+    if (!this.endroits.length) this.chercher();
   }
   /** Une voiture neuve est propre. */
   laver(i: number): void {
@@ -231,16 +232,16 @@ export class Carnage {
     this.iFlaques.instanceMatrix.needsUpdate = this.iFlaques.instanceColor!.needsUpdate = true;
   }
   private readonly rayon = new THREE.Raycaster();
-  /** Du sang sur la carrosserie : l'avant, le capot, le pare-brise, le toit. */
-  tacher(i: number, n: number): void {
-    const t = this.taches[i];
-    const o = this.parc.voitures[i]?.object;
-    if (!t || !o) return;
+  /** Où le sang se pose sur la carrosserie, dans le repère de la voiture : cherché une fois au chargement (12 ms par ennemi écrasé, sinon). Elles ont toutes la même. */
+  private endroits: { p: THREE.Vector3; nrm: THREE.Vector3 }[] = [];
+  /** L'avant, le capot, le pare-brise, le toit. */
+  private chercher(): void {
+    const o = this.parc.voitures[0].object;
     o.updateMatrixWorld();
     const cibles: THREE.Object3D[] = [];
     o.traverse((q) => void ((q as THREE.Mesh).isMesh && !(q as THREE.InstancedMesh).isInstancedMesh && q.visible && cibles.push(q)));
     const inverse = o.matrixWorld.clone().invert();
-    for (let k = 0; k < n; k++) {
+    for (let k = 0; k < 90; k++) {
       // De devant (un peu au-dessus), vers le nez, le capot ou le pare-brise
       const but = new THREE.Vector3(Math.random() * 2.3 - 0.2, (Math.random() - 0.5) * 1.7, 0.1);
       const de = new THREE.Vector3(but.x + (Math.random() < 0.4 ? 3.5 : 1.2), but.y + (Math.random() - 0.5) * 0.6, Math.random() < 0.4 ? 0.2 : 3);
@@ -253,7 +254,15 @@ export class Carnage {
       const nrm = h.face.normal.clone().transformDirection(h.object.matrixWorld);
       if (nrm.dot(this.rayon.ray.direction) > 0) nrm.negate();
       nrm.transformDirection(inverse);
-      const p = h.point.clone().applyMatrix4(inverse).addScaledVector(nrm, 0.012);
+      this.endroits.push({ p: h.point.clone().applyMatrix4(inverse).addScaledVector(nrm, 0.012), nrm });
+    }
+  }
+  /** Du sang sur la carrosserie. */
+  tacher(i: number, n: number): void {
+    const t = this.taches[i];
+    if (!t || !this.endroits.length) return;
+    for (let k = 0; k < n; k++) {
+      const { p, nrm } = this.endroits[Math.floor(Math.random() * this.endroits.length)];
       const s = 0.14 + Math.random() ** 2 * 0.42;
       const q = t.n++ % TACHES;
       M.compose(p, Q.setFromUnitVectors(Z, nrm).multiply(new THREE.Quaternion().setFromAxisAngle(Z, Math.random() * 6.28)), E.set(s * (1 + Math.random()), s, 1));

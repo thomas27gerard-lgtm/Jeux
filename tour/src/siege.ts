@@ -47,6 +47,9 @@ const hasard = ([a, b]: readonly [number, number] | readonly number[]) => a + Ma
 const FLECHES = 420;
 /** Les charrettes d'archers, à partir de la phase 3 : tous les combien (s), leur allure (m/s), à quelle distance elles tournent (m), leurs archers, le temps entre deux flèches (s). */
 const CHAR = { apres: [26, 44], vitesse: 11.5, loin: [26, 46], archers: 3, recharge: 2.2, max: 4 } as const;
+/** Combien on peut en dessiner, et combien de chevaux : L'arène en fait venir plus que les niveaux. */
+const CHARS = Math.max(CHAR.max, ENSEMBLE.char);
+const MONTURES = Math.max(HORDE.max, ENSEMBLE.cavalier) + 2 * CHARS;
 /** Où se tiennent ses archers, et ses deux chevaux (m, devant son milieu). */
 const BANCS = [[0.75, 0], [-0.55, 0.5], [-0.55, -0.5]] as const;
 /** (« Le jeu du château » : un seul cheval, entre deux brancards.) */
@@ -243,14 +246,14 @@ export class Siege {
       this.object.add(i);
       return i;
     };
-    this.iArchers = [archers.corps, rhabiller(archers.corps, 0xff6a10), rhabiller(archers.corps, 0x2fa8ff)].map((g) => lot(g, ARCHERS_MAX + CHAR.max * CHAR.archers, true, true));
-    this.iChars = lot(charrette(), CHAR.max);
-    this.iRoues = lot(roue(), CHAR.max * 2);
+    this.iArchers = [archers.corps, rhabiller(archers.corps, 0xff6a10), rhabiller(archers.corps, 0x2fa8ff)].map((g) => lot(g, ARCHERS_MAX + CHARS * CHAR.archers, true, true));
+    this.iChars = lot(charrette(), CHARS);
+    this.iRoues = lot(roue(), CHARS * 2);
     this.iPointes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), ARCHERS_MAX + FLECHES);
     this.iPointes.frustumCulled = false;
     this.iPointes.setColorAt(0, new THREE.Color());
     this.object.add(this.iPointes);
-    this.iMontures = modele.galop.map((g) => lot(g, HORDE.max + 2 * CHAR.max, true, true));
+    this.iMontures = modele.galop.map((g) => lot(g, MONTURES, true, true));
     for (const i of this.iMontures) i.setColorAt(0, new THREE.Color());
     this.iFleches = lot(fleche(), FLECHES, false);
     this.iFleches.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -771,7 +774,7 @@ export class Siege {
     if (!this.aSortir.length || t < this.quandSort) return;
     const pris: Record<Ennemi, number> = { archer: this.troupe.compter('archer'), porteur: this.troupe.compter('porteur'), costaud: this.troupe.compter('costaud'), cavalier: this.cavaliers.length, char: this.chars.length };
     const k = this.aSortir.findIndex((e) => pris[e] < ENSEMBLE[e]);
-    this.quandSort = t + 0.16;
+    this.quandSort = t + 0.1;
     if (k < 0) return;
     const [e] = this.aSortir.splice(k, 1);
     const [px, py] = this.portes[this.numero % this.portes.length];
@@ -1114,7 +1117,7 @@ export class Siege {
     };
     const n = this.iMontures.map(() => 0);
     const poser = (c: Char, u: number, w: number, z: number) => new THREE.Vector3(c.x + Math.cos(c.cap) * u - Math.sin(c.cap) * w, c.y + Math.sin(c.cap) * u + Math.cos(c.cap) * w, z);
-    this.chars.slice(0, CHAR.max).forEach((c, k) => {
+    this.chars.slice(0, CHARS).forEach((c, k) => {
       const cahot = 0.05 * Math.sin(c.pas * 1.7);
       q.setFromAxisAngle(Z, c.cap);
       this.iChars.setMatrixAt(k, m.compose(poser(c, 0, 0, cahot), q, un));
@@ -1158,7 +1161,7 @@ export class Siege {
       this.iFleches.setColorAt(k, f.trait === 2 ? teinte.setRGB(0.5, 0.9, 1.5) : f.trait ? teinte.setRGB(1.3, 0.7, 0.4) : teinte.setRGB(1, 1, 1));
       this.iFleches.setMatrixAt(k, m.compose(p, q.setFromUnitVectors(X, new THREE.Vector3(f.v.x, f.v.y, f.v.z - G * t).normalize()), un));
     });
-    for (const [i, combien] of [...this.iArchers.map((o, k) => [o, a[k]] as const), [this.iFleches, FLECHES], [this.iPointes, lueurs], [this.iChars, Math.min(CHAR.max, this.chars.length)], [this.iRoues, 2 * Math.min(CHAR.max, this.chars.length)], ...this.iMontures.map((o, k) => [o, n[k]] as const)] as const) {
+    for (const [i, combien] of [...this.iArchers.map((o, k) => [o, a[k]] as const), [this.iFleches, FLECHES], [this.iPointes, lueurs], [this.iChars, Math.min(CHARS, this.chars.length)], [this.iRoues, 2 * Math.min(CHARS, this.chars.length)], ...this.iMontures.map((o, k) => [o, n[k]] as const)] as const) {
       // (Toujours une au moins, invisible : la carte graphique est prête quand la première horde sort)
       if (!combien) i.setMatrixAt(0, cache);
       i.count = Math.max(1, combien);
