@@ -37,7 +37,7 @@ import { Structure } from './moteur/structure.ts';
 import { type City, emptyCity, Mat, raycast, State, voxelAt } from './moteur/world.ts';
 import { AMELIORATIONS, BELIER_I, BULL_I, type Commandes, type Coup, ENGINS, FOND, GENRES, GROS_BULL_I, GRUE_I, type Matiere, NOMS, Parc, type Pose, REPOS, VOITURES } from './parc.ts';
 import { type Message, Reseau } from './reseau.ts';
-import { achat as montrerAchat, couleurDe, reglerVolume, salon as montrerSalon, tableau, volumes, votes as montrerVotes } from './equipe.ts';
+import { achat as montrerAchat, couleurDe, ouvrirVolume, reglerVolume, salon as montrerSalon, tableau, volumes, votes as montrerVotes } from './equipe.ts';
 import { type Ennemi, type Etiquette, type Plan2D, Reperes } from './reperes.ts';
 import { Stats } from './stats.ts';
 import { GARAGE, Garage, reglerGarage } from './garage.ts';
@@ -2226,16 +2226,11 @@ addEventListener('keydown', (e) => {
     ui.annoncer({ derriere: 'Vue de derrière', gauche: 'Vue du côté gauche', droite: 'Vue du côté droit', dedans: 'Vue à la première personne' }[camera.vue], 1000);
   }
   if (e.code === 'KeyC') montrer();
+  if (e.code === 'KeyK' && enJeu && !e.repeat) ouvrirVolume();
   if (e.code === 'KeyL' && !silence) musique?.suivante();
   // (Sur un clavier français, la touche M n'est pas à la place du M américain)
   if (e.key.toLowerCase() === 'm' || e.code === 'KeyM') {
-    silence = !silence;
-    musique?.couper(silence);
-    try {
-      localStorage.setItem('demolition-musique', silence ? 'non' : 'oui');
-    } catch {
-      // pas de stockage
-    }
+    taire(!silence);
     ui.annoncer(silence ? 'Musique coupée' : 'Musique', 1000);
   }
   if (chiffre && ui.boutique) {
@@ -3005,11 +3000,23 @@ async function demarrer(): Promise<void> {
     if (SIMULATEUR) simuler();
   } else {
     ui.image(ambiance);
-    reglerVolume(() => {
+    reglerVolume((touche) => {
+      // (Monter la musique la remet, si la touche M l'avait coupée)
+      if (touche === 'musique' && volumes.musique > 0 && silence) taire(false);
       sons.setVolume(0.7 * volumes.sons);
       musique?.fort(volumes.musique);
     });
     ui.menu(jouer, () => sons.tester());
+  }
+}
+/** Coupe ou remet la musique, et s'en souvient. */
+function taire(oui: boolean): void {
+  silence = oui;
+  musique?.couper(oui);
+  try {
+    localStorage.setItem('demolition-musique', oui ? 'non' : 'oui');
+  } catch {
+    // pas de stockage
   }
 }
 /** Mesure ce que cette carte graphique supporte, une fois. */

@@ -62,7 +62,11 @@ export function achat(k: number, par: string): void {
 const VOLUMES = 'chateau-volumes';
 /** Les deux réglages du volume, gardés sur cet ordinateur (0 à 1). */
 export const volumes = { sons: 1, musique: 1 };
-export function reglerVolume(change: () => void): void {
+/** Ouvre ou ferme les réglages du son en jeu (à pied, la souris est rendue pour les attraper). */
+export function ouvrirVolume(): void {
+  if ($('volume').classList.toggle('ouvert')) document.exitPointerLock?.();
+}
+export function reglerVolume(change: (touche?: keyof typeof volumes) => void): void {
   try {
     Object.assign(volumes, JSON.parse(localStorage.getItem(VOLUMES) ?? '{}'));
   } catch {
@@ -80,13 +84,13 @@ export function reglerVolume(change: () => void): void {
       } catch {
         // pas de stockage
       }
-      change();
+      change(q);
     };
     // (Les flèches restent à la voiture)
     b.onchange = () => b.blur();
   }
   $('hautparleur').onclick = () => {
-    $('volume').classList.toggle('ouvert');
+    ouvrirVolume();
     $('hautparleur').blur();
   };
   change();

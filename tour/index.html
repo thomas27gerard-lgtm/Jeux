@@ -284,9 +284,11 @@
       #achat.la { animation: achat 3.4s both; }
       @keyframes achat { 0% { transform: scale(.2) rotateY(180deg); opacity: 0; } 14% { transform: scale(1.12) rotateY(0); opacity: 1; } 20%, 82% { transform: none; opacity: 1; } 100% { transform: translateY(-120px) scale(.7); opacity: 0; } }
       #volume { position: absolute; top: 118px; right: 16px; display: flex; gap: 10px; align-items: center; padding: 6px; pointer-events: auto; }
-      #volume button { padding: 4px 8px; font-size: 18px; background: none; }
+      #volume button { padding: 4px 8px; font-size: 15px; color: #fff; background: none; white-space: nowrap; }
       #volume div { display: none; }
-      #volume.ouvert div { display: grid; }
+      #volume.ouvert { flex-direction: column-reverse; align-items: stretch; padding: 10px 14px; background: rgba(12,13,17,.85); z-index: 3; }
+      #volume.ouvert div { display: grid; min-width: 230px; }
+      #volume.ouvert ~ #images { display: none; }
       .volumes { gap: 6px; font-size: 13px; }
       .volumes label { display: grid !important; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; margin: 0 !important; opacity: 1 !important; }
       .volumes input { width: 100%; accent-color: #ffb347; }
@@ -367,7 +369,7 @@
       <div id="engins" class="bloc"></div>
       <div id="aide" class="bloc"></div>
       <div id="compteur" class="bloc"></div>
-      <div id="volume" class="bloc"><div class="volumes"><label>Bruits<input type="range" min="0" max="100" data-volume="sons" /></label><label>Musique<input type="range" min="0" max="100" data-volume="musique" /></label></div><button id="hautparleur" type="button" aria-label="Régler le volume">🔊</button></div>
+      <div id="volume" class="bloc"><div class="volumes"><label>Bruits<input type="range" min="0" max="100" data-volume="sons" /></label><label>Musique<input type="range" min="0" max="100" data-volume="musique" /></label></div><button id="hautparleur" type="button" aria-label="Régler le son">🔊 Son <kbd>K</kbd></button></div>
       <div id="images"></div>
       <div id="annonce"></div>
       <div id="gros"></div>
